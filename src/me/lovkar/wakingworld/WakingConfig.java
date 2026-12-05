@@ -346,8 +346,8 @@ public final class WakingConfig {
                 .define("spawnDrownedKeepers", true);
         SPAWN_COLONY_MARGIN = b.comment("Extra blocks round a colony (on top of colonyBuffer below) where none of the three ever spawns on",
                         "its own. A pond inside a colony can sit in a chunk the colony has not claimed, which is how a Keeper",
-                        "ends up in the middle of a town; this keeps them that much further out. Needs MineColonies and",
-                        "protectColonies on.")
+                        "ends up in the middle of a town; this keeps them that much further out. Round a colony it needs",
+                        "MineColonies and protectColonies on; round the spawn shelter and the Lovkar Hub zone it always counts.")
                 .defineInRange("spawnColonyMargin", 64, 0, 512);
         b.pop();
         b.push("compat");

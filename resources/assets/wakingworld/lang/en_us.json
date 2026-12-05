@@ -757,6 +757,8 @@
   "wakingworld.configuration.showAuras.tooltip": "Draw the supporters' auras (yours and other players'). Off hides them on this client only; it changes nothing about who has one.",
   "wakingworld.configuration.showerLengthSeconds": "Shower length (seconds)",
   "wakingworld.configuration.showerLengthSeconds.tooltip": "How long a shower may last, in seconds, however many stars are left.",
+  "wakingworld.configuration.spawnShelterRadius": "Spawn shelter",
+  "wakingworld.configuration.spawnShelterRadius.tooltip": "Round the world spawn, in blocks: no world event happens within it at all. No cataclysm reaches in, tornadoes turn away at its edge, volcano bombs and their lava fall outside, quakes open no ground, the Blood Moon and the colossi hunt nobody, kingdoms do not build. The zone of Lovkar Hub, when that mod is installed, is sheltered by itself. 0 = off.",
   "wakingworld.configuration.story": "Story",
   "wakingworld.configuration.supporters": "Supporters",
   "wakingworld.configuration.terrainDamage": "Terrain damage",

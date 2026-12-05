@@ -23,8 +23,9 @@ import net.neoforged.fml.ModList;
  * new box is read then.</p>
  *
  * <p>When it is not installed nothing happens and nothing is logged. When it is but cannot be read
- * (a version this class does not fit), one warning is logged and from then on its zone is sheltered
- * by nothing more than the spawn shelter round the world spawn.</p>
+ * (a version this class does not fit, or its layout is not there yet), one warning is logged, and its
+ * zone is sheltered by nothing more than the spawn shelter round the world spawn until a read works
+ * again: it is tried again every five seconds, and a read that works is logged.</p>
  */
 public final class HubZone {
     private HubZone() {
@@ -42,6 +43,7 @@ public final class HubZone {
     private static volatile Snap snap;
     private static volatile boolean tried;
     private static volatile boolean failed;
+    private static volatile boolean warned;
     private static volatile Boolean present;
     private static Method layout, dimension, zone;
 
@@ -51,7 +53,9 @@ public final class HubZone {
         if (p == null) {
             boolean found;
             try {
-                found = ModList.get() != null && ModList.get().isLoaded(MODID);
+                ModList mods = ModList.get();
+                if (mods == null) return false;  // too early to know: asked again next time
+                found = mods.isLoaded(MODID);
             } catch (Throwable t) {
                 found = false;
             }
@@ -60,7 +64,7 @@ public final class HubZone {
         return p;
     }
 
-    /** It is installed, but its zone could not be read, and is not sheltered for the rest of this run. */
+    /** It is installed, but the last read of its zone failed; until one works its zone is not sheltered. */
     public static boolean failed() {
         return failed;
     }
@@ -112,7 +116,7 @@ public final class HubZone {
     /** Reads the layout again if it is a new one (or the first). Never throws; a failure is said once. */
     public static synchronized void refresh() {
         tried = true;
-        if (failed || !present()) {
+        if (!present()) {
             snap = null;
             return;
         }
@@ -137,6 +141,7 @@ public final class HubZone {
             if (dim == null || box == null) throw new IllegalStateException("the layout has no dimension or no zone");
             Snap now = new Snap(dim, box.minX(), box.minZ(), box.maxX(), box.maxZ(), l);
             snap = now;
+            failed = false;                                     // a failed read before: old is null, so the box is logged below
             if (old == null || old.minX != now.minX || old.minZ != now.minZ || old.maxX != now.maxX
                     || old.maxZ != now.maxZ || !old.dim.equals(now.dim)) {
                 WakingWorld.LOGGER.info("lovkar_hub: sheltering its zone x {}..{} z {}..{} in {}",
@@ -144,8 +149,11 @@ public final class HubZone {
             }
         } catch (Throwable t) {
             Throwable why = t instanceof java.lang.reflect.InvocationTargetException ite && ite.getCause() != null ? ite.getCause() : t;
-            WakingWorld.LOGGER.warn("lovkar_hub: cannot read its zone ({}) - it is not sheltered beyond the spawn shelter",
-                    why.getClass().getSimpleName() + (why.getMessage() == null ? "" : ": " + why.getMessage()));
+            if (!warned) {
+                warned = true;
+                WakingWorld.LOGGER.warn("lovkar_hub: cannot read its zone ({}) - it is not sheltered beyond the spawn shelter until a read works; tried again every five seconds",
+                        why.getClass().getSimpleName() + (why.getMessage() == null ? "" : ": " + why.getMessage()));
+            }
             failed = true;
             snap = null;
         }
@@ -165,6 +173,8 @@ public final class HubZone {
     public static synchronized void forget() {
         snap = null;
         tried = false;
+        failed = false;
+        warned = false;
     }
 
     // ---- the events (registered in WakingWorld) --------------------------------------------
@@ -175,7 +185,7 @@ public final class HubZone {
 
     public static void onServerTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
         if (event.getServer().getTickCount() % POLL_TICKS != 0) return;
-        if (failed || !present()) return;
+        if (!present()) return;
         refresh();
     }
 
