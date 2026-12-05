@@ -5,3 +5,5 @@
 	tornadoes = false
 	earthquakes = false
 	earthquakeSafeRadius = 48
+	# this probe puts its quake at the world spawn on purpose: the spawn shelter (0.3.0-beta.9) is off here
+	spawnShelterRadius = 0
