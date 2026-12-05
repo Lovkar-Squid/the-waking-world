@@ -215,6 +215,7 @@ public class WakingWorld {
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.compat.HubZone::onServerStopped);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.cataclysm.LavaRim::onNeighborNotify);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.cataclysm.LavaRim::onServerTick);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.cataclysm.LavaRim::onServerStopped);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.cataclysm.BloodMoon::onChangeTarget);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.land.Lands::onLevelTick);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.story.Welcome::onJoin);

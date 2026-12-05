@@ -75,10 +75,11 @@ public final class LavaRim {
         return true;
     }
 
-    /** Lava beside it (or over it) that stands outside the shelter. */
+    /**
+     * Lava beside it that stands outside the shelter. (Lava over it stands in the same column, which
+     * the shelter, being bedrock to build limit, holds as well: a flow only comes in from the side.)
+     */
     private static boolean fedFromOutside(ServerLevel level, BlockPos pos) {
-        BlockPos above = pos.above();
-        if (level.getBlockState(above).is(Blocks.LAVA) && !Sanctuary.sheltered(level, above, 0)) return true;
         for (Direction d : Direction.Plane.HORIZONTAL) {
             BlockPos side = pos.relative(d);
             if (Sanctuary.sheltered(level, side, 0)) continue;
@@ -87,8 +88,12 @@ public final class LavaRim {
         return false;
     }
 
-    /** Forget what was waiting: the server has stopped. */
+    /** Forget what was waiting: the server has stopped, and its levels must not be held on to. */
     public static void forget() {
         PENDING.clear();
+    }
+
+    public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
+        forget();
     }
 }
