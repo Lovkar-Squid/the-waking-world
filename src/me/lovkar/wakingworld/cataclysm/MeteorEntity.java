@@ -128,6 +128,13 @@ public class MeteorEntity extends Entity {
         Vec3 to = from.add(this.getDeltaMovement());
 
         if (this.level() instanceof ServerLevel server) {
+            // a lava bomb that would come down in the shelter (the world spawn, a server's spawn
+            // town) bursts in the air short of it: smoke and a flash, no lava, no splash. The volcano
+            // does not throw one that way on purpose; this is the net under that.
+            if (bomb && me.lovkar.wakingworld.compat.Sanctuary.sheltered(server, Mth.floor(to.x), Mth.floor(to.z), BURST_PAD)) {
+                burst(server);
+                return;
+            }
             // the ground it crosses this tick: the first solid thing wins
             BlockHitResult hit = this.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
             if (hit.getType() != HitResult.Type.MISS) {
@@ -146,6 +153,17 @@ public class MeteorEntity extends Entity {
             // thrown, not aimed: it slows and it falls, so it comes down where an arc says it should
             this.setDeltaMovement(this.getDeltaMovement().scale(0.99).add(0.0, -0.055, 0.0));
         }
+    }
+
+    /** How far outside the shelter a lava bomb bursts in the air. Its splash reaches three. */
+    public static final int BURST_PAD = 4;
+
+    /** A bomb gone up in the air: seen and heard, and nothing comes down. */
+    private void burst(ServerLevel server) {
+        server.playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.FIRECHARGE_USE, SoundSource.WEATHER, 2.0F, 0.6F);
+        Cataclysms.puff(server, ParticleTypes.LARGE_SMOKE, this.getX(), this.getY(), this.getZ(), 16, 0.6, 0.6, 0.6, 0.04);
+        Cataclysms.puff(server, ParticleTypes.FLAME, this.getX(), this.getY(), this.getZ(), 12, 0.4, 0.4, 0.4, 0.06);
+        this.discard();
     }
 
     /** Smoke, fire and rock behind it, and a roar that grows the closer it gets to the ground. */

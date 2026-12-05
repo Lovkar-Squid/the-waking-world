@@ -82,7 +82,7 @@ public final class WakingSpawns {
      * often sit in chunks it has not claimed, which is how a Keeper ends up in the middle of a town.
      */
     public static boolean colony(ServerLevelAccessor level, BlockPos pos) {
-        return me.lovkar.wakingworld.compat.Colonies.keepOff(level.getLevel(), pos,
+        return me.lovkar.wakingworld.compat.Sanctuary.keepOff(level.getLevel(), pos,
                 me.lovkar.wakingworld.WakingConfig.spawnColonyMargin());
     }
 

@@ -192,7 +192,7 @@ public final class KingdomExpansion {
     }
 
     private static boolean occupied(ServerLevel var0, BlockPos var1) {
-        if (me.lovkar.wakingworld.compat.Colonies.keepOff(var0, var1, 16)) {   // a colony's land is somebody's
+        if (me.lovkar.wakingworld.compat.Sanctuary.keepOff(var0, var1, 16)) {   // a colony's land is somebody's
             return true;
         }
         for (KingdomData.Kingdom var3 : KingdomData.get(var0).all()) {

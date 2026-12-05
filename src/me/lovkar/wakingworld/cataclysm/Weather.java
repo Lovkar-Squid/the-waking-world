@@ -118,9 +118,16 @@ public final class Weather extends SavedData {
         if (WakingConfig.tornadoes() && day >= tornadoCooldownDay && t >= 9000 && t <= 9600) {
             if (rnd.nextDouble() <= WakingConfig.tornadoChance() * Unrest.factor(level)) {
                 ServerPlayer near = players.get(rnd.nextInt(players.size()));
-                Vec3 at = where(level, near, rnd);
-                tornadoCooldownDay = day + WakingConfig.daysBetweenTornadoes();
-                warn(level, at, true);
+                Vec3 at = tornadoSite(level, near, rnd);
+                if (at == null) {
+                    // everywhere near them is the shelter: not today, and the roll comes round again tomorrow
+                    tornadoCooldownDay = day + 1;
+                    WakingWorld.LOGGER.info("cataclysm: no ground near {} {} that a tornado may have - it waits for another day",
+                            (int) near.getX(), (int) near.getZ());
+                } else {
+                    tornadoCooldownDay = day + WakingConfig.daysBetweenTornadoes();
+                    warn(level, at, true);
+                }
             } else {
                 tornadoCooldownDay = day + 1;
             }
@@ -192,7 +199,30 @@ public final class Weather extends SavedData {
      */
     public static Vec3 quakeSite(ServerLevel level, ServerPlayer near, RandomSource rnd) {
         Earthquake.Shelter home = Earthquake.Shelter.of(level);
-        java.util.function.Predicate<BlockPos> refuse = p -> home.holds(level, p);
+        // and never so near the shelter (the world spawn, a server's spawn town) that its faults run in
+        java.util.function.Predicate<BlockPos> refuse = p -> home.holds(level, p)
+                || me.lovkar.wakingworld.compat.Sanctuary.sheltered(level, p, SITE_KEEP);
+        Vec3 at = where(level, near, rnd, refuse);
+        if (at == null) at = Cataclysms.openSite(level, near.position(), rnd, 90, 160, refuse);
+        return at;
+    }
+
+    /**
+     * Blocks a tornado's or a quake's centre stays outside the shelter (the world spawn, a server's
+     * spawn town; see {@link me.lovkar.wakingworld.compat.Sanctuary}). What either does on the ground
+     * is kept out of it block by block as well; this keeps the centre far enough off that the column
+     * turning away at the edge is rare.
+     */
+    public static final int SITE_KEEP = 48;
+
+    /**
+     * Where a tornado forms near {@code near}: where {@link #where} would put it, never within
+     * {@link #SITE_KEEP} blocks of the shelter, not even as the fallback.
+     *
+     * @return the spot, or null to let the day go by
+     */
+    public static Vec3 tornadoSite(ServerLevel level, ServerPlayer near, RandomSource rnd) {
+        java.util.function.Predicate<BlockPos> refuse = p -> me.lovkar.wakingworld.compat.Sanctuary.sheltered(level, p, SITE_KEEP);
         Vec3 at = where(level, near, rnd, refuse);
         if (at == null) at = Cataclysms.openSite(level, near.position(), rnd, 90, 160, refuse);
         return at;

@@ -128,7 +128,7 @@ public final class KingdomSiege {
         int var5 = Math.min(14, var1.catapults.size() * 4);
         if (var5 <= 0) {
             return false;
-        } else if (me.lovkar.wakingworld.compat.Colonies.keepOff(var0, BlockPos.containing(var3), 24)) {
+        } else if (me.lovkar.wakingworld.compat.Sanctuary.keepOff(var0, BlockPos.containing(var3), 24)) {
             // the engines will not fire on a colony's land, whoever asks and whatever stands there
             if (var4 != null) {
                 var4.displayClientMessage(Component.translatable("kingdom.wakingworld.siege_colony").withStyle(ChatFormatting.GRAY), true);

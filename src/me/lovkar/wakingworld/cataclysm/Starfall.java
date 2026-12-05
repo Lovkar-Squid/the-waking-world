@@ -68,7 +68,7 @@ public final class Starfall {
         // floor of. The thing it was carrying is still worth having, though, and a rock lying on the
         // grass costs the town nothing - so it is LEFT there, on top of the ground, and if there is
         // no room for even that (it came down through a roof) it is handed over as Star Iron.
-        if (me.lovkar.wakingworld.compat.Colonies.keepOff(level, floor)) {
+        if (me.lovkar.wakingworld.compat.Sanctuary.keepOff(level, floor)) {
             int laid = 0;
             for (int i = 0; i <= n && laid < 1 + size; i++) {
                 BlockPos p = floor.above().offset(rnd.nextInt(3) - 1, rnd.nextInt(2), rnd.nextInt(3) - 1);

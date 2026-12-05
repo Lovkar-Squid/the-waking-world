@@ -22,7 +22,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.levelgen.Heightmap.Types;
-import me.lovkar.wakingworld.compat.Colonies;
+import me.lovkar.wakingworld.compat.Sanctuary;
 import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
@@ -480,7 +480,7 @@ public final class Earthquake {
 
         /** The same, with the sheltered ground reaching {@code margin} blocks further out. */
         public boolean holds(ServerLevel level, BlockPos at, int margin) {
-            return nearHome(at.getX(), at.getZ(), margin) || Colonies.keepOff(level, at, margin);
+            return nearHome(at.getX(), at.getZ(), margin) || Sanctuary.keepOff(level, at, margin);
         }
 
         /** Within the radius (and the margin) of one of the homes, across the ground. Colonies are not asked. */

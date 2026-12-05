@@ -225,7 +225,7 @@ public final class KingdomHouses {
         if (gy <= level.getSeaLevel() - 1) return null;
         BlockPos doorstep = new BlockPos(column.getX(), gy + 1, column.getZ());
         // a plot on (or hard against) a colony's land is somebody's, like anything built: looked at again later, never written off
-        if (me.lovkar.wakingworld.compat.Colonies.keepOff(level, doorstep, kind.depth + APRON + FELL)) { why[1] = 5; return null; }
+        if (me.lovkar.wakingworld.compat.Sanctuary.keepOff(level, doorstep, kind.depth + APRON + FELL)) { why[1] = 5; return null; }
         Direction right = facing.getCounterClockWise(), depth = facing.getOpposite();
         int lo = gy, hi = gy;
         for (int u = -kind.hw - 1; u <= kind.hw + 1; u++) {
