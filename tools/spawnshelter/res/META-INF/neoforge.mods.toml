@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="wwspawnshelter"
+version="1.0.0"
+displayName="Waking World spawn shelter test"
+description="Headless test: does every world event keep out of the ground round the world spawn, and out of Lovkar Hub's zone when that mod is on the server?"
+[[dependencies.wwspawnshelter]]
+modId="wakingworld"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="SERVER"

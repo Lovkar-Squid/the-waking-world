@@ -2,6 +2,7 @@ package me.lovkar.wakingworld.cataclysm;
 
 import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.compat.Sanctuary;
 import me.lovkar.wakingworld.network.WakingNet;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -78,8 +79,10 @@ public final class BloodMoon extends SavedData {
 
     public static void onLevelTick(ServerLevel level) {
         if (level.dimension() != Level.OVERWORLD) return;
+        BloodMoon moon = get(level);
+        if (moon.running) sweep(level);                         // a moon raised by command too
         if (!WakingConfig.bloodMoons()) return;
-        get(level).tick(level);
+        moon.tick(level);
     }
 
     private void tick(ServerLevel level) {
@@ -207,6 +210,10 @@ public final class BloodMoon extends SavedData {
      * Returns how many actually got a place to stand - the command uses that, and so does the log.
      */
     public static int siege(ServerLevel level, net.minecraft.world.phys.Vec3 around, ServerPlayer target, int want, RandomSource rnd) {
+        // nobody in the shelter (the world spawn, a server's spawn town) is besieged, and no siege is
+        // laid round a point inside it - waves, the command and the camera alike
+        if (target != null && Sanctuary.sheltered(level, target.getBlockX(), target.getBlockZ(), 0)) return 0;
+        if (Sanctuary.sheltered(level, net.minecraft.util.Mth.floor(around.x), net.minecraft.util.Mth.floor(around.z), 0)) return 0;
         int cap = WakingConfig.bloodMoonWaveSize() * 6;
         // do not stack them up faster than anyone could fight through them
         int already = level.getEntitiesOfClass(Mob.class,
@@ -231,9 +238,76 @@ public final class BloodMoon extends SavedData {
             dress(mob);
             if (target != null) mob.setTarget(target);
             level.addFreshEntity(mob);
+            MADE.add(mob);
             made++;
         }
         return made;
+    }
+
+    /**
+     * Once a second while the moon is up: a mob of the night that has walked into the shelter goes
+     * out like a candle, and one hunting somebody who stands in the shelter stops hunting them.
+     * Only round the players, where the siege is: the same box it counts its mobs in.
+     */
+    private static void sweep(ServerLevel level) {
+        java.util.List<Mob> gone = new java.util.ArrayList<>();
+        // the ones this run of the server put out itself, wherever they have walked to
+        java.util.Iterator<Mob> made = MADE.iterator();
+        while (made.hasNext()) {
+            Mob mob = made.next();
+            if (mob.isRemoved() || mob.level() != level) {
+                if (mob.isRemoved()) made.remove();
+                continue;
+            }
+            if (Sanctuary.sheltered(level, mob.getBlockX(), mob.getBlockZ(), 0)) gone.add(mob);
+            else {
+                net.minecraft.world.entity.LivingEntity hunted = mob.getTarget();
+                if (hunted != null && Sanctuary.sheltered(level, hunted.getBlockX(), hunted.getBlockZ(), 0)) mob.setTarget(null);
+            }
+        }
+        // and round the players, for the ones that came back from a saved chunk
+        for (ServerPlayer p : level.players()) {
+            for (Mob mob : level.getEntitiesOfClass(Mob.class, new net.minecraft.world.phys.AABB(p.position(), p.position()).inflate(96),
+                    m -> m.isAlive() && m.getTags().contains(TAG))) {
+                if (Sanctuary.sheltered(level, mob.getBlockX(), mob.getBlockZ(), 0)) {
+                    if (!gone.contains(mob)) gone.add(mob);
+                    continue;
+                }
+                net.minecraft.world.entity.LivingEntity hunted = mob.getTarget();
+                if (hunted != null && Sanctuary.sheltered(level, hunted.getBlockX(), hunted.getBlockZ(), 0)) mob.setTarget(null);
+            }
+        }
+        for (Mob mob : gone) {
+            Cataclysms.puff(level, net.minecraft.core.particles.ParticleTypes.LARGE_SMOKE, mob.getX(), mob.getY() + 1.0, mob.getZ(), 8, 0.3, 0.5, 0.3, 0.02);
+            mob.discard();
+        }
+    }
+
+    /** The night's mobs this run has put out, for the sweep; held weakly, so nothing is kept alive by it. */
+    private static final java.util.Set<Mob> MADE = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    /** Marks a mob as the night's, as the siege does. For tools/spawnshelter. */
+    public static void enlist(Mob mob) {
+        mob.addTag(TAG);
+        MADE.add(mob);
+    }
+
+    /** Sweeps the shelter now, whether the moon is up or not. For tools/spawnshelter. */
+    public static void sweepNow(ServerLevel level) {
+        sweep(level);
+    }
+
+    /**
+     * Neither a mob the Blood Moon brought nor a colossus takes for its target somebody standing in
+     * the shelter (the world spawn, a server's spawn town). From {@code LivingChangeTargetEvent}.
+     */
+    public static void onChangeTarget(net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent event) {
+        net.minecraft.world.entity.LivingEntity who = event.getEntity();
+        if (!(who instanceof me.lovkar.wakingworld.entity.ColossusEntity) && !who.getTags().contains(TAG)) return;
+        if (!(who.level() instanceof ServerLevel level)) return;
+        net.minecraft.world.entity.LivingEntity next = event.getNewAboutToBeSetTarget();
+        if (next == null) return;
+        if (Sanctuary.sheltered(level, next.getBlockX(), next.getBlockZ(), 0)) event.setCanceled(true);
     }
 
     /** Faster, a little tougher, and it does not burn at dawn - it simply ends with the night. */
@@ -258,7 +332,7 @@ public final class BloodMoon extends SavedData {
             BlockPos ground = Cataclysms.surface(level, x, z);
             if (ground.getY() <= level.getMinBuildHeight() + 1) continue;
             if (!level.getFluidState(ground.below()).isEmpty()) continue;
-            if (me.lovkar.wakingworld.compat.Colonies.keepOff(level, ground)) continue;                   // not inside a colony's walls
+            if (me.lovkar.wakingworld.compat.Sanctuary.keepOff(level, ground)) continue;                   // not inside a colony's walls
             if (level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, ground) > 7) continue;   // not in someone's lit hall
             if (!level.noCollision(EntityType.ZOMBIE.getSpawnAABB(ground.getX() + 0.5, ground.getY(), ground.getZ() + 0.5))) continue;
             return ground;

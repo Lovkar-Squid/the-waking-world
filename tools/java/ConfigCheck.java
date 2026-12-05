@@ -51,6 +51,12 @@ public final class ConfigCheck {
             throw new AssertionError("a cataclysm answered true with no config loaded");
         }
         if (WakingConfig.answerChance() != 0.0) throw new AssertionError("answerChance with no config loaded");
+        // the spawn shelter sits with the other safe radii, and is on (64) for every server by default
+        if (!server.contains("cataclysms.spawnShelterRadius")) throw new AssertionError("missing: cataclysms.spawnShelterRadius");
+        if (WakingConfig.spawnShelterRadius() != 64) throw new AssertionError("spawnShelterRadius with no config loaded: " + WakingConfig.spawnShelterRadius());
+        if (!Integer.valueOf(64).equals(empty.get("cataclysms.spawnShelterRadius"))) {
+            throw new AssertionError("an empty config was corrected to spawnShelterRadius " + empty.get("cataclysms.spawnShelterRadius"));
+        }
         System.out.println("config: OK");
     }
 

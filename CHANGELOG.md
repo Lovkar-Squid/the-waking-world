@@ -3,6 +3,52 @@
 All notable changes to The Waking World. The format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-releases.
 
+## [0.3.0-beta.9] - 2026-12-05
+
+### Added
+- **The spawn shelter: no world event at the world spawn.** Within `spawnShelterRadius` blocks of
+  the world spawn (new key in the `cataclysms` section, default 64, 0 = off) nothing of the mod
+  happens any more. Everything that already spared a colony's land spares it too - cataclysm sites,
+  craters, scars, ash, blight, the colossi's treading, the rite stone, the signal horn, the
+  kingdoms' building, expanding, repairing and sieges - and on top of that: tornadoes form well away
+  from it and turn away at its edge, or blow themselves out where they stand, and lift nothing and
+  throw nobody inside it; a volcano's whole foot, cone or shield, stays outside it, its bombs are not
+  thrown across it and burst in the air short of it, and lava that runs towards it from outside does
+  not run in; a quake is centred well off it and, as before for the beds, is felt inside it but opens
+  no ground and shoves nobody there; the Blood Moon does not besiege anybody inside it, its monsters
+  cannot take somebody standing in it for a target, and one that walks in goes out like a candle; a
+  colossus lets go of a target who has got inside. Sounds, light, omens and the shaking of a far
+  event still carry in. The default of 64 applies to every server and world, old ones included;
+  set it to 0 for the old behaviour. It is separate from `meteorSafeRadius` and
+  `earthquakeSafeRadius`, which also keep the players' beds safe.
+- **Lovkar Hub's spawn town is sheltered by itself.** When the server-only mod Lovkar Hub is
+  installed, its protected zone is sheltered exactly like the ground round the spawn, with the
+  colony buffer (`colonyBuffer`) round it, out to its far corners. The Waking World does not depend
+  on it: the zone is read by name when the server starts and again after `/hub reload`; without the
+  mod nothing changes and nothing is logged. `/wakingworld colony` shows the spawn shelter and the
+  hub's zone as well.
+
+### Changed
+- The mod's own creatures that turn up on their own (Stone Thralls, Ember Wraiths, Drowned Keepers)
+  keep `spawnColonyMargin` off the shelter as they do off a colony.
+- A cone volcano now keeps its whole ridged foot, not only its configured radius, off a colony's land.
+- Operator commands still do what they are told at the spot they are given (`/wakingworld volcano`
+  is refused on a colony's land and now in the shelter, as before), but what they set going is
+  guarded block by block and tick by tick inside it like everything else.
+
+Checked headless (`tools/spawnshelter`) on a flat world with the spawn moved well away from its own
+and from Lovkar Hub's zone: the sites of 40 stars, cones, shields, quakes and tornadoes asked for a
+player standing on the spawn all lay outside the shelter by their own reach; a real tornado sent
+straight at the spawn turned away 28 blocks out and was still blowing 15 seconds later, with no
+block changed and nobody moved inside, while it carried off a villager beside it; one called up
+inside blew out on the spot and took nobody; molten bombs aimed 12 blocks in burst short of it and
+hurt nobody under them, while one thrown the other way poured lava; lava on the flat two blocks out
+and down a stair into it never got in; a real quake 4 blocks out opened no ground and shoved none of
+three villagers inside, and all four outside; and the Blood Moon besieged nobody inside, could not
+set a target there, and lost a monster walked in within a second. With Lovkar Hub 0.1.8 on the
+server its zone was read as x -542..-426, z -50..72, and its four far corners and the buffer round
+them were sheltered.
+
 ## [0.3.0-beta.8] - 2026-11-16
 
 ### Added

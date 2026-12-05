@@ -235,7 +235,7 @@ public class RiteStoneEntity extends BlockEntity {
             int off = reach(want == null ? "meteor" : want.id());
             BlockPos there = off == 0 ? this.worldPosition
                     : Cataclysms.surface(here, this.worldPosition.getX() + 0.5 + aimed.x * off, this.worldPosition.getZ() + 0.5 + aimed.z * off);
-            if (me.lovkar.wakingworld.compat.Colonies.keepOff(here, there, 48)) {
+            if (me.lovkar.wakingworld.compat.Sanctuary.keepOff(here, there, 48)) {
                 var1.displayClientMessage(Component.translatable("rite.wakingworld.colony").withStyle(ChatFormatting.GRAY), true);
                 return;
             }

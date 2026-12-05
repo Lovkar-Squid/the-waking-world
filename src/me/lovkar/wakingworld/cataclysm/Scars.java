@@ -110,7 +110,7 @@ public final class Scars {
     }
 
     public static boolean set(ServerLevel level, BlockPos at, BlockState state) {
-        if (me.lovkar.wakingworld.compat.Colonies.keepOff(level, at)) return false;   // a cataclysm stops at a colony's border
+        if (me.lovkar.wakingworld.compat.Sanctuary.keepOff(level, at)) return false;   // a cataclysm stops at a colony's border
         mark(level, at);
         level.setBlock(at, state, 2);
         return true;

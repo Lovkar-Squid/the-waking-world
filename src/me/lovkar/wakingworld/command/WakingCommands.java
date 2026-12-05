@@ -747,7 +747,21 @@ public final class WakingCommands {
            .append(", protection ").append(active ? "on" : "off")
            .append(" (buffer ").append(me.lovkar.wakingworld.WakingConfig.colonyBuffer()).append(")\n");
         out.append("  chunk claimed: ").append(claimed).append(name == null ? "" : " (" + name + ")").append('\n');
-        out.append("  the mod keeps off here: ").append(off);
+        out.append("  the mod keeps off here: ").append(off).append('\n');
+        // and the shelter, which a colony check would not show: the world spawn and Lovkar Hub's zone
+        int shelter = me.lovkar.wakingworld.WakingConfig.spawnShelterRadius();
+        boolean inSpawn = me.lovkar.wakingworld.compat.Sanctuary.inSpawn(level, at.getX(), at.getZ(), 0);
+        out.append("  spawn shelter ").append(shelter > 0 ? "radius " + shelter : "off").append(": ")
+           .append(inSpawn ? "inside" : "outside").append('\n');
+        int[] hub = me.lovkar.wakingworld.compat.HubZone.box();
+        out.append("  Lovkar Hub zone: ");
+        if (!me.lovkar.wakingworld.compat.HubZone.present()) out.append("not installed");
+        else if (me.lovkar.wakingworld.compat.HubZone.failed()) out.append("cannot be read");
+        else if (hub == null) out.append("not read");
+        else out.append("x ").append(hub[0]).append("..").append(hub[2]).append(" z ").append(hub[1]).append("..").append(hub[3])
+                .append(me.lovkar.wakingworld.compat.HubZone.in(level, at.getX(), at.getZ(), 0) ? ", inside" : ", outside");
+        out.append('\n').append("  sheltered here (buffer included): ")
+           .append(me.lovkar.wakingworld.compat.Sanctuary.sheltered(level, at, 0));
         ctx.getSource().sendSuccess(() -> Component.literal(out.toString()), false);
         me.lovkar.wakingworld.WakingWorld.LOGGER.info("colony check at {} {} {}: present={} active={} claimed={} keepOff={} name={}",
                 at.getX(), at.getY(), at.getZ(), present, active, claimed, off, name);

@@ -37,6 +37,7 @@ public final class WakingConfig {
     private static final ModConfigSpec.IntValue METEORS_PER_SHOWER;
     private static final ModConfigSpec.IntValue SHOWER_LENGTH;
     private static final ModConfigSpec.IntValue METEOR_SAFE_RADIUS;
+    private static final ModConfigSpec.IntValue SPAWN_SHELTER_RADIUS;
     private static final ModConfigSpec.BooleanValue PROTECT_COLONIES;
     private static final ModConfigSpec.IntValue COLONY_BUFFER;
     private static final ModConfigSpec.BooleanValue NATURAL_SPAWNS;
@@ -202,6 +203,12 @@ public final class WakingConfig {
                 .defineInRange("showerLengthSeconds", 180, 20, 3600);
         METEOR_SAFE_RADIUS = b.comment("No star falls this close to the world spawn or to any player's bed (0 = nowhere is safe).")
                 .defineInRange("meteorSafeRadius", 64, 0, 512);
+        SPAWN_SHELTER_RADIUS = b.comment("Round the world spawn, in blocks: within it no world event happens at all - no cataclysm is centred so that",
+                "it reaches in, tornadoes turn away at its edge, volcano bombs and their lava fall outside, lava does not flow in,",
+                "quakes open no ground, the Blood Moon and the colossi hunt nobody, kingdoms do not build (0 = off).",
+                "Separate from meteorSafeRadius and earthquakeSafeRadius, which also keep beds safe.",
+                "The zone of Lovkar Hub, when that mod is installed, is sheltered by itself.")
+                .defineInRange("spawnShelterRadius", 64, 0, 512);
         VOLCANOES = b.comment("The Rising Mountain: a volcano that builds itself in front of you over a few minutes and leaves a real mountain.",
                 "Off: no volcanoes (the /wakingworld volcano command still works).").define("volcanoes", true);
         VOLCANO_CHANCE = b.comment("The chance, rolled once in the morning on any day that is allowed one, that a volcano opens.")
@@ -619,6 +626,11 @@ public final class WakingConfig {
 
     public static int meteorSafeRadius() {
         return loaded() ? METEOR_SAFE_RADIUS.get() : 64;
+    }
+
+    /** Round the world spawn nothing of the mod happens (0 = off). See {@link me.lovkar.wakingworld.compat.Sanctuary}. */
+    public static int spawnShelterRadius() {
+        return loaded() ? SPAWN_SHELTER_RADIUS.get() : 64;
     }
 
     /** The mod's own creatures turning up on their own at all. */

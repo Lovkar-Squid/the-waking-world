@@ -84,7 +84,12 @@ Everything is in NeoForge's config screen (Mods -> The Waking World -> Config) o
   and collapse limits, the death mound; `[letters]` `geminiLetters`, `geminiApiKey`, `geminiModel`,
   `letterLanguage`, `voicedLetters`, `voiceModel`; `[rites]` the cost of every offering type and the
   toggles for the Titan's Sigil, Egg and lesser altars; `[titan]` whether the Dragon Egg is
-  indestructible and whether every dragon leaves one.
+  indestructible and whether every dragon leaves one; `[cataclysms]` each cataclysm on or off, how
+  often and how big, `meteorSafeRadius` and `earthquakeSafeRadius` round the world spawn and the
+  beds, and `spawnShelterRadius` (default 64, 0 = off): within that many blocks of the world spawn
+  no world event of the mod happens at all - no cataclysm reaches in, tornadoes turn away at its
+  edge, bombs and lava stay out, quakes break nothing, the Blood Moon and the colossi hunt nobody
+  there and kingdoms do not build. A server's spawn town of Lovkar Hub is sheltered by itself.
 - `config/wakingworld-client.toml` - camera shake, boss music, `readLettersAloud` (a voiced letter
   reads itself when opened; off, the horn on the page still plays it on demand).
 

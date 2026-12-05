@@ -36,7 +36,53 @@ public class HeadlessCheck {
         System.out.println("terrain: kind=" + custom.kind + " bar=" + custom.barColor() + " -> " + custom.serialize());
         checkPoseTransform(body);
         checkPosedBody(body);
+        checkShelter();
         System.out.println("OK");
+    }
+
+    /**
+     * The shelter (compat.Sanctuary): every world-changing thing asks it and not Colonies directly,
+     * and its arithmetic is what the config says - 0 is off, the edge is where it should be.
+     */
+    private static void checkShelter() {
+        java.util.regex.Pattern direct = java.util.regex.Pattern.compile("Colonies[.](keepOff|keepOffLoading|claimed)[(]");
+        java.util.List<String> bad = new java.util.ArrayList<>();
+        try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.walk(java.nio.file.Path.of("src"))) {
+            for (java.nio.file.Path f : (Iterable<java.nio.file.Path>) files.filter(x -> x.toString().endsWith(".java"))::iterator) {
+                String path = f.toString().replace(java.io.File.separatorChar, '/');
+                if (path.contains("/compat/") || path.endsWith("command/WakingCommands.java")) continue;
+                java.util.List<String> lines = java.nio.file.Files.readAllLines(f);
+                for (int i = 0; i < lines.size(); i++) {
+                    if (direct.matcher(lines.get(i)).find()) bad.add(path + ":" + (i + 1));
+                }
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot read src/: " + e);
+        }
+        if (!bad.isEmpty()) throw new IllegalStateException("asks Colonies directly instead of Sanctuary: " + bad);
+
+        // the circle round the spawn: 0 is off whatever the margin, r-1 in and r out, a margin grows it, -2 shrinks it
+        if (me.lovkar.wakingworld.compat.Sanctuary.inCircle(0, 0, 0, 0)) throw new IllegalStateException("radius 0 shelters");
+        if (me.lovkar.wakingworld.compat.Sanctuary.inCircle(0, 0, 0, 100)) throw new IllegalStateException("radius 0 shelters with a margin");
+        if (!me.lovkar.wakingworld.compat.Sanctuary.inCircle(63, 0, 64, 0)) throw new IllegalStateException("r-1 is not inside");
+        if (me.lovkar.wakingworld.compat.Sanctuary.inCircle(64, 0, 64, 0)) throw new IllegalStateException("r is inside");
+        if (me.lovkar.wakingworld.compat.Sanctuary.inCircle(0, -64, 64, 0)) throw new IllegalStateException("r is inside (z)");
+        if (!me.lovkar.wakingworld.compat.Sanctuary.inCircle(70, 0, 64, 8)) throw new IllegalStateException("a margin does not grow it");
+        if (me.lovkar.wakingworld.compat.Sanctuary.inCircle(62, 0, 64, -2)) throw new IllegalStateException("-2 does not shrink it");
+        if (!me.lovkar.wakingworld.compat.Sanctuary.inCircle(61, 0, 64, -2)) throw new IllegalStateException("-2 shrinks it too far");
+        if (me.lovkar.wakingworld.compat.Sanctuary.inCircle(0, 0, 2, -2)) throw new IllegalStateException("shrunk to nothing still shelters");
+        if (!me.lovkar.wakingworld.compat.Sanctuary.inCircle(45, 45, 64, 0)) throw new IllegalStateException("a diagonal inside is out");
+        if (me.lovkar.wakingworld.compat.Sanctuary.inCircle(46, 46, 64, 0)) throw new IllegalStateException("a diagonal outside is in");
+        // the hub's box: edges inclusive, inflate -1 drops them, +n grows it
+        int[] b = {-542, -50, -426, 72};
+        if (!me.lovkar.wakingworld.compat.Sanctuary.inBox(-542, -50, b[0], b[1], b[2], b[3], 0)) throw new IllegalStateException("box corner not inside");
+        if (!me.lovkar.wakingworld.compat.Sanctuary.inBox(-426, 72, b[0], b[1], b[2], b[3], 0)) throw new IllegalStateException("far box corner not inside");
+        if (me.lovkar.wakingworld.compat.Sanctuary.inBox(-543, 0, b[0], b[1], b[2], b[3], 0)) throw new IllegalStateException("past the edge is inside");
+        if (me.lovkar.wakingworld.compat.Sanctuary.inBox(-542, 0, b[0], b[1], b[2], b[3], -1)) throw new IllegalStateException("inflate -1 keeps the edge");
+        if (!me.lovkar.wakingworld.compat.Sanctuary.inBox(-541, 0, b[0], b[1], b[2], b[3], -1)) throw new IllegalStateException("inflate -1 drops too much");
+        if (!me.lovkar.wakingworld.compat.Sanctuary.inBox(-574, 104, b[0], b[1], b[2], b[3], 32)) throw new IllegalStateException("inflate 32 does not reach");
+        if (me.lovkar.wakingworld.compat.Sanctuary.inBox(-575, 0, b[0], b[1], b[2], b[3], 32)) throw new IllegalStateException("inflate 32 reaches too far");
+        System.out.println("shelter: no direct colony checks, arithmetic right");
     }
 
     /** PosedBody (matrix per part) must agree with ColossusPose.transform, and a whole-body sweep must be cheap. */

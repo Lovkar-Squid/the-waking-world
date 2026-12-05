@@ -1,0 +1,19 @@
+[cataclysms]
+	# the probe calls every cataclysm itself; none may start on its own in the middle of it
+	meteorShowers = false
+	volcanoes = false
+	bloodMoons = false
+	tornadoes = false
+	earthquakes = false
+	# the shelter under test, and the older radii off, so that only it keeps anything out
+	spawnShelterRadius = 64
+	meteorSafeRadius = 0
+	earthquakeSafeRadius = 0
+	earthquakeSeconds = 5
+	volcanoLavaBombs = true
+	volcanoBombsCool = true
+[spawns]
+	naturalSpawns = false
+[compat]
+	# no MineColonies on the rig: the shelter must work without it and without colony protection
+	protectColonies = false

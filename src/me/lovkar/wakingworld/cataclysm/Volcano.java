@@ -486,39 +486,97 @@ public final class Volcano extends SavedData {
         int launch = rim + 4;
 
         int count = rnd.nextInt(3) == 0 ? 3 : 2;
+        int floor = baseY - BOMB_FLOOR;
         for (int i = 0; i < count; i++) {
-            double angle = rnd.nextDouble() * Math.PI * 2;
-            double bx = cx + 0.5 + Math.cos(angle) * 0.6;
-            double bz = cz + 0.5 + Math.sin(angle) * 0.6;
-            // aim for open country beyond the foot, and work the speed back from that. A falling
-            // block keeps 98% of its speed a tick, which comes to about 43 blocks of ground for
-            // every 1.0 of horizontal it leaves with. A shield's baseR is its own wide foot, so its
-            // bombs come down past the toe of it and not on the treads.
-            double reach = baseR + 14 + rnd.nextDouble() * 46;
-            double speed = reach / 43.0;
+            // a throw whose arc would cross the shelter (the world spawn, a server's spawn town) is
+            // not thrown: another bearing is tried, and when none of BOMB_TRIES clears it the
+            // mountain throws one bomb fewer. The arc is flown in arithmetic first, with the very
+            // physics the bomb will have in the air.
+            double bx = 0, bz = 0;
+            boolean thrown = false;
+            for (int attempt = 0; attempt < BOMB_TRIES && !thrown; attempt++) {
+                double angle = rnd.nextDouble() * Math.PI * 2;
+                bx = cx + 0.5 + Math.cos(angle) * 0.6;
+                bz = cz + 0.5 + Math.sin(angle) * 0.6;
+                // aim for open country beyond the foot, and work the speed back from that. A falling
+                // block keeps 98% of its speed a tick, which comes to about 43 blocks of ground for
+                // every 1.0 of horizontal it leaves with. A shield's baseR is its own wide foot, so its
+                // bombs come down past the toe of it and not on the treads.
+                double reach = baseR + 14 + rnd.nextDouble() * 46;
+                double speed = reach / 43.0;
 
-            if (rnd.nextInt(3) == 0 && WakingConfig.lavaBombs()) {
-                // one throw in three is molten: it arcs out under its own gravity and leaves lava
-                MeteorEntity bomb = WakingWorld.METEOR.get().create(level);
-                if (bomb != null) {
-                    bomb.hurl(new Vec3(bx, launch + 1.0, bz),
-                            new Vec3(Math.cos(angle) * speed * 1.6, 1.5 + rnd.nextDouble() * 0.5, Math.sin(angle) * speed * 1.6));
-                    level.addFreshEntity(bomb);
+                if (rnd.nextInt(3) == 0 && WakingConfig.lavaBombs()) {
+                    // one throw in three is molten: it arcs out under its own gravity and leaves lava
+                    Vec3 from = new Vec3(bx, launch + 1.0, bz);
+                    Vec3 velocity = new Vec3(Math.cos(angle) * speed * 1.6, 1.5 + rnd.nextDouble() * 0.5, Math.sin(angle) * speed * 1.6);
+                    if (!throwClear(level, from, velocity, true, floor)) continue;
+                    thrown = true;
+                    MeteorEntity bomb = WakingWorld.METEOR.get().create(level);
+                    if (bomb != null) {
+                        bomb.hurl(from, velocity);
+                        level.addFreshEntity(bomb);
+                    }
+                } else {
+                    BlockState block = rnd.nextDouble() < 0.45 ? Blocks.MAGMA_BLOCK.defaultBlockState()
+                            : (rnd.nextBoolean() ? Blocks.BASALT.defaultBlockState() : Blocks.BLACKSTONE.defaultBlockState());
+                    BlockPos from = new BlockPos((int) Math.floor(bx), launch, (int) Math.floor(bz));
+                    Vec3 velocity = new Vec3(Math.cos(angle) * speed, 1.6 + rnd.nextDouble() * 0.6, Math.sin(angle) * speed);
+                    if (!throwClear(level, Vec3.atBottomCenterOf(from), velocity, false, floor)) continue;
+                    thrown = true;
+                    net.minecraft.world.entity.item.FallingBlockEntity fb =
+                            net.minecraft.world.entity.item.FallingBlockEntity.fall(level, from, block);
+                    fb.setHurtsEntities(2.0F, 14);
+                    fb.setDeltaMovement(velocity);
                 }
-            } else {
-                BlockState thrown = rnd.nextDouble() < 0.45 ? Blocks.MAGMA_BLOCK.defaultBlockState()
-                        : (rnd.nextBoolean() ? Blocks.BASALT.defaultBlockState() : Blocks.BLACKSTONE.defaultBlockState());
-                BlockPos from = new BlockPos((int) Math.floor(bx), launch, (int) Math.floor(bz));
-                net.minecraft.world.entity.item.FallingBlockEntity fb =
-                        net.minecraft.world.entity.item.FallingBlockEntity.fall(level, from, thrown);
-                fb.setHurtsEntities(2.0F, 14);
-                fb.setDeltaMovement(Math.cos(angle) * speed, 1.6 + rnd.nextDouble() * 0.6, Math.sin(angle) * speed);
             }
+            if (!thrown) continue;
             // and the muzzle flash, so the launch itself is seen and not only the arrival
             Cataclysms.puff(level, ParticleTypes.LAVA, bx, launch + 0.5, bz, 12, 0.6, 0.4, 0.6, 0.0);
             Cataclysms.puff(level, ParticleTypes.FLAME, bx, launch + 1.0, bz, 14, 0.5, 0.5, 0.5, 0.22);
             Cataclysms.puff(level, ParticleTypes.LARGE_SMOKE, bx, launch + 1.5, bz, 10, 0.8, 0.6, 0.8, 0.10);
         }
+    }
+
+    /** Bearings a bomb may try before the throw is let go. */
+    private static final int BOMB_TRIES = 8;
+    /** How far outside the shelter every point of a bomb's flight stays, in blocks. */
+    public static final int BOMB_PAD = 8;
+    /** How far below the vent's foot a thrown bomb's flight is followed. */
+    private static final int BOMB_FLOOR = 32;
+
+    /**
+     * Whether a throw from {@code from} at {@code velocity} stays clear of the shelter
+     * ({@link me.lovkar.wakingworld.compat.Sanctuary#sheltered}, {@value #BOMB_PAD} blocks round it)
+     * the whole way down to {@code floorY}. The flight is flown tick by tick with the physics the
+     * thing will really have: a molten bomb ({@link MeteorEntity#hurl}) keeps 99% of its speed and
+     * falls 0.055 a tick; a thrown block (a vanilla falling block) falls 0.04 and then keeps 98%.
+     * A few hundred multiplications a throw.
+     */
+    public static boolean throwClear(ServerLevel level, Vec3 from, Vec3 velocity, boolean molten, int floorY) {
+        double x = from.x, y = from.y, z = from.z;
+        double vx = velocity.x, vy = velocity.y, vz = velocity.z;
+        for (int t = 0; t < 1200 && y >= floorY; t++) {
+            if (molten) {
+                x += vx;
+                y += vy;
+                z += vz;
+                vx *= 0.99;
+                vy = vy * 0.99 - 0.055;
+                vz *= 0.99;
+            } else {
+                vy -= 0.04;
+                x += vx;
+                y += vy;
+                z += vz;
+                vx *= 0.98;
+                vy *= 0.98;
+                vz *= 0.98;
+            }
+            if (me.lovkar.wakingworld.compat.Sanctuary.sheltered(level, net.minecraft.util.Mth.floor(x), net.minecraft.util.Mth.floor(z), BOMB_PAD)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -1229,8 +1287,9 @@ public final class Volcano extends SavedData {
             BlockPos top = Cataclysms.surface(level, x, z);
             if (!dry(level, top, sea)) continue;                              // not in the sea
             if (!Cataclysms.away(level, top)) continue;
-            // a mountain's whole foot must be the world's own ground, not a colony's
-            if (me.lovkar.wakingworld.compat.Colonies.keepOffLoading(level, top, WakingConfig.volcanoRadius() + 6)) continue;
+            // a mountain's whole foot must be the world's own ground, not a colony's nor the spawn's.
+            // Its true foot: the ridges swell the bottom course past the configured radius.
+            if (me.lovkar.wakingworld.compat.Sanctuary.keepOffLoading(level, top, reach(foot) + 6)) continue;
             // reasonably flat, or the cone hangs off a cliff
             int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
             for (int dx = -8; dx <= 8; dx += 4) {
@@ -1276,7 +1335,7 @@ public final class Volcano extends SavedData {
             // and the colony test loads every chunk out to the toe
             Integer lo = shieldGround(level, x, z, reach);
             if (lo == null) continue;
-            if (me.lovkar.wakingworld.compat.Colonies.keepOffLoading(level, top, reach + 6)) continue;
+            if (me.lovkar.wakingworld.compat.Sanctuary.keepOffLoading(level, top, reach + 6)) continue;
             return new BlockPos(x, lo, z);
         }
         return null;
@@ -1564,7 +1623,7 @@ public final class Volcano extends SavedData {
      * {@code foot} is not used: a shield's foot follows from its height and its slope.
      */
     public static boolean force(ServerLevel level, BlockPos at, int height, int foot, int riseSeconds, Shape shape) {
-        if (me.lovkar.wakingworld.compat.Colonies.keepOffLoading(level, at, 8)) {
+        if (me.lovkar.wakingworld.compat.Sanctuary.keepOffLoading(level, at, 8)) {
             WakingWorld.LOGGER.info("cataclysm: a volcano was called at {} {} {} - that is a colony's land, nothing opens",
                     at.getX(), at.getY(), at.getZ());
             return false;
@@ -1654,6 +1713,15 @@ public final class Volcano extends SavedData {
     /** The remembered vents, oldest first, as a copy. For the headless probe. */
     public List<Vent> vents() {
         return List.copyOf(vents);
+    }
+
+    /**
+     * How far from its vent a volcano of this shape lays rock: a cone's ridged foot ({@code foot}, 0
+     * for the config's) or a shield's toe for this height (0 for the config's). For tools/spawnshelter.
+     */
+    public static int footReach(Shape shape, int foot, int height) {
+        if (shape == Shape.SHIELD) return shieldReach(coursesFor(shape, height));
+        return reach(foot > 0 ? foot : WakingConfig.volcanoRadius());
     }
 
     /** {@link #oldCone}, for the headless probe: it asks it on, beside and well away from a cone it raised. */

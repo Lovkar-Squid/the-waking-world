@@ -167,6 +167,18 @@ public final class TornadoEntity extends Entity {
             headingZ = nz;
         }
         double speed = 0.22;
+        // The shelter (the world spawn, a server's spawn town) is no place for it. Coming up to its
+        // edge it turns away, a step of the compass at a time either way, the side that leads away
+        // from it first; with nowhere to turn, or already too near, it stands and blows itself out.
+        if (me.lovkar.wakingworld.compat.Sanctuary.sheltered(level, Mth.floor(getX()), Mth.floor(getZ()), KEEP)) {
+            life = Math.min(life, DIE_OUT);
+            return;
+        }
+        if (me.lovkar.wakingworld.compat.Sanctuary.sheltered(level,
+                Mth.floor(getX() + headingX * speed), Mth.floor(getZ() + headingZ * speed), KEEP) && !steer(level, speed)) {
+            life = Math.min(life, DIE_OUT);
+            return;
+        }
         double x = getX() + headingX * speed;
         double z = getZ() + headingZ * speed;
         // Keep the ground under it ticking. A column walks about four blocks a second, so in half a
@@ -191,6 +203,41 @@ public final class TornadoEntity extends Entity {
         this.setPos(x, y, z);
     }
 
+    /**
+     * How far outside the shelter its centre stays: its widest pull ({@code radius() * 2.6}, 26
+     * blocks at full strength) and two more, so nothing standing inside is ever in its reach.
+     */
+    public static final int KEEP = 28;
+    /** Ticks left to a tornado that can go nowhere but into the shelter: it blows itself out. */
+    private static final int DIE_OUT = 40;
+    /** The steps it turns by at the shelter's edge, in radians (about 40 degrees). */
+    private static final double TURN = Math.toRadians(40);
+
+    /**
+     * Turn the heading so that the next step does not come within {@link #KEEP} of the shelter:
+     * 40, 80 and 120 degrees, each first to the side that leads away from it. False when none does.
+     */
+    private boolean steer(ServerLevel level, double speed) {
+        double[] away = me.lovkar.wakingworld.compat.Sanctuary.awayFrom(level, getX(), getZ());
+        for (int k = 1; k <= 3; k++) {
+            double a = TURN * k;
+            double plusX = headingX * Math.cos(a) - headingZ * Math.sin(a), plusZ = headingX * Math.sin(a) + headingZ * Math.cos(a);
+            double minusX = headingX * Math.cos(-a) - headingZ * Math.sin(-a), minusZ = headingX * Math.sin(-a) + headingZ * Math.cos(-a);
+            boolean plusFirst = away == null || plusX * away[0] + plusZ * away[1] >= minusX * away[0] + minusZ * away[1];
+            for (int side = 0; side < 2; side++) {
+                boolean plus = (side == 0) == plusFirst;
+                double hx = plus ? plusX : minusX, hz = plus ? plusZ : minusZ;
+                if (!me.lovkar.wakingworld.compat.Sanctuary.sheltered(level,
+                        Mth.floor(getX() + hx * speed), Mth.floor(getZ() + hz * speed), KEEP)) {
+                    headingX = hx;
+                    headingZ = hz;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** How high above the column's foot it carries something before it lets go of it. */
     private static final double THROW_AT = 20.0;
 
@@ -211,6 +258,8 @@ public final class TornadoEntity extends Entity {
         AABB box = new AABB(getX() - reach, getY() - 4, getZ() - reach, getX() + reach, getY() + 40, getZ() + reach);
         for (Entity e : level.getEntities(this, box, e -> !(e instanceof TornadoEntity))) {
             if (e instanceof net.minecraft.world.entity.player.Player p && p.isSpectator()) continue;
+            // whoever stands in the shelter is not the wind's to take
+            if (me.lovkar.wakingworld.compat.Sanctuary.sheltered(level, e.getBlockX(), e.getBlockZ(), 0)) continue;
             Vec3 d = new Vec3(getX() - e.getX(), 0, getZ() - e.getZ());
             double dist = d.length();
             if (dist > reach) continue;
@@ -222,8 +271,13 @@ public final class TornadoEntity extends Entity {
             if (dist < core && s > 0.45) {
                 double up = e.getY() - getY();
                 if (up > THROW_AT) {
-                    // it is done with you
+                    // it is done with you - and flings you out, but never towards the shelter: a
+                    // fling carries some thirty blocks, further than the column keeps off it
                     Vec3 out = in.scale(-1.35);
+                    double[] away = me.lovkar.wakingworld.compat.Sanctuary.awayFrom(level, getX(), getZ());
+                    if (away != null && out.x * away[0] + out.z * away[1] < 0) {
+                        out = new Vec3(away[0] * 1.35, 0, away[1] * 1.35);
+                    }
                     e.setDeltaMovement(out.x, 0.5, out.z);
                     e.hurtMarked = true;
                     continue;                                     // and the fall from here is not reset
@@ -261,7 +315,7 @@ public final class TornadoEntity extends Entity {
             BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                     BlockPos.containing(getX() + dx, 0, getZ() + dz)).below();
             if (!loose(level, top)) continue;
-            if (me.lovkar.wakingworld.compat.Colonies.keepOff(level, top)) continue;   // the column passes over a colony and lifts nothing
+            if (me.lovkar.wakingworld.compat.Sanctuary.keepOff(level, top)) continue;   // the column passes over a colony and lifts nothing
             BlockState state = level.getBlockState(top);
             Ruin.mark(level, top);
             level.removeBlock(top, false);
@@ -396,6 +450,20 @@ public final class TornadoEntity extends Entity {
     @Override
     public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float amount) {
         return false;                                     // you do not fight the weather
+    }
+
+    /** The same, setting off on a heading of the caller's choosing. For tools/spawnshelter. */
+    public static TornadoEntity spawn(ServerLevel level, Vec3 at, int seconds, double headingX, double headingZ) {
+        TornadoEntity t = new TornadoEntity(WakingWorld.TORNADO.get(), level);
+        t.scar = Scars.begin(level, BlockPos.containing(at.x, at.y, at.z), "a tornado");
+        t.aimFrom(at, seconds > 0 ? seconds : WakingConfig.tornadoSeconds());
+        double len = Math.sqrt(headingX * headingX + headingZ * headingZ);
+        if (len > 1.0E-6) {
+            t.headingX = headingX / len;
+            t.headingZ = headingZ / len;
+        }
+        level.addFreshEntity(t);
+        return t;
     }
 
     /** Everything a tornado needs: on the ground, wandering, for a while. */

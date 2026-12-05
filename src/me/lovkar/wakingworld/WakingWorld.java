@@ -209,13 +209,21 @@ public class WakingWorld {
         }
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.cataclysm.Cataclysms::onLevelTick);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.cataclysm.BloodMoon::onEntityJoin);
+        // the shelter: the world spawn and a server's spawn town of Lovkar Hub (compat.Sanctuary)
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.compat.HubZone::onServerAboutToStart);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.compat.HubZone::onServerTick);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.compat.HubZone::onServerStopped);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.cataclysm.LavaRim::onNeighborNotify);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.cataclysm.LavaRim::onServerTick);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.cataclysm.LavaRim::onServerStopped);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.cataclysm.BloodMoon::onChangeTarget);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.land.Lands::onLevelTick);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.story.Welcome::onJoin);
         if (FMLEnvironment.dist.isClient()) {
             container.registerConfig(ModConfig.Type.CLIENT, WakingConfig.CLIENT_SPEC);
             WakingWorldClient.init(modBus, container);
         }
-        LOGGER.info("The Waking World 0.3.0-beta.8 - the world is waking. /wakingworld for the tools.");
+        LOGGER.info("The Waking World 0.3.0-beta.9 - the world is waking. /wakingworld for the tools.");
     }
 
     /** Nobody sneaks out of a colossus' fist: a dismount is refused while it holds you (it lets go when it throws). */
