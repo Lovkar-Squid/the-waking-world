@@ -109,6 +109,7 @@ public class SpawnShelter {
     private double inMoved;
     private double outMoved;
     private double nearest;
+    private boolean turned;
     private List<long[]> band;
     private BlockState[] bandBefore;
 
@@ -206,14 +207,15 @@ public class SpawnShelter {
                     inMoved = Math.max(inMoved, moved(inVillager, inStart));
                     outMoved = Math.max(outMoved, moved(outVillager, outStart));
                     if (tick - stageTick < 300) return;
+                    turned = tornado.isAlive();                    // it turned away and went on, rather than blowing out
                     if (tornado.isAlive()) tornado.discard();
                     next();
                 }
                 case 6 -> {
                     if (tick - stageTick < 60) return;              // what it threw has come down
                     final int changed = changed(level, band, bandBefore);
-                    check("tornado: its centre stays out of the shelter", nearest >= r + 26,
-                            "closest to S " + round(nearest) + " (" + (r + 26) + " at least wanted)");
+                    check("tornado: its centre stays out of the shelter, and it turns away at the edge", nearest >= r + 26 && turned,
+                            "closest to S " + round(nearest) + " (" + (r + 26) + " at least wanted), still blowing after 15 s " + turned);
                     check("tornado: no block in the shelter on its side changes", changed == 0,
                             changed + " of " + band.size() + " blocks changed");
                     check("tornado: a villager inside is not moved, one beside it is", inMoved <= 0.5 && outMoved > 0.5,
@@ -628,6 +630,12 @@ public class SpawnShelter {
         final Vec3 s = new Vec3(SX + 0.5, y0, SZ + 0.5);
         fake.setPos(s.x, s.y, s.z);
         final int atS = BloodMoon.siege(level, s, fake, 6, RandomSource.create(1));
+        // the two refusals on their own: somebody standing just inside, besieged from just outside; and a
+        // siege round a point just inside, whose ring of spots reaches well outside
+        fake.setPos(SX + r - 5 + 0.5, y0, SZ + 0.5);
+        final int ofInside = BloodMoon.siege(level, new Vec3(SX + r + 30.5, y0, SZ + 0.5), fake, 6, RandomSource.create(3));
+        final int roundInside = BloodMoon.siege(level, new Vec3(SX + r - 5 + 0.5, y0, SZ + 0.5), null, 6, RandomSource.create(4));
+        fake.setPos(s.x, s.y, s.z);
         final Vec3 far = new Vec3(SX + 88.5, y0, SZ + 88.5);           // r + 60 out, on the diagonal
         final int farMade = BloodMoon.siege(level, far, null, 6, RandomSource.create(2));
         int tagged = 0, taggedInside = 0;
@@ -636,8 +644,8 @@ public class SpawnShelter {
             if (inside(m.getBlockX(), m.getBlockZ())) taggedInside++;
         }
         check("bloodmoon: no siege of somebody in the shelter, one further out puts nobody inside",
-                atS == 0 && farMade > 0 && taggedInside == 0,
-                "siege at S " + atS + ", " + (r + 60) + " out " + farMade + "; the night's mobs " + tagged + ", inside " + taggedInside);
+                atS == 0 && ofInside == 0 && roundInside == 0 && farMade > 0 && taggedInside == 0,
+                "siege at S " + atS + ", of somebody just inside " + ofInside + ", round a point just inside " + roundInside + ", " + (r + 60) + " out " + farMade + "; the night's mobs " + tagged + ", inside " + taggedInside);
 
         // a mob of the night may not take somebody in the shelter for its target
         night = EntityType.ZOMBIE.create(level);
