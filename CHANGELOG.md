@@ -21,8 +21,8 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   event still carry in. The default of 64 applies to every server and world, old ones included;
   set it to 0 for the old behaviour. It is separate from `meteorSafeRadius` and
   `earthquakeSafeRadius`, which also keep the players' beds safe.
-- **Lovkar Hub's spawn town is sheltered by itself.** When the server-only mod Lovkar Hub is
-  installed, its protected zone is sheltered exactly like the ground round the spawn, with the
+- **Lovkar Hub's spawn town is sheltered by itself.** When the mod Lovkar Hub is installed on
+  the server, its protected zone is sheltered exactly like the ground round the spawn, with the
   colony buffer (`colonyBuffer`) round it, out to its far corners. The Waking World does not depend
   on it: the zone is read by name when the server starts and again after `/hub reload`; without the
   mod nothing changes and nothing is logged. `/wakingworld colony` shows the spawn shelter and the
@@ -46,8 +46,8 @@ hurt nobody under them, while one thrown the other way poured lava; lava on the 
 and down a stair into it never got in; a real quake 4 blocks out opened no ground and shoved none of
 three villagers inside, and all four outside; and the Blood Moon besieged nobody inside, could not
 set a target there, and lost a monster walked in within a second. With Lovkar Hub 0.1.8 on the
-server its zone was read as x -542..-426, z -50..72, and its four far corners and the buffer round
-them were sheltered.
+server its zone was read as it stands, and its four far corners and the buffer round them were
+sheltered.
 
 ## [0.3.0-beta.8] - 2026-11-16
 
