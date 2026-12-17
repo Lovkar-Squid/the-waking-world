@@ -44,6 +44,7 @@ public class HeadlessCheck {
         checkSpearChainSlam();
         checkWheelMath();
         checkPendingPick();
+        checkSpearPrice();
         System.out.println("OK");
     }
 
@@ -353,6 +354,45 @@ public class HeadlessCheck {
      * speed and its caps, the grapple's speed and exit, the slam's timeline, the damage at the box distance, the fall bonus and the
      * knockback.
      */
+    /**
+     * The hand-over's suggested price without a game (titanspear.SpearPrice, plan 2 section 9.3): the plan's own examples, the rounding to
+     * 50, the clamp to 0..100,000, a free copy's missing copy factor and the cap on the enchantment factor.
+     */
+    private static void checkSpearPrice() {
+        // base 800, cap 5: {abilities, number, enchantment levels, wanted}
+        int[][] cases = {{2, 5, 0, 800}, {2, 1, 0, 1000}, {3, 3, 0, 1350}, {5, 1, 0, 2500}, {5, 1, 10, 3500}};
+        for (int[] c : cases) {
+            int got = me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, c[0], c[1], 5, true, c[2]);
+            if (got != c[3]) throw new IllegalStateException("spear price a=" + c[0] + " n=" + c[1] + " e=" + c[2] + " is " + got + ", wanted " + c[3]);
+        }
+        // the enchantment factor stops at 40 % (10 levels): 40 levels cost no more
+        if (me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 5, 1, 5, true, 40) != 3500) throw new IllegalStateException("spear price: enchantment factor not capped");
+        // a free copy has no number factor: its price is the same whatever its number
+        int free = me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 7, 0, false, 0);
+        if (free != 800 || me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 1, 0, false, 0) != 800) throw new IllegalStateException("spear price: free copy " + free);
+        // rounding to the nearest 50 (a half goes up) and the clamp
+        long[] rounded = {0, 24, 25, 26, 74, 75, 1349, 1375};
+        long[] wanted = {0, 0, 50, 50, 50, 100, 1350, 1400};
+        for (int i = 0; i < rounded.length; i++) {
+            if (me.lovkar.wakingworld.titanspear.SpearPrice.round50(rounded[i]) != wanted[i]) {
+                throw new IllegalStateException("spear price: round50(" + rounded[i] + ") is " + me.lovkar.wakingworld.titanspear.SpearPrice.round50(rounded[i]));
+            }
+        }
+        if (me.lovkar.wakingworld.titanspear.SpearPrice.suggest(100000, 5, 1, 5, true, 10) != 100000
+                || me.lovkar.wakingworld.titanspear.SpearPrice.suggest(0, 5, 1, 5, true, 10) != 0
+                || me.lovkar.wakingworld.titanspear.SpearPrice.clamp(-5) != 0 || me.lovkar.wakingworld.titanspear.SpearPrice.clamp(1_000_000L) != 100000) {
+            throw new IllegalStateException("spear price: clamp");
+        }
+        // what a client may send: 0 to 100,000 and nothing else
+        if (!me.lovkar.wakingworld.titanspear.SpearPrice.valid(0) || !me.lovkar.wakingworld.titanspear.SpearPrice.valid(100000)
+                || me.lovkar.wakingworld.titanspear.SpearPrice.valid(-1) || me.lovkar.wakingworld.titanspear.SpearPrice.valid(100001)) {
+            throw new IllegalStateException("spear price: valid() range");
+        }
+        // cap 1 must not divide by zero
+        if (me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 1, 1, true, 0) != 800) throw new IllegalStateException("spear price: cap 1");
+        System.out.println("spear price: 800 / 1000 / 1350 / 2500 / 3500 as planned, round50, clamp, free copy, cap 1, valid() 0..100000");
+    }
+
     private static void checkSpearChainSlam() {
         int[] hooks = {1, 1, 1, 2, 4, 5, 8};
         double[] dist = {0.0, 1.0, 2.5, 2.6, 10.0, 12.0, 20.0};
