@@ -105,6 +105,23 @@ public final class WakingSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> GATE_CLOSE = sound("block.titan_gate.close");
     public static final DeferredHolder<SoundEvent, SoundEvent> GATE_AMBIENT = sound("block.titan_gate.ambient");
 
+    // ---- the Titan's Void Spear (tools/sfx/titan_spear.py; the volumes and pitches each is played with are in plan section 4) ----
+    /** A melee hit that lands: two variants (hit1, hit2). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_HIT = sound("item.titan_spear.hit");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SWEEP = sound("item.titan_spear.sweep");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CHARGE = sound("item.titan_spear.charge");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_READY = sound("item.titan_spear.ready");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_THROW = sound("item.titan_spear.throw");
+    /** The seamless loop of the spear in flight (flight_loop). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_FLIGHT = sound("item.titan_spear.flight");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_IMPACT = sound("item.titan_spear.impact");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_RIFT_OPEN = sound("item.titan_spear.rift_open");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_RIFT_HUM = sound("item.titan_spear.rift_hum");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_BURST = sound("item.titan_spear.burst");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_RETURN = sound("item.titan_spear.return");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CATCH = sound("item.titan_spear.catch");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CLAIM = sound("item.titan_spear.claim");
+
     private static DeferredHolder<SoundEvent, SoundEvent> sound(String name) {
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, name);
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(id));

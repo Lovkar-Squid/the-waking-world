@@ -398,6 +398,7 @@ public final class TitanSpears {
         c.setDeliverTo(to);
         c.setState(TitanSpearLedger.State.PENDING);
         c.setDeliverAfter(server.overworld().getGameTime());
+        c.cloneSeen(false);
         ledger.setDirty();
         saveNow(server);
         String toName = target != null ? target.getGameProfile().getName() : c.ownerName();
@@ -506,7 +507,7 @@ public final class TitanSpears {
      * True when something to land on lies at or under {@code pos} in its column. Above the column's top that is the
      * top; below it (a cave, or under a floating End island) the blocks under the point are looked at.
      */
-    private static boolean solidBelow(ServerLevel level, Vec3 pos) {
+    public static boolean solidBelow(ServerLevel level, Vec3 pos) {
         int min = level.getMinBuildHeight();
         if (pos.y < min || !VoidGuard.groundUnder(level, pos.x, pos.z)) return false;
         BlockPos.MutableBlockPos p = BlockPos.containing(pos).mutable();

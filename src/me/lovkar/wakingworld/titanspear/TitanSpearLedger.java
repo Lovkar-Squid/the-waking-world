@@ -73,6 +73,8 @@ public final class TitanSpearLedger extends SavedData {
         private BlockPos lostPos;
         private String lostDim = "";
         private long lostTime;
+        /** The scan found this number in two places at once (plan 2.10): a clone was made. {@code list} shows a "!". */
+        private boolean cloneSeen;
 
         Copy(boolean limited, int n, int cap, UUID owner, String ownerName, long claimedGameTime, long claimedDay, long token,
              State state, long deliverAfter, UUID deliverTo) {
@@ -163,6 +165,10 @@ public final class TitanSpearLedger extends SavedData {
             return lostTime;
         }
 
+        public boolean cloneSeen() {
+            return cloneSeen;
+        }
+
         /** "I/5" or "VII". */
         public String label() {
             return SpearMark.label(n, cap, limited);
@@ -191,6 +197,10 @@ public final class TitanSpearLedger extends SavedData {
             this.lastSeenTime = time;
         }
 
+        void cloneSeen(boolean cloneSeen) {
+            this.cloneSeen = cloneSeen;
+        }
+
         void lost(BlockPos pos, String dim, long time) {
             this.lostPos = pos == null ? null : pos.immutable();
             this.lostDim = dim == null ? "" : dim;
@@ -217,6 +227,7 @@ public final class TitanSpearLedger extends SavedData {
             m.put("lostPos", lostPos);
             m.put("lostDim", lostDim);
             m.put("lostTime", lostTime);
+            m.put("cloneSeen", cloneSeen);
             return m;
         }
 
@@ -239,6 +250,7 @@ public final class TitanSpearLedger extends SavedData {
             if (lostPos != null) t.putLong("LostPos", lostPos.asLong());
             t.putString("LostDim", lostDim);
             t.putLong("LostTime", lostTime);
+            if (cloneSeen) t.putBoolean("CloneSeen", true);
             return t;
         }
 
@@ -254,6 +266,7 @@ public final class TitanSpearLedger extends SavedData {
             if (t.contains("LostPos", Tag.TAG_LONG)) c.lostPos = BlockPos.of(t.getLong("LostPos"));
             c.lostDim = t.getString("LostDim");
             c.lostTime = t.getLong("LostTime");
+            c.cloneSeen = t.getBoolean("CloneSeen");
             return c;
         }
     }
@@ -358,6 +371,12 @@ public final class TitanSpearLedger extends SavedData {
     public void markLost(Copy c, BlockPos pos, String dim, long time) {
         c.state = State.LOST;
         c.lost(pos, dim, time);
+        setDirty();
+    }
+
+    /** The scan found a copy in two places at once (plan 2.10): remembered, for {@code list}. */
+    public void markClone(Copy c) {
+        c.cloneSeen(true);
         setDirty();
     }
 
