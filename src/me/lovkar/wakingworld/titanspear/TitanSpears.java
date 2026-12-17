@@ -356,6 +356,11 @@ public final class TitanSpears {
 
     // ---- the claim ceremony (plan 3.5) -----------------------------------------------------------------
 
+    /** Forget running ceremonies: the server has stopped, and its players and levels must not be held on to. */
+    public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
+        CEREMONY_RUNNING.clear();
+    }
+
     /** Starts the ceremony for a player, unless one is already running for them (two copies at once make one). */
     private static void startCeremony(ServerPlayer player) {
         for (Ceremony c : CEREMONY_RUNNING) if (c.player == player) return;

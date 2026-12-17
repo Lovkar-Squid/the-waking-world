@@ -234,6 +234,7 @@ public class WakingWorld {
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onServerTick);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onLogin);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onRespawn);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onServerStopped);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onJoin);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onLeave);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onEquipmentChange);

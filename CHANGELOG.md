@@ -11,7 +11,7 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   next to its target for 6 with violet sparks. Hold right-click and let go to throw it: where it lands
   a void rift pulls hostile mobs in for two and a half seconds and bursts (14 at the centre, half at the
   edge of its 5 blocks; colossi, the Wither and the Dragon are burst but not pulled), then the spear
-  flies back to the slot it left on an arc, with an echo. The rift has a cooldown (`spearCooldown`, 8 s).
+  flies back to the slot it left on an arc, with an echo. A throw has a cooldown (`spearCooldown`, 8 s).
   It has its own model in hand and in flight, its own sounds, and it cannot burn, despawn or wear out;
   one that falls into the void is set back on the island it fell from.
   Sharpness, Smite, Bane of Arthropods, Fire Aspect, Looting and Knockback work on it.
