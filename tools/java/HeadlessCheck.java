@@ -42,6 +42,8 @@ public class HeadlessCheck {
         checkSpearAbilities();
         checkSpearMotion();
         checkSpearChainSlam();
+        checkWheelMath();
+        checkPendingPick();
         System.out.println("OK");
     }
 
@@ -591,5 +593,173 @@ public class HeadlessCheck {
         }
         System.out.println("pose transform vs renderer matrices: " + checked + " corners, worst difference " + String.format("%.5f", worst));
         if (worst > 0.01) throw new IllegalStateException("hit boxes and renderer disagree about the pose");
+    }
+
+    /**
+     * The ability wheel's geometry (titanspear.WheelMath, plan 2 section 3): which slice a point is in, slice 0 on top, the
+     * order clockwise, the dead zone in the middle, the gaps, the next and the previous unlocked power, and the tap-or-hold rule.
+     */
+    private static void checkWheelMath() {
+        int n = me.lovkar.wakingworld.titanspear.WheelMath.SLICES;
+        if (n != 5 || me.lovkar.wakingworld.titanspear.WheelMath.SLICE_DEGREES != 72.0) throw new IllegalStateException("the wheel is five slices of 72 degrees");
+        // slice 0 is on top, and the slices run clockwise: right of the middle is slice 1, left of it slice 4
+        int top = me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(0, -50);
+        int right = me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(50, 0);
+        int left = me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(-50, 0);
+        int belowRight = me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(1, 50);
+        int belowLeft = me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(-1, 50);
+        if (top != 0 || right != 1 || belowRight != 2 || belowLeft != 3 || left != 4) {
+            throw new IllegalStateException("wheel order: top " + top + " right " + right + " below-right " + belowRight + " below-left " + belowLeft + " left " + left);
+        }
+        // every slice is centred on its own angle, 72 degrees apart, and holds 36 degrees to each side
+        for (int i = 0; i < n; i++) {
+            double c = me.lovkar.wakingworld.titanspear.WheelMath.centre(i);
+            if (c != i * 72.0) throw new IllegalStateException("slice " + i + " is centred on " + c);
+            for (double off : new double[] {-35.5, -20, 0, 20, 35.5}) {
+                double[] p = me.lovkar.wakingworld.titanspear.WheelMath.point(c + off, 60);
+                int got = me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(p[0], p[1]);
+                if (got != i) throw new IllegalStateException("slice " + i + " at " + off + " degrees off its centre read as " + got);
+            }
+        }
+        // a sweep round the circle: every half degree (off the slice edges) reads as the nearest slice centre, and every slice turns up
+        boolean[] seen = new boolean[n];
+        for (double deg = 0.25; deg < 360.0; deg += 0.5) {
+            double[] p = me.lovkar.wakingworld.titanspear.WheelMath.point(deg, 70);
+            int got = me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(p[0], p[1]);
+            int near = (int) Math.round(deg / 72.0) % n;
+            if (got != near) throw new IllegalStateException("at " + deg + " degrees the wheel read slice " + got + ", the nearest centre is " + near);
+            seen[got] = true;
+        }
+        for (boolean s : seen) if (!s) throw new IllegalStateException("a slice was never hit in the sweep");
+        // the angle itself: up 0, right 90, down 180, left 270
+        double[] expect = {0, 90, 180, 270};
+        double[][] at = {{0, -5}, {5, 0}, {0, 5}, {-5, 0}};
+        for (int i = 0; i < 4; i++) {
+            double a = me.lovkar.wakingworld.titanspear.WheelMath.angle(at[i][0], at[i][1]);
+            if (Math.abs(a - expect[i]) > 1e-9) throw new IllegalStateException("angle of " + at[i][0] + "," + at[i][1] + " is " + a);
+        }
+        // the dead zone: 14 GUI pixels round the centre hover nothing, and a point just outside does
+        if (me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(0, 0) != -1 || me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(0, -13.9) != -1
+                || me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(9.8, 9.8) != -1) throw new IllegalStateException("a point inside the dead zone hovered a slice");
+        if (me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(0, -14.1) != 0 || me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(14.1, 0) != 1) {
+            throw new IllegalStateException("a point just outside the dead zone hovered nothing");
+        }
+        if (me.lovkar.wakingworld.titanspear.WheelMath.sliceAt(0, -20, 25) != -1) throw new IllegalStateException("the dead zone argument is ignored");
+        // the drawn arcs: 69 degrees each, a 3 degree gap between neighbours, slice 0 round the top
+        for (int i = 0; i < n; i++) {
+            double w = me.lovkar.wakingworld.titanspear.WheelMath.end(i) - me.lovkar.wakingworld.titanspear.WheelMath.start(i);
+            double gap = me.lovkar.wakingworld.titanspear.WheelMath.start(i + 1) - me.lovkar.wakingworld.titanspear.WheelMath.end(i);
+            if (Math.abs(w - 69.0) > 1e-9 || Math.abs(gap - 3.0) > 1e-9) throw new IllegalStateException("slice " + i + " is " + w + " wide with a gap of " + gap);
+        }
+        if (me.lovkar.wakingworld.titanspear.WheelMath.start(0) >= 0 || me.lovkar.wakingworld.titanspear.WheelMath.end(0) <= 0) throw new IllegalStateException("slice 0 does not span the top");
+        // next and previous unlocked power: the wheel's tap and the sneak-scroll
+        int one = me.lovkar.wakingworld.titanspear.Ability.maskForLevel(1), three = me.lovkar.wakingworld.titanspear.Ability.maskForLevel(3);
+        var rift = me.lovkar.wakingworld.titanspear.Ability.RIFT;
+        var dash = me.lovkar.wakingworld.titanspear.Ability.DASH;
+        var volley = me.lovkar.wakingworld.titanspear.Ability.VOLLEY;
+        var chain = me.lovkar.wakingworld.titanspear.Ability.CHAIN;
+        var slam = me.lovkar.wakingworld.titanspear.Ability.SLAM;
+        if (me.lovkar.wakingworld.titanspear.WheelMath.cycle(one, rift, 1) != dash || me.lovkar.wakingworld.titanspear.WheelMath.cycle(one, dash, 1) != rift
+                || me.lovkar.wakingworld.titanspear.WheelMath.cycle(one, rift, -1) != dash || me.lovkar.wakingworld.titanspear.WheelMath.cycle(one, dash, -1) != rift) {
+            throw new IllegalStateException("cycling two powers does not swap them");
+        }
+        if (me.lovkar.wakingworld.titanspear.WheelMath.cycle(three, chain, 1) != rift || me.lovkar.wakingworld.titanspear.WheelMath.cycle(three, rift, -1) != chain
+                || me.lovkar.wakingworld.titanspear.WheelMath.cycle(three, volley, -1) != dash || me.lovkar.wakingworld.titanspear.WheelMath.cycle(three, dash, 1) != volley) {
+            throw new IllegalStateException("cycling Awakening III does not wrap or run in wheel order");
+        }
+        if (me.lovkar.wakingworld.titanspear.WheelMath.cycle(three, slam, 1) == slam || me.lovkar.wakingworld.titanspear.WheelMath.cycle(three, slam, -1) == slam) {
+            throw new IllegalStateException("a stale selection did not move on to an unlocked power");
+        }
+        if (me.lovkar.wakingworld.titanspear.WheelMath.cycle(rift.bit(), rift, 1) != rift || me.lovkar.wakingworld.titanspear.WheelMath.cycle(rift.bit(), rift, -1) != rift
+                || me.lovkar.wakingworld.titanspear.WheelMath.cycle(0, dash, 1) != dash) throw new IllegalStateException("a lone power must stay selected");
+        // tap or hold
+        if (!me.lovkar.wakingworld.titanspear.WheelMath.isTap(0) || !me.lovkar.wakingworld.titanspear.WheelMath.isTap(4) || me.lovkar.wakingworld.titanspear.WheelMath.isTap(5)) {
+            throw new IllegalStateException("a press under 5 ticks is a tap, 5 and more a hold");
+        }
+        // the clock-wipe and the opening
+        if (me.lovkar.wakingworld.titanspear.WheelMath.wipe(0, 160) != 0.0 || me.lovkar.wakingworld.titanspear.WheelMath.wipe(80, 160) != 0.5
+                || me.lovkar.wakingworld.titanspear.WheelMath.wipe(200, 160) != 1.0 || me.lovkar.wakingworld.titanspear.WheelMath.wipe(40, 0) != 1.0) {
+            throw new IllegalStateException("the cooldown wipe is not remaining / total, clamped to 0-1");
+        }
+        if (me.lovkar.wakingworld.titanspear.WheelMath.openProgress(0) != 0.0 || me.lovkar.wakingworld.titanspear.WheelMath.openProgress(4) != 1.0
+                || me.lovkar.wakingworld.titanspear.WheelMath.openProgress(9) != 1.0 || Math.abs(me.lovkar.wakingworld.titanspear.WheelMath.openScale(0) - 0.85) > 1e-9
+                || Math.abs(me.lovkar.wakingworld.titanspear.WheelMath.openScale(1) - 1.0) > 1e-9) throw new IllegalStateException("the opening runs 0.85 -> 1 over 4 ticks");
+        System.out.println("wheel math: 5 slices, slice 0 on top, clockwise, dead zone 14, " + (360 * 2) + " sweep points ok");
+    }
+
+    /**
+     * The client's pick on its way to the server (titanspear.WheelMath.PendingPick): sent at once or when the server's gap
+     * allows, sent again while the stack says otherwise, dropped when the stack agrees; and a quick pick back to the stack's
+     * own ability while another pick is still on its way is sent, not taken as already done.
+     */
+    private static void checkPendingPick() {
+        var rift = me.lovkar.wakingworld.titanspear.Ability.RIFT;
+        var dash = me.lovkar.wakingworld.titanspear.Ability.DASH;
+        var volley = me.lovkar.wakingworld.titanspear.Ability.VOLLEY;
+        int gap = me.lovkar.wakingworld.titanspear.WheelMath.PendingPick.SEND_GAP;
+        int again = me.lovkar.wakingworld.titanspear.WheelMath.PendingPick.RESEND_AFTER;
+        int life = me.lovkar.wakingworld.titanspear.WheelMath.PendingPick.LIFE;
+
+        // a plain pick goes out at once and is let go when the stack shows it
+        var p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        if (!p.pick(dash, rift, 0)) throw new IllegalStateException("a first pick was not sent at once");
+        if (p.follow(rift, true, 1) != null || p.wanted() != dash) throw new IllegalStateException("a pick was dropped or resent before the stack answered");
+        if (p.follow(dash, true, 2) != null || p.wanted() != null) throw new IllegalStateException("a pick the stack shows was kept");
+
+        // a second pick inside the gap waits for it, then goes out; unanswered it is sent twice more, then dropped
+        p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        p.pick(dash, rift, 0);
+        if (p.pick(volley, rift, 2)) throw new IllegalStateException("a pick inside the server's gap was sent at once");
+        for (int t = 3; t < gap; t++) if (p.follow(rift, true, t) != null) throw new IllegalStateException("a pick went out inside the gap at " + t);
+        if (p.follow(rift, true, gap) != volley) throw new IllegalStateException("a waiting pick did not go out when the gap allowed");
+        int sends = 1;
+        for (int t = gap + 1; t <= 2 + life; t++) if (p.follow(rift, true, t) == volley) sends++;
+        if (sends != me.lovkar.wakingworld.titanspear.WheelMath.PendingPick.MAX_SENDS) throw new IllegalStateException("an unanswered pick went out " + sends + " times");
+        if (p.wanted() != volley) throw new IllegalStateException("a pick was dropped before its life ran out");
+        p.follow(rift, true, 3 + life);
+        if (p.wanted() != null) throw new IllegalStateException("a pick the stack never showed outlived its life");
+
+        // the spear leaving the hand drops the pick
+        p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        p.pick(dash, rift, 0);
+        if (p.follow(null, false, 1) != null || p.wanted() != null) throw new IllegalStateException("a pick outlived the spear in hand");
+
+        // a quick double tap, Rift -> Dash -> Rift: the stack still says Rift from before the Dash, which is about to land.
+        // The Rift is wanted, waits for the gap, goes out, and is let go only when the stack shows Rift after the Dash.
+        p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        if (!p.pick(dash, rift, 100)) throw new IllegalStateException("the first tap was not sent");
+        p.pick(rift, rift, 101);
+        if (p.follow(rift, true, 102) != null || p.wanted() != rift) {
+            throw new IllegalStateException("a pick back to the stack's old ability was taken as done while the Dash was still on its way: the player ends on the Dash");
+        }
+        if (p.follow(dash, true, 103) != null || p.wanted() != rift) throw new IllegalStateException("the Dash landing dropped the Rift pick");
+        Object out = null;
+        for (int t = 104; t <= 100 + gap && out == null; t++) out = p.follow(dash, true, t);
+        if (out != rift) throw new IllegalStateException("the Rift pick never went out after the Dash");
+        if (p.follow(rift, true, 100 + gap + 2) != null || p.wanted() != null) throw new IllegalStateException("the Rift on the stack after the Dash did not settle the pick");
+
+        // the same double tap with the Dash landing only after the Rift went out: still wanted until the stack has moved and come back
+        p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        p.pick(dash, rift, 200);
+        p.pick(rift, rift, 201);
+        out = null;
+        for (int t = 202; t <= 200 + gap && out == null; t++) out = p.follow(rift, true, t);
+        if (out != rift) throw new IllegalStateException("the Rift pick did not go out while the stack still showed the old Rift");
+        if (p.follow(rift, true, 200 + gap + 1) != null || p.wanted() != rift) throw new IllegalStateException("the stale Rift settled the pick before the Dash landed");
+        p.follow(dash, true, 200 + gap + 2);
+        if (p.wanted() != rift) throw new IllegalStateException("the Dash landing dropped the Rift pick");
+        p.follow(rift, true, 200 + gap + 3);
+        if (p.wanted() != null) throw new IllegalStateException("the Rift landing after the Dash did not settle the pick");
+        // and when the Dash never lands, the Rift is still sent again and dropped at the end of its life like any other
+        p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        p.pick(dash, rift, 300);
+        p.pick(rift, rift, 301);
+        sends = 0;
+        for (int t = 302; t <= 301 + life; t++) if (p.follow(rift, true, t) == rift) sends++;
+        if (sends != me.lovkar.wakingworld.titanspear.WheelMath.PendingPick.MAX_SENDS || p.wanted() != rift) throw new IllegalStateException("a stale pick went out " + sends + " times");
+        p.follow(rift, true, 302 + life);
+        if (p.wanted() != null) throw new IllegalStateException("a stale pick outlived its life");
+        if (again <= gap) throw new IllegalStateException("a resend must wait longer than the gap");
+        System.out.println("pending pick: send gap " + gap + ", resend " + again + ", life " + life + ", double tap back to the old power kept");
     }
 }

@@ -192,6 +192,8 @@ public final class WakingWorldClient {
         modBus.addListener(WakingWorldClient::registerParticles);
         modBus.addListener(WakingWorldClient::registerReloadListeners);
         TitanSpearClient.register(modBus);
+        me.lovkar.wakingworld.client.spear.SpearKeys.register(modBus);
+        me.lovkar.wakingworld.client.spear.SpearDecorator.register(modBus);
         NeoForge.EVENT_BUS.addListener(WakingWorldClient::localPlayerTickStart);
         NeoForge.EVENT_BUS.addListener(WakingWorldClient::localPlayerTickEnd);
         NeoForge.EVENT_BUS.addListener(ScreenShake::clientTick);
