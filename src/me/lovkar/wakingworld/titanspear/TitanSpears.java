@@ -812,8 +812,8 @@ public final class TitanSpears {
 
     /**
      * The copy behind a stack moves: if the stack carries the copy's current token, a new token is drawn, written
-     * into this stack and saved at once. A stale or unmarked stack is left as it is - it never takes the current
-     * token from the real one.
+     * into this stack, its snapshot taken (plan 2 section 7: refreshed at each rotation) and saved at once. A stale or
+     * unmarked stack is left as it is - it never takes the current token from the real one.
      */
     private static void rotateWith(MinecraftServer server, ItemStack stack, ServerPlayer holder) {
         SpearMark m = stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
@@ -822,6 +822,7 @@ public final class TitanSpears {
         if (c != null && c.token() == m.token()) {
             long token = ledger.rotate(m.limited(), m.n());
             stack.set(WakingComponents.TITAN_SPEAR_MARK.get(), m.withToken(token));
+            ledger.setSnapshot(c, snapshotOf(stack, server.registryAccess()));
             if (holder != null) ledger.markSeen(c, holder.getUUID(), holder.getGameProfile().getName(), server.overworld().getGameTime());
             saveNow(server);
         }

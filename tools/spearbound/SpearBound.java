@@ -14,8 +14,10 @@ import me.lovkar.wakingworld.titanspear.WakingComponents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -72,7 +74,8 @@ import java.util.UUID;
  *   <li>its chunk unloaded while the holder is far: the ledger tick sends it home from the snapshot (Sharpness III and the
  *       ability kept), and the saved entity, loaded again, discards itself; not lost;</li>
  *   <li>a death without keepInventory: nothing drops, PENDING RETURN, back after the respawn;</li>
- *   <li>in a non-holder's inventory: back to the holder with a line for the carrier; the holder away: PENDING RETURN;</li>
+ *   <li>in a non-holder's inventory: back to the holder with a line for the carrier, and the rotation on the way took the
+ *       snapshot (a name given just before is in it); the holder away: PENDING RETURN;</li>
  *   <li>the ledger tick finds a lying spear that stopped ticking with its holder far away: home, and the old entity goes;</li>
  *   <li>an enchantment given seconds before a death is in the stack that comes back;</li>
  *   <li>the ender chest is left alone, and so is a death with keepInventory;</li>
@@ -594,7 +597,8 @@ public class SpearBound {
 
     private boolean wrongHands(final ServerLevel level) {
         final MinecraftServer server = level.getServer();
-        // B gets it somehow (a theft, PvP loot): its next tick in B's inventory sends it to A
+        // B gets it somehow (a theft, PvP loot): its next tick in B's inventory sends it to A; it was renamed just before
+        held.set(DataComponents.CUSTOM_NAME, Component.literal("Bound Test"));
         b.getInventory().setItem(2, take(a, held));
         chat("before wrong hands");
         item.inventoryTick(held, level, b, 2, false);
@@ -604,6 +608,10 @@ public class SpearBound {
                 b.getInventory().getItem(2).isEmpty() && back == held && c1.holder().equals(a.getUUID()) && c1.state() == TitanSpearLedger.State.DELIVERED
                         && lines.contains("chat.wakingworld.titan_spear.bound_elsewhere") && countCopy(level) == 1,
                 "B's slot empty " + b.getInventory().getItem(2).isEmpty() + ", A holds the same stack " + (back == held) + ", chat " + lines);
+        final CompoundTag snap = c1.snapshot();
+        check("7 wrong hands: the rotation on the way back took the snapshot (plan 2 section 7), so the name given just before is in the ledger",
+                snap != null && snap.equals(TitanSpears.snapshotOf(back, level.registryAccess())) && "Bound Test".equals(back.getHoverName().getString()),
+                "snapshot " + snap);
         // the holder is not here: home by remint, PENDING RETURN until he is
         TitanSpears.playersForTest.remove(a.getUUID());
         b.getInventory().setItem(2, take(a, held));
