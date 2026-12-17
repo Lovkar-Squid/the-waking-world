@@ -322,7 +322,10 @@ public final class TitanSpears {
         return stack;
     }
 
-    /** The ledger to disk now (only changed data is written, and the ledger file is small). */
+    /**
+     * The ledger to disk now (only changed data is written, and the ledger file is small). On NeoForge 21.1 the
+     * snapshot is taken here and then written by its IO worker, one save after another in order.
+     */
     public static void saveNow(MinecraftServer server) {
         server.overworld().getDataStorage().save();
     }
