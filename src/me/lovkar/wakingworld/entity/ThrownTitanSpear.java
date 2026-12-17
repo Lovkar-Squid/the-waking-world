@@ -1,20 +1,15 @@
 package me.lovkar.wakingworld.entity;
 
-import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
-import me.lovkar.wakingworld.kingdom.GuardEntity;
-import me.lovkar.wakingworld.kingdom.KingEntity;
-import me.lovkar.wakingworld.kingdom.TownsfolkEntity;
-import me.lovkar.wakingworld.mage.MageEntity;
 import me.lovkar.wakingworld.particle.WakingParticles;
+import me.lovkar.wakingworld.titanspear.SpearDamage;
 import me.lovkar.wakingworld.titanspear.SpearMark;
+import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
@@ -24,7 +19,6 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -36,17 +30,10 @@ import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
-import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.animal.AbstractGolem;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
-import net.minecraft.world.entity.boss.wither.WitherBoss;
-import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.projectile.ThrowableProjectile;
@@ -57,7 +44,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.entity.PartEntity;
 import org.joml.Vector3f;
 
@@ -89,17 +75,11 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         }
     }
 
-    /** What the rift makes of a living entity: pulled and burst, burst only (bosses), or left alone. */
-    public enum Role {
-        NONE, PULL, BURST_ONLY
-    }
-
     /** One entity the burst hit, for the probe: who, how far (to the nearest point of its box), what it was given. */
     public record BurstHit(UUID id, EntityType<?> type, double distance, float damage, boolean pushed) {
     }
 
-    public static final ResourceKey<DamageType> VOID_RIFT =
-            ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, "void_rift"));
+    public static final ResourceKey<DamageType> VOID_RIFT = SpearDamage.VOID_RIFT;
 
     // ---- the numbers of plan 2.3 ------------------------------------------------------------------------------
     /** Blocks per tick along the look vector. */
@@ -289,7 +269,10 @@ public class ThrownTitanSpear extends ThrowableProjectile {
             if (target instanceof PartEntity<?> part && part.getParent() == owner) return false;
         }
         // the thrower's own tamed pets
-        return !(target instanceof OwnableEntity pet && ownerId != null && ownerId.equals(pet.getOwnerUUID()));
+        if (target instanceof OwnableEntity pet && ownerId != null && ownerId.equals(pet.getOwnerUUID())) return false;
+        // whatever no spear ability may hit (plan 2 section 2.3: villagers, passive animals, spear_safe, players without PvP
+        // and spearRiftHitsPlayers...) the spear flies through, as it does through its thrower and his pets
+        return !SpearTargets.spared(target, owner);
     }
 
     // ---- the tick ---------------------------------------------------------------------------------------------
@@ -350,7 +333,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         Entity target = hit.getEntity();
         // the centre is read before the blow: an enderman that dodges is gone by the time hurt() returns
         Vec3 spot = target.position().add(0, 0.5, 0);
-        target.hurt(level.damageSources().trident(this, this.getOwner()), HIT_DAMAGE);
+        target.hurt(level.damageSources().trident(this, this.getOwner()), HIT_DAMAGE * SpearTargets.damageScale(target));
         openRift(level, spot, true);
     }
 
@@ -395,30 +378,6 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         setRiftTick(t + 1);
     }
 
-    /** The rift's whole cast of characters: who is pulled and burst, who is only burst, who it leaves alone. */
-    public static Role roleOf(LivingEntity e, Entity thrower) {
-        if (e == thrower || !e.isAlive() || e.isSpectator()) return Role.NONE;
-        if (e instanceof ColossusEntity || e instanceof EnderDragon || e instanceof WitherBoss || e instanceof MageEntity
-                || e.getType().is(Tags.EntityTypes.BOSSES)) {
-            return Role.BURST_ONLY;                                              // they take the burst and are never moved
-        }
-        // "never" wins over "targets the thrower", so it comes before the candidates
-        // a shulker is an AbstractGolem too, but a hostile one: only the friendly golems are left alone
-        if (e instanceof AbstractVillager || (e instanceof AbstractGolem && !(e instanceof Enemy)) || e instanceof ArmorStand
-                || e instanceof GuardEntity || e instanceof KingEntity || e instanceof TownsfolkEntity) return Role.NONE;
-        if (e instanceof TamableAnimal tame && tame.isTame()) return Role.NONE;
-        if (e instanceof OwnableEntity pet && pet.getOwnerUUID() != null) return Role.NONE;
-        if (!(e instanceof Enemy) && "minecolonies".equals(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getNamespace())) return Role.NONE;
-        if (e instanceof Player player) {
-            if (!WakingConfig.spearRiftHitsPlayers() || player.isCreative() || e.level().getServer() == null
-                    || !e.level().getServer().isPvpAllowed()) return Role.NONE;
-            return Role.PULL;
-        }
-        if (e instanceof Enemy) return Role.PULL;
-        if (e instanceof Mob mob && thrower != null && mob.getTarget() == thrower) return Role.PULL;
-        return Role.NONE;
-    }
-
     /** The distance from a point to the nearest point of a box (0 when the point is inside it). */
     public static double distanceToBox(AABB box, Vec3 p) {
         double dx = Math.max(Math.max(box.minX - p.x, 0.0), p.x - box.maxX);
@@ -429,7 +388,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
 
     private void pull(ServerLevel level, Entity owner) {
         AABB area = new AABB(centre, centre).inflate(PULL_RADIUS);
-        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area, x -> roleOf(x, owner) == Role.PULL)) {
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area, x -> SpearTargets.roleOf(x, owner) == SpearTargets.Role.PULL)) {
             double d = distanceToBox(e.getBoundingBox(), centre);
             if (d > PULL_RADIUS) continue;
             Vec3 v = e.getDeltaMovement();
@@ -452,20 +411,21 @@ public class ThrownTitanSpear extends ThrowableProjectile {
 
     private void burst(ServerLevel level, Entity owner) {
         burstLog.clear();
-        DamageSource source = new DamageSource(level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(VOID_RIFT), this, owner);
+        // an ownerless burst has its own damage type, whose death line names nobody (plan 2 section 10.2)
+        DamageSource source = SpearDamage.of(level, owner == null ? SpearDamage.VOID_RIFT_WILD : SpearDamage.VOID_RIFT, this, owner);
         AABB area = new AABB(centre, centre).inflate(BURST_RADIUS);
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area)) {
-            Role role = roleOf(e, owner);
-            if (role == Role.NONE) continue;
+            SpearTargets.Role role = SpearTargets.roleOf(e, owner);
+            if (role == SpearTargets.Role.NONE) continue;
             double d = distanceToBox(e.getBoundingBox(), centre);
             if (d > BURST_RADIUS) continue;
-            float damage = (float) (BURST_DAMAGE * Math.max(0.5, 1.0 - 0.5 * d / BURST_RADIUS));
+            float damage = (float) (BURST_DAMAGE * Math.max(0.5, 1.0 - 0.5 * d / BURST_RADIUS)) * SpearTargets.damageScale(e);
             Vec3 before = e.getDeltaMovement();
             if (e instanceof EnderDragon dragon) dragon.hurt(dragon.head, source, damage);
             else e.hurt(source, damage);
             // the bosses take the burst but are never moved: undo the knockback vanilla's hurt() gave them
-            if (role == Role.BURST_ONLY) e.setDeltaMovement(before);
-            boolean push = role == Role.PULL && e.isAlive();
+            if (role == SpearTargets.Role.BURST_ONLY) e.setDeltaMovement(before);
+            boolean push = role == SpearTargets.Role.PULL && e.isAlive();
             if (push) {
                 // outward from the centre, flat; vertical +0.45
                 Vec3 out = new Vec3(e.getX() - centre.x, 0, e.getZ() - centre.z);
@@ -563,7 +523,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         if (tell) {
             // getOwner() sees only this level: an owner online in another dimension, after a load, is found by the player list
             ServerPlayer sp = this.getOwner() instanceof ServerPlayer p ? p
-                    : ownerId == null ? null : level.getServer().getPlayerList().getPlayer(ownerId);
+                    : TitanSpears.playerOf(level.getServer(), ownerId);
             if (sp != null && !sp.hasDisconnected() && !sp.isRemoved()) {
                 sp.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.left_behind"), true);
             }

@@ -9,7 +9,10 @@ import me.lovkar.wakingworld.item.Waker;
 import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.ritual.Rites;
 import me.lovkar.wakingworld.titanspear.SpearGuard;
+import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearMark;
+import me.lovkar.wakingworld.titanspear.SpearReady;
+import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.SpearState;
 import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
@@ -39,7 +42,6 @@ import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.ItemCooldowns;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
@@ -70,7 +72,7 @@ import java.util.UUID;
  * the limited one. The steps of the plan (docs/PLAN-TITAN-SPEAR.md, C3), on flat stone in the overworld at night with the
  * daylight cycle off; measured mobs keep their AI with both goal selectors cleared and armour 0 (never setNoAi):
  * <ol>
- *   <li>throw: the stack leaves the inventory, the entity holds the same object, speed 2.5, cooldown 160 ticks;</li>
+ *   <li>throw: the stack leaves the inventory, the entity holds the same object, speed 2.5, readyAt[0] = now + 160 and the 10-tick lock on that stack;</li>
  *   <li>short hold: a release at 9 ticks throws nothing;</li>
  *   <li>direct hit: a zombie 10 blocks ahead loses 9, the rift opens at it; an enderman that dodges still gets one;</li>
  *   <li>pull: four zombies 6 blocks out end within 2.5 of the centre, a villager and a tamed wolf do not move;</li>
@@ -269,14 +271,13 @@ public class SpearThrow {
         platform(level);
         roles(level);
 
-        // the damage type: registered, not a projectile, and with its two death lines
+        // the damage type: registered, not a projectile, and with its death lines (plan 2 section 10.2): the thrower is argument 2
         final Zombie dummy = mob(level, EntityType.ZOMBIE, SX + 30.5, FLOOR + 1, SZ + 30.5);
         final DamageSource rift = new DamageSource(level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(ThrownTitanSpear.VOID_RIFT), dummy, a);
         final Component msg = rift.getLocalizedDeathMessage(dummy);
         final String key = msg.getContents() instanceof TranslatableContents t ? t.getKey() : "?";
-        final DamageSource plain = new DamageSource(level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(ThrownTitanSpear.VOID_RIFT));
-        dummy.setLastHurtByMob(a);                                               // vanilla picks the .player line for a victim with a kill credit and no attacker in the source
-        final String key2 = plain.getLocalizedDeathMessage(dummy).getContents() instanceof TranslatableContents t ? t.getKey() : "?";
+        final boolean namesThrower = msg.getContents() instanceof TranslatableContents t && t.getArgs().length >= 2 && t.getArgs()[1] instanceof Component c2
+                && c2.getString().equals(a.getDisplayName().getString());
         // a thrower with a renamed item in the main hand: vanilla picks the .item line
         final ItemStack named = new ItemStack(Items.STICK);
         named.set(DataComponents.CUSTOM_NAME, Component.literal("Named stick"));
@@ -287,13 +288,14 @@ public class SpearThrow {
         try (var in = WakingWorld.class.getResourceAsStream("/assets/wakingworld/lang/en_us.json")) {
             if (in != null) lang = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
-        check("0 damage type: wakingworld:void_rift is registered, not in the is_projectile tag, and has its death lines (plain, .player and .item)",
-                !rift.is(DamageTypeTags.IS_PROJECTILE) && !rift.is(DamageTypes.TRIDENT) && "death.attack.wakingworld.void_rift".equals(key)
-                        && "death.attack.wakingworld.void_rift.player".equals(key2) && "death.attack.wakingworld.void_rift.item".equals(key3)
-                        && lang.contains("\"death.attack.wakingworld.void_rift\"") && lang.contains("\"death.attack.wakingworld.void_rift.player\"")
-                        && lang.contains("\"death.attack.wakingworld.void_rift.item\""),
-                "keys (with an attacker) " + key + " / (kill credit only) " + key2 + " / (attacker with a named item) " + key3 + ", projectile "
-                        + rift.is(DamageTypeTags.IS_PROJECTILE) + ", lang .item line " + lang.contains("\"death.attack.wakingworld.void_rift.item\""));
+        check("0 damage type: wakingworld:void_rift is registered, not in the is_projectile tag, names the thrower as argument 2, has its .item line and no .player line",
+                !rift.is(DamageTypeTags.IS_PROJECTILE) && !rift.is(DamageTypes.TRIDENT) && "death.attack.wakingworld.void_rift".equals(key) && namesThrower
+                        && "death.attack.wakingworld.void_rift.item".equals(key3)
+                        && lang.contains("\"death.attack.wakingworld.void_rift\"") && lang.contains("\"death.attack.wakingworld.void_rift.item\"")
+                        && !lang.contains("\"death.attack.wakingworld.void_rift.player\""),
+                "key (with an attacker) " + key + ", names the thrower " + namesThrower + ", (attacker with a named item) " + key3 + ", projectile "
+                        + rift.is(DamageTypeTags.IS_PROJECTILE) + ", lang .item line " + lang.contains("\"death.attack.wakingworld.void_rift.item\"")
+                        + ", lang .player line " + lang.contains("\"death.attack.wakingworld.void_rift.player\""));
         dummy.discard();
 
         // a release at 9 ticks held throws nothing
@@ -303,9 +305,9 @@ public class SpearThrow {
         a.getInventory().selected = 3;
         item.releaseUsing(shortHold, level, a, TitanSpearItem.USE_DURATION - 9);
         check("2 short hold: a release after 9 ticks throws nothing: the stack stays, no entity, no cooldown",
-                a.getInventory().getItem(3) == shortHold && spearsOf(level, a).isEmpty() && !a.getCooldowns().isOnCooldown(item),
+                a.getInventory().getItem(3) == shortHold && spearsOf(level, a).isEmpty() && readyAt0(shortHold) == 0 && !shortHold.has(WakingComponents.TITAN_SPEAR_READY.get()),
                 "stack still there " + (a.getInventory().getItem(3) == shortHold) + ", spear entities " + spearsOf(level, a).size()
-                        + ", cooldown " + a.getCooldowns().isOnCooldown(item));
+                        + ", readyAt[0] " + readyAt0(shortHold));
         // 10 is enough: the same stack is thrown at once and called back
         final ThrownTitanSpear ten = throwIt(level, a, shortHold, 3, SX + 0.5, FLOOR + 1, SZ + 0.5, -90F, -80F, 10);
         check("2 short hold: a release after exactly 10 ticks does throw", ten != null && a.getInventory().getItem(3).isEmpty(),
@@ -335,9 +337,9 @@ public class SpearThrow {
         final SpearState state = bare.getOrDefault(WakingComponents.TITAN_SPEAR_STATE.get(), SpearState.OK);
         check("11 hollow: a hollow stack is refused (use() fails, a release throws nothing, no cooldown, the stack stays)",
                 state == SpearState.HOLLOW_UNWON && useHollow.getResult() == InteractionResult.FAIL && c.getInventory().getItem(0) == bare
-                        && spearsOf(level, c).isEmpty() && !c.getCooldowns().isOnCooldown(item),
+                        && spearsOf(level, c).isEmpty() && !bare.has(WakingComponents.TITAN_SPEAR_READY.get()),
                 "state " + state + ", use " + useHollow.getResult() + ", stack kept " + (c.getInventory().getItem(0) == bare)
-                        + ", entities " + spearsOf(level, c).size() + ", cooldown " + c.getCooldowns().isOnCooldown(item));
+                        + ", entities " + spearsOf(level, c).size() + ", readyAt[0] " + readyAt0(bare));
         c.getInventory().setItem(0, ItemStack.EMPTY);
 
         // a stale copy (its token is not the ledger's) reads as hollow too
@@ -356,41 +358,42 @@ public class SpearThrow {
     /** Who the rift pulls, who it only bursts, who it leaves alone (plan 2.3), without a single flight. */
     private void roles(final ServerLevel level) {
         final List<String> bad = new ArrayList<>();
-        expect(bad, "zombie", role(level, EntityType.ZOMBIE), ThrownTitanSpear.Role.PULL);
-        expect(bad, "creeper", role(level, EntityType.CREEPER), ThrownTitanSpear.Role.PULL);
-        expect(bad, "slime", role(level, EntityType.SLIME), ThrownTitanSpear.Role.PULL);
-        expect(bad, "phantom", role(level, EntityType.PHANTOM), ThrownTitanSpear.Role.PULL);
-        expect(bad, "enderman", role(level, EntityType.ENDERMAN), ThrownTitanSpear.Role.PULL);
-        expect(bad, "shulker (a golem by class, but hostile)", role(level, EntityType.SHULKER), ThrownTitanSpear.Role.PULL);
-        expect(bad, "villager", role(level, EntityType.VILLAGER), ThrownTitanSpear.Role.NONE);
-        expect(bad, "wandering trader", role(level, EntityType.WANDERING_TRADER), ThrownTitanSpear.Role.NONE);
-        expect(bad, "iron golem", role(level, EntityType.IRON_GOLEM), ThrownTitanSpear.Role.NONE);
-        expect(bad, "snow golem", role(level, EntityType.SNOW_GOLEM), ThrownTitanSpear.Role.NONE);
-        expect(bad, "armour stand", role(level, EntityType.ARMOR_STAND), ThrownTitanSpear.Role.NONE);
-        expect(bad, "pig", role(level, EntityType.PIG), ThrownTitanSpear.Role.NONE);
+        expect(bad, "zombie", role(level, EntityType.ZOMBIE), SpearTargets.Role.PULL);
+        expect(bad, "creeper", role(level, EntityType.CREEPER), SpearTargets.Role.PULL);
+        expect(bad, "slime", role(level, EntityType.SLIME), SpearTargets.Role.PULL);
+        expect(bad, "phantom", role(level, EntityType.PHANTOM), SpearTargets.Role.PULL);
+        expect(bad, "enderman", role(level, EntityType.ENDERMAN), SpearTargets.Role.PULL);
+        expect(bad, "shulker (a golem by class, but hostile)", role(level, EntityType.SHULKER), SpearTargets.Role.PULL);
+        expect(bad, "villager", role(level, EntityType.VILLAGER), SpearTargets.Role.NONE);
+        expect(bad, "wandering trader", role(level, EntityType.WANDERING_TRADER), SpearTargets.Role.NONE);
+        expect(bad, "iron golem", role(level, EntityType.IRON_GOLEM), SpearTargets.Role.NONE);
+        expect(bad, "snow golem", role(level, EntityType.SNOW_GOLEM), SpearTargets.Role.NONE);
+        expect(bad, "armour stand", role(level, EntityType.ARMOR_STAND), SpearTargets.Role.NONE);
+        expect(bad, "pig", role(level, EntityType.PIG), SpearTargets.Role.NONE);
+        expect(bad, "allay", role(level, EntityType.ALLAY), SpearTargets.Role.NONE);
         final var angryPig = EntityType.PIG.create(level);
         angryPig.setTarget(a);
-        expect(bad, "pig that targets the thrower", ThrownTitanSpear.roleOf(angryPig, a), ThrownTitanSpear.Role.PULL);
+        expect(bad, "pig that targets the thrower", SpearTargets.roleOf(angryPig, a), SpearTargets.Role.PULL);
         final Wolf tame = EntityType.WOLF.create(level);
         tame.tame(a);
-        expect(bad, "tamed wolf", ThrownTitanSpear.roleOf(tame, a), ThrownTitanSpear.Role.NONE);
+        expect(bad, "tamed wolf", SpearTargets.roleOf(tame, a), SpearTargets.Role.NONE);
         tame.setTarget(a);
-        expect(bad, "tamed wolf that targets the thrower", ThrownTitanSpear.roleOf(tame, a), ThrownTitanSpear.Role.NONE);
+        expect(bad, "tamed wolf that targets the thrower", SpearTargets.roleOf(tame, a), SpearTargets.Role.NONE);
         final Wolf wild = EntityType.WOLF.create(level);
-        expect(bad, "wild wolf", ThrownTitanSpear.roleOf(wild, a), ThrownTitanSpear.Role.NONE);
+        expect(bad, "wild wolf", SpearTargets.roleOf(wild, a), SpearTargets.Role.NONE);
         wild.setTarget(a);
-        expect(bad, "wild wolf that targets the thrower", ThrownTitanSpear.roleOf(wild, a), ThrownTitanSpear.Role.PULL);
+        expect(bad, "wild wolf that targets the thrower", SpearTargets.roleOf(wild, a), SpearTargets.Role.PULL);
         final var guard = WakingWorld.GUARD.get().create(level);
         guard.setTarget(a);
-        expect(bad, "kingdom guard that targets the thrower", ThrownTitanSpear.roleOf(guard, a), ThrownTitanSpear.Role.NONE);
-        expect(bad, "kingdom townsfolk", role(level, WakingWorld.TOWNSFOLK.get()), ThrownTitanSpear.Role.NONE);
-        expect(bad, "kingdom king", role(level, WakingWorld.KING.get()), ThrownTitanSpear.Role.NONE);
-        expect(bad, "dark mage", role(level, WakingWorld.DARK_MAGE.get()), ThrownTitanSpear.Role.BURST_ONLY);
-        expect(bad, "colossus", role(level, WakingWorld.COLOSSUS.get()), ThrownTitanSpear.Role.BURST_ONLY);
-        expect(bad, "wither", role(level, EntityType.WITHER), ThrownTitanSpear.Role.BURST_ONLY);
-        expect(bad, "ender dragon", role(level, EntityType.ENDER_DRAGON), ThrownTitanSpear.Role.BURST_ONLY);
+        expect(bad, "kingdom guard that targets the thrower", SpearTargets.roleOf(guard, a), SpearTargets.Role.NONE);
+        expect(bad, "kingdom townsfolk", role(level, WakingWorld.TOWNSFOLK.get()), SpearTargets.Role.NONE);
+        expect(bad, "kingdom king", role(level, WakingWorld.KING.get()), SpearTargets.Role.NONE);
+        expect(bad, "dark mage", role(level, WakingWorld.DARK_MAGE.get()), SpearTargets.Role.BURST_ONLY);
+        expect(bad, "colossus", role(level, WakingWorld.COLOSSUS.get()), SpearTargets.Role.BURST_ONLY);
+        expect(bad, "wither", role(level, EntityType.WITHER), SpearTargets.Role.BURST_ONLY);
+        expect(bad, "ender dragon", role(level, EntityType.ENDER_DRAGON), SpearTargets.Role.BURST_ONLY);
         final Zombie self = EntityType.ZOMBIE.create(level);
-        expect(bad, "the thrower itself", ThrownTitanSpear.roleOf(self, self), ThrownTitanSpear.Role.NONE);
+        expect(bad, "the thrower itself", SpearTargets.roleOf(self, self), SpearTargets.Role.NONE);
         check("4 who: zombies, creepers, slimes, phantoms, endermen, shulkers and mobs that target the thrower are pulled; villagers, golems, armour stands, "
                         + "tamed pets and the kingdom's people are left alone (also when they target the thrower); the mage, colossi, the Wither and the Dragon are only burst",
                 bad.isEmpty(), bad.isEmpty() ? "all " + roleCases + " as expected" : "wrong: " + bad + " of " + roleCases);
@@ -401,14 +404,14 @@ public class SpearThrow {
                 "portal " + probe.canUsePortal(true) + ", pick " + probe.getPickResult() + ", fireImmune " + probe.fireImmune() + ", pickable " + probe.isPickable());
     }
 
-    private static <T extends LivingEntity> ThrownTitanSpear.Role role(final ServerLevel level, final EntityType<T> type) {
+    private static <T extends LivingEntity> SpearTargets.Role role(final ServerLevel level, final EntityType<T> type) {
         final T e0 = type.create(level);
-        return ThrownTitanSpear.roleOf(e0, null);
+        return SpearTargets.roleOf(e0, null);
     }
 
     private int roleCases;
 
-    private void expect(final List<String> bad, final String what, final ThrownTitanSpear.Role got, final ThrownTitanSpear.Role want) {
+    private void expect(final List<String> bad, final String what, final SpearTargets.Role got, final SpearTargets.Role want) {
         roleCases++;
         if (got != want) bad.add(what + " " + got + " (wanted " + want + ")");
     }
@@ -432,22 +435,28 @@ public class SpearThrow {
                 z4 = mob(level, EntityType.ZOMBIE, SX + 40.5, FLOOR + 1, SZ + 30.5);
                 s1 = throwIt(level, a, stack1, 3, SX + 0.5, FLOOR + 1, SZ + 0.5, -90F, 0F, 20);
                 tokenInFlight = c1.token();
-                final long cooldown = cooldownTicks(a, item);
+                final long throwTime = TitanSpears.now(server);
+                final SpearReady ready = stack1.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE);
                 final double speed = s1 == null ? -1 : s1.getDeltaMovement().length();
                 final SpearMark mark = stack1.get(WakingComponents.TITAN_SPEAR_MARK.get());
                 // the stack in the throw's hand-off, not a copy; a new token on it and in the ledger
-                check("1 throw: the stack left the inventory, one entity holds the same stack object, its speed is 2.5, the cooldown is 160 ticks, the token rotated",
+                check("1 throw: the stack left the inventory, one entity holds the same stack object, its speed is 2.5, readyAt[0] = now + 160 and lockUntil = now + 10 on it, the token rotated",
                         s1 != null && a.getInventory().getItem(3).isEmpty() && spearsOf(level, a).size() == 1 && s1.getStack() == stack1
-                                && Math.abs(speed - 2.5) <= 0.05 && cooldown == 160 && mark != null && mark.token() == c1.token() && before != c1.token(),
+                                && Math.abs(speed - 2.5) <= 0.05 && ready.readyAt(Ability.RIFT) == throwTime + 160 && ready.lockUntil() == throwTime + 10
+                                && ready.readyAt(Ability.DASH) == 0 && mark != null && mark.token() == c1.token() && before != c1.token(),
                         "slot empty " + a.getInventory().getItem(3).isEmpty() + ", entities " + spearsOf(level, a).size() + ", same object "
-                                + (s1 != null && s1.getStack() == stack1) + ", speed " + round(speed) + ", cooldown " + cooldown + " ticks, token rotated "
+                                + (s1 != null && s1.getStack() == stack1) + ", speed " + round(speed) + ", readyAt[0] - now " + (ready.readyAt(Ability.RIFT) - throwTime) + ", lock - now " + (ready.lockUntil() - throwTime) + ", token rotated "
                                 + (before != c1.token()) + ", slot " + (s1 == null ? -1 : s1.slot()) + ", state " + (s1 == null ? "-" : s1.state()));
-                // on cooldown now: a second spear is refused
-                final ItemStack second = TitanSpears.makeStack(server, c4);
-                a.setItemInHand(InteractionHand.OFF_HAND, second);
+                // on cooldown now: the very same stack, back in a hand, is refused (the cooldown is on the stack), also with its lock gone
+                a.setItemInHand(InteractionHand.OFF_HAND, stack1);
                 final InteractionResultHolder<ItemStack> useCool = item.use(level, a, InteractionHand.OFF_HAND);
+                stack1.set(WakingComponents.TITAN_SPEAR_READY.get(), ready.withLock(0));
+                final InteractionResultHolder<ItemStack> useCool2 = item.use(level, a, InteractionHand.OFF_HAND);
+                stack1.set(WakingComponents.TITAN_SPEAR_READY.get(), ready);
                 a.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-                check("1 throw: while the cooldown runs, use() is refused", useCool.getResult() == InteractionResult.FAIL, "result " + useCool.getResult());
+                check("1 throw: while the lock and then the cooldown run, use() of that stack is refused",
+                        useCool.getResult() == InteractionResult.FAIL && useCool2.getResult() == InteractionResult.FAIL,
+                        "locked " + useCool.getResult() + ", cooling " + useCool2.getResult());
                 ph = 1;
             }
             case 1 -> {
@@ -544,6 +553,16 @@ public class SpearThrow {
                             b4 != null && Math.abs(lost4 - want4) <= 0.5 && Math.abs(b4.distance() - 4.0) <= 0.3,
                             "d " + (b4 == null ? "-" : round(b4.distance())) + ", expected " + (b4 == null ? "-" : round(14 * Math.max(0.5, 1 - 0.5 * b4.distance() / 5)))
                                     + " (the plan's " + round(want4) + "), lost " + round(lost4));
+                    // the burst's damage source: void_rift, the thrower as the causing entity and as argument 2 of the death line
+                    final DamageSource burstSource = z0.getLastDamageSource();
+                    final Component burstLine = burstSource == null ? null : burstSource.getLocalizedDeathMessage(z0);
+                    final boolean lineOk = burstLine != null && burstLine.getContents() instanceof TranslatableContents tc
+                            && "death.attack.wakingworld.void_rift".equals(tc.getKey()) && tc.getArgs().length >= 2
+                            && tc.getArgs()[1] instanceof Component who && who.getString().equals(a.getDisplayName().getString());
+                    check("5 burst: the burst hurt with void_rift, the thrower as causing entity and as argument 2 of the death line",
+                            burstSource != null && burstSource.is(ThrownTitanSpear.VOID_RIFT) && burstSource.getEntity() == a && burstSource.getDirectEntity() == s1 && lineOk,
+                            "source " + (burstSource == null ? "none" : burstSource.type().msgId()) + ", causing " + (burstSource == null ? "-" : String.valueOf(burstSource.getEntity()))
+                                    + ", line " + (burstLine == null ? "-" : burstLine.getString()));
                     // the pulled zombies: pushed outward
                     boolean outward = true;
                     final StringBuilder sb = new StringBuilder();
@@ -1178,7 +1197,7 @@ public class SpearThrow {
         p.moveTo(x, y, z, yaw, pitch);
         p.getInventory().setItem(slot, stack);
         p.getInventory().selected = slot;
-        p.getCooldowns().removeCooldown(item);
+        stack.remove(WakingComponents.TITAN_SPEAR_READY.get());
         item.releaseUsing(stack, level, p, TitanSpearItem.USE_DURATION - used);
         final List<ThrownTitanSpear> list = spearsOf(level, p);
         return list.isEmpty() ? null : list.get(0);
@@ -1194,7 +1213,7 @@ public class SpearThrow {
         spear.setStack(ItemStack.EMPTY);
         spear.discard();
         p.getInventory().setItem(slot, stack);
-        p.getCooldowns().removeCooldown(item);
+        stack.remove(WakingComponents.TITAN_SPEAR_READY.get());
     }
 
     private static ThrownTitanSpear reload(final ServerLevel level, final CompoundTag tag) {
@@ -1231,16 +1250,9 @@ public class SpearThrow {
         return m != null && m.limited() == copy.limited() && m.n() == copy.n();
     }
 
-    /** The remaining length of the item's cooldown, in ticks, by reflection (the player's own tick never runs). */
-    private static long cooldownTicks(final FakePlayer p, final TitanSpearItem it) throws ReflectiveOperationException {
-        final Field cooldowns = ItemCooldowns.class.getDeclaredField("cooldowns");
-        cooldowns.setAccessible(true);
-        final Object instance = ((Map<?, ?>) cooldowns.get(p.getCooldowns())).get(it);
-        if (instance == null) return -1;
-        final Field start = instance.getClass().getDeclaredField("startTime"), endTime = instance.getClass().getDeclaredField("endTime");
-        start.setAccessible(true);
-        endTime.setAccessible(true);
-        return endTime.getInt(instance) - start.getInt(instance);
+    /** The stack's readyAt for the Rift (0 when it carries no cooldown yet). */
+    private static long readyAt0(final ItemStack stack) {
+        return stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).readyAt(Ability.RIFT);
     }
 
     private static String vec(final Vec3 v) {

@@ -78,6 +78,46 @@ public final class ConfigCheck {
             throw new AssertionError("a spear setting with no config loaded is not its default");
         }
         System.out.println("config: titan spear keys " + spear.length + " OK");
+        // round 2 (plan 2 section 2.5): the four cooldowns, the PvP scale, recall, price and transfer, in [titan]; their defaults on a
+        // corrected empty file, and the same with no config loaded
+        Object[][] spear2 = {
+                {"titan.spearDashCooldown", 6},
+                {"titan.spearVolleyCooldown", 7},
+                {"titan.spearChainCooldown", 8},
+                {"titan.spearSlamCooldown", 12},
+                {"titan.spearPvpScale", 0.7},
+                {"titan.spearRecallDistance", 32},
+                {"titan.spearPriceBase", 800},
+                {"titan.spearTransferCooldown", 600},
+        };
+        for (Object[] k : spear2) {
+            String path = (String) k[0];
+            if (!server.contains(path)) throw new AssertionError("missing: " + path);
+            if (!k[1].equals(empty.get(path))) throw new AssertionError("an empty config was corrected to " + path + " = " + empty.get(path) + ", not " + k[1]);
+        }
+        if (WakingConfig.spearDashCooldown() != 6 || WakingConfig.spearVolleyCooldown() != 7 || WakingConfig.spearChainCooldown() != 8
+                || WakingConfig.spearSlamCooldown() != 12 || WakingConfig.spearPvpScale() != 0.7 || WakingConfig.spearRecallDistance() != 32
+                || WakingConfig.spearPriceBase() != 800 || WakingConfig.spearTransferCooldown() != 600) {
+            throw new AssertionError("a round 2 spear setting with no config loaded is not its default");
+        }
+        // the ability table's own default seconds are the config's defaults (one source of truth to keep in step)
+        int[] table = {WakingConfig.spearCooldown(), WakingConfig.spearDashCooldown(), WakingConfig.spearVolleyCooldown(),
+                WakingConfig.spearChainCooldown(), WakingConfig.spearSlamCooldown()};
+        for (me.lovkar.wakingworld.titanspear.Ability a : me.lovkar.wakingworld.titanspear.Ability.values()) {
+            if (a.defaultCooldownSeconds() != table[a.index()]) throw new AssertionError(a + " table cooldown " + a.defaultCooldownSeconds() + " is not the config's " + table[a.index()]);
+            if (a.cooldownTicks() != a.defaultCooldownTicks()) throw new AssertionError(a + " cooldownTicks with no config loaded");
+        }
+        // the client keys, in [spear], all on
+        com.electronwill.nightconfig.core.CommentedConfig emptyClient = com.electronwill.nightconfig.core.CommentedConfig.inMemory();
+        WakingConfig.CLIENT_SPEC.correct(emptyClient);
+        for (String path : new String[]{"spear.spearScreenEffects", "spear.spearScreenDistortion", "spear.spearSneakScroll"}) {
+            if (!client.contains(path)) throw new AssertionError("missing: " + path);
+            if (!Boolean.TRUE.equals(emptyClient.get(path))) throw new AssertionError("an empty client config was corrected to " + path + " = " + emptyClient.get(path));
+        }
+        if (!WakingConfig.spearScreenEffects() || !WakingConfig.spearScreenDistortion() || !WakingConfig.spearSneakScroll()) {
+            throw new AssertionError("a spear client setting with no config loaded is not on");
+        }
+        System.out.println("config: titan spear round 2 keys " + spear2.length + " + 3 client OK");
         System.out.println("config: OK");
     }
 

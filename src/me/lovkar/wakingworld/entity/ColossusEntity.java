@@ -54,6 +54,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.PartEntity;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -1038,21 +1039,12 @@ public class ColossusEntity extends Monster {
     /**
      * The cores hold it up: while more than two still beat, its health cannot fall below a tenth
      * of the maximum for each core beyond those two (five cores: 30 %, four: 20 %, three: 10 %).
-     * Break the cores - the arrows and the swords only take it so far.
+     * Break the cores - the arrows and the swords only take it so far. The floor itself is
+     * {@link #holdTheFloor}: NeoForge 21.1 reads the damage from its container and ignores the amount this method is
+     * handed, so a clamp here never held. What stays here is the damage map's credit.
      */
     @Override
     protected void actuallyHurt(DamageSource source, float amount) {
-        if (!source.is(DamageTypes.GENERIC_KILL) && !source.is(DamageTypes.FELL_OUT_OF_WORLD) && amount > 0 && !this.isInvulnerableTo(source)) {
-            int extra = intactCores() - 2;
-            if (extra > 0) {
-                float floor = this.getMaxHealth() * 0.10F * extra;
-                if (this.getHealth() - amount < floor) {
-                    float allowed = Math.max(0F, this.getHealth() - floor);
-                    if (allowed < amount && this.level() instanceof ServerLevel server) shielded(server, source);
-                    amount = allowed;
-                }
-            }
-        }
         float before = this.getHealth();
         super.actuallyHurt(source, amount);
         // the damage map counts the health that really went: after armour and the floor, nothing for a blocked hit
@@ -1061,7 +1053,27 @@ public class ColossusEntity extends Monster {
         }
     }
 
-    private void shielded(ServerLevel server, DamageSource source) {
+    /**
+     * The floor of the cores, as NeoForge 21.1 has it (plan 2 section 10.3): before the health takes a blow its size is cut to
+     * what is left above {@code max x 0.10 x (intact cores - 2)}, and the shield sound and the action-bar line say why. The
+     * kill commands and the void go through. Every colossus with three or more intact cores has it - the Titan, and the
+     * smaller ones - and the damage map still sees the health that really went.
+     */
+    public static void holdTheFloor(LivingDamageEvent.Pre event) {
+        if (!(event.getEntity() instanceof ColossusEntity colossus) || colossus.level().isClientSide) return;
+        DamageSource source = event.getSource();
+        if (source.is(DamageTypes.GENERIC_KILL) || source.is(DamageTypes.FELL_OUT_OF_WORLD)) return;
+        int extra = colossus.intactCores() - 2;
+        if (extra <= 0 || !(event.getNewDamage() > 0F)) return;
+        float floor = colossus.getMaxHealth() * 0.10F * extra;
+        float allowed = Math.max(0F, colossus.getHealth() - floor);
+        if (event.getNewDamage() > allowed) {
+            event.setNewDamage(allowed);
+            if (colossus.level() instanceof ServerLevel server) colossus.shielded(server, source);
+        }
+    }
+
+    void shielded(ServerLevel server, DamageSource source) {
         this.level().broadcastEntityEvent(this, EV_SHIELD);
         Vec3 chest = partPoint(PartDef.Kind.TORSO, 0.55);
         server.playSound(null, chest.x, chest.y, chest.z, SoundEvents.BEACON_DEACTIVATE, SoundSource.HOSTILE, 4.0F, 0.7F);

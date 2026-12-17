@@ -198,6 +198,8 @@ public class WakingWorld {
         NeoForge.EVENT_BUS.addListener(WakingCommands::register);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.command.TitanSpearCommands::register);
         NeoForge.EVENT_BUS.addListener(WakingWorld::onMount);
+        // last, so a damage boost another mod adds in the same event cannot carry a blow past the cores' floor
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, me.lovkar.wakingworld.entity.ColossusEntity::holdTheFloor);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.ruin.RuinLedger::onLevelTick);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.ruin.RuinLedger::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.entity.VoidGuard::onLevelTick);

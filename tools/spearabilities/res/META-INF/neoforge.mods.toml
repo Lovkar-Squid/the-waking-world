@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="wwspearabilities"
+version="1.0.0"
+displayName="Waking World Titan's Void Spear test (the ability frame)"
+description="Headless test: do the spear's new components default for an old stack, does SetSpearAbility refuse what it must and set the same stack object, does a throw write the cooldown and the lock onto the stack, and are the burst's death lines and the spear_safe tag right?"
+[[dependencies.wwspearabilities]]
+modId="wakingworld"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="SERVER"

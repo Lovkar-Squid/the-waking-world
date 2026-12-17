@@ -123,6 +123,7 @@ public class TitanSpear {
                 case 2 -> {
                     if (tick - stageTick < 20) return;
                     damageMap(level);
+                    coreFloor(level);
                     saveReload(level);
                     kill(level);
                     next();
@@ -257,9 +258,9 @@ public class TitanSpear {
         final double took = floor - titan.getHealth();
         check("1 map: a core hit credits the 5 that went into the core on top of the health it took", Math.abs(gain - (5 + took)) < 0.01,
                 "A gained " + round(gain) + " (wanted core 5 + health " + round(took) + ")");
-        // not under test here (the fight is C1's to leave alone), only reported: does the floor hold?
-        LOG.info(TAG + "NOTE core floor: health {} after a hit at the floor {} ({})", round(titan.getHealth()), round(floor),
-                titan.getHealth() >= floor ? "it holds" : "it does not hold");
+        // the floor holds (plan 2 section 10.3): a hit at the floor takes nothing off the health
+        check("1 map: a core hit at the cores' floor leaves the health on the floor", titan.getHealth() >= floor - 0.01F && took < 0.01,
+                "health " + round(titan.getHealth()) + " after a hit at the floor " + round(floor) + ", took " + round(took));
         titan.setHealth(700F);
 
         // the brief's own case: the health does not move, the core still takes the hit. A second hit of the same size
@@ -291,6 +292,56 @@ public class TitanSpear {
         TitanSpears.countFakePlayersForTest = true;
         check("1 map: with countFakePlayersForTest off a FakePlayer's hit adds nothing", nothing,
                 "D in the map " + m.containsKey(d.getUUID()) + ", A gained " + round(dealt(m, a) - aBefore2));
+    }
+
+    // ---- 1b. the cores' floor (plan 2 section 10.3) ---------------------------------------------------------
+
+    /**
+     * A 10,000 hit on a Titan with all five cores leaves it at 30 % of its health: through {@code hurt}, through
+     * {@code hurtPart} on armour (x0.3) and on a core (x1.5, which also breaks that core, so the floor drops to 20 %). The
+     * seam for FakePlayers is off meanwhile, so these blows credit nobody and the damage map stays as the fight made it.
+     */
+    private void coreFloor(final ServerLevel level) {
+        TitanSpears.countFakePlayersForTest = false;
+        try {
+            final float max = titan.getMaxHealth();
+            final int cores = titan.intactCores();
+            final float floor5 = max * 0.10F * (cores - 2);
+            titan.setHealth(max);
+            titan.invulnerableTime = 0;
+            titan.hurt(titan.level().damageSources().playerAttack(a), 10000F);
+            final float afterHurt = titan.getHealth();
+            check("1 floor: a 10,000 hit on a Titan with five intact cores leaves its health at max x 0.30 (not below, and it did take the rest)",
+                    cores == 5 && afterHurt >= max * 0.30F - 0.01F && afterHurt <= max * 0.30F + 0.5F,
+                    "cores " + cores + ", max " + round(max) + ", health after " + round(afterHurt) + ", floor " + round(floor5));
+            titan.invulnerableTime = 0;
+            titan.hurt(titan.level().damageSources().playerAttack(a), 10000F);
+            check("1 floor: a second 10,000 hit at the floor takes nothing", Math.abs(titan.getHealth() - afterHurt) < 0.01F,
+                    "health " + round(afterHurt) + " -> " + round(titan.getHealth()));
+
+            titan.setHealth(max);
+            hit(armourPart(), a, 10000F);
+            check("1 floor: the floor also holds on the hurtPart path - a 10,000 hit on an armour part (x0.3)",
+                    titan.intactCores() == 5 && titan.getHealth() >= max * 0.30F - 0.01F && titan.getHealth() <= max * 0.30F + 0.5F,
+                    "cores " + titan.intactCores() + ", health " + round(titan.getHealth()) + " of " + round(max));
+
+            titan.setHealth(max);
+            hit(corePart(2), a, 10000F);
+            final float coreFloor = max * 0.10F * Math.max(0, titan.intactCores() - 2);
+            check("1 floor: ... and on a core part (x1.5): the core breaks, and the health stops at the floor of the cores left",
+                    titan.intactCores() == 4 && titan.getHealth() >= coreFloor - 0.01F && titan.getHealth() <= coreFloor + 0.5F,
+                    "cores " + titan.intactCores() + ", health " + round(titan.getHealth()) + ", floor " + round(coreFloor));
+
+            // the kill commands still go through the floor
+            titan.setHealth(coreFloor);
+            titan.invulnerableTime = 0;
+            final float kill = titan.getHealth();
+            titan.hurt(titan.level().damageSources().genericKill(), 10F);
+            check("1 floor: a /kill-type blow goes through the floor (10 off the health that sits on it)", titan.getHealth() < kill - 5F, "health " + round(kill) + " -> " + round(titan.getHealth()));
+            titan.setHealth(700F);
+        } finally {
+            TitanSpears.countFakePlayersForTest = true;
+        }
     }
 
     // ---- 2. save and reload --------------------------------------------------------------------------------

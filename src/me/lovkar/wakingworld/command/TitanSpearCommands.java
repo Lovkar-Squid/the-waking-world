@@ -4,6 +4,8 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import me.lovkar.wakingworld.WakingConfig;
+import me.lovkar.wakingworld.titanspear.Ability;
+import me.lovkar.wakingworld.titanspear.SpearRules;
 import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
 import net.minecraft.commands.CommandSourceStack;
@@ -19,8 +21,8 @@ import java.util.List;
 
 /**
  * The operator's side of the Titan's Void Spear (plan 2.8): {@code /wakingworld titanspear count | list |
- * reissue [free] <n> [player]}. A second {@code wakingworld} tree: Brigadier merges literals with the same name, so
- * the long chain in {@link WakingCommands} is left alone. All three are permission 2 and thin wrappers over
+ * reissue [free] <n> [player] | ability <i> | level [free] <n> <level>}. A second {@code wakingworld} tree: Brigadier merges literals with the same name, so
+ * the long chain in {@link WakingCommands} is left alone. All are permission 2 and thin wrappers over
  * {@link TitanSpearLedger} and {@link TitanSpears#reissue}.
  */
 public final class TitanSpearCommands {
@@ -33,6 +35,17 @@ public final class TitanSpearCommands {
                 .then(Commands.literal("titanspear").requires(s -> s.hasPermission(2))
                         .then(Commands.literal("count").executes(TitanSpearCommands::count))
                         .then(Commands.literal("list").executes(TitanSpearCommands::list))
+                        .then(Commands.literal("ability")
+                                .then(Commands.argument("i", IntegerArgumentType.integer(0, Ability.COUNT - 1))
+                                        .executes(TitanSpearCommands::ability)))
+                        .then(Commands.literal("level")
+                                .then(Commands.literal("free")
+                                        .then(Commands.argument("n", IntegerArgumentType.integer(1))
+                                                .then(Commands.argument("level", IntegerArgumentType.integer(1, Ability.MAX_LEVEL))
+                                                        .executes(c -> level(c, false)))))
+                                .then(Commands.argument("n", IntegerArgumentType.integer(1))
+                                        .then(Commands.argument("level", IntegerArgumentType.integer(1, Ability.MAX_LEVEL))
+                                                .executes(c -> level(c, true)))))
                         .then(Commands.literal("reissue")
                                 .then(Commands.literal("free")
                                         .then(Commands.argument("n", IntegerArgumentType.integer(1))
@@ -108,6 +121,42 @@ public final class TitanSpearCommands {
         src.sendSuccess(() -> Component.literal("Reissued " + (limited ? "limited " : "free ") + copy.label() + " to " + to
                 + ". Every older stack of it is hollow now."
                 + (copy.state() == TitanSpearLedger.State.PENDING ? " It waits until " + to + " can take it." : "")), true);
+        return 1;
+    }
+
+    /**
+     * Selects ability {@code i} (0-4) on the spear in the operator's main hand: the same path as the wheel
+     * ({@link TitanSpears#setAbility}), so a locked ability is refused here too - raise the copy's level first.
+     */
+    private static int ability(CommandContext<CommandSourceStack> c) {
+        CommandSourceStack src = c.getSource();
+        ServerPlayer player = src.getPlayer();
+        if (player == null) {
+            src.sendFailure(Component.literal("Only a player can hold a spear."));
+            return 0;
+        }
+        int i = IntegerArgumentType.getInteger(c, "i");
+        TitanSpears.forgetSets(player.getUUID());
+        TitanSpears.SetResult result = TitanSpears.setAbility(player, i);
+        if (result != TitanSpears.SetResult.SET) {
+            src.sendFailure(Component.literal("Not set: " + result.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
+                    + (result == TitanSpears.SetResult.NO_SPEAR ? " (hold a Titan's Void Spear in the main hand)" : "")));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.translatable("item.wakingworld.titan_spear.ability.set", Component.translatable(Ability.byIndex(i).nameKey())), false);
+        return 1;
+    }
+
+    /** Sets a copy's Awakening level (1-4) and with it its unlocked abilities; a stack follows on its next tick. */
+    private static int level(CommandContext<CommandSourceStack> c, boolean limited) {
+        CommandSourceStack src = c.getSource();
+        int n = IntegerArgumentType.getInteger(c, "n"), level = IntegerArgumentType.getInteger(c, "level");
+        TitanSpearLedger.Copy copy = TitanSpears.setLevel(src.getServer(), limited, n, level);
+        if (copy == null) {
+            src.sendFailure(Component.literal("There is no " + (limited ? "limited" : "free") + " copy " + n + "."));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal((limited ? "Limited " : "Free ") + copy.label() + " is at Awakening " + SpearRules.roman(copy.level()) + "."), true);
         return 1;
     }
 

@@ -1,12 +1,14 @@
 package me.lovkar.wakingworld.item;
 
-import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.particle.WakingParticles;
+import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearGuard;
 import me.lovkar.wakingworld.titanspear.SpearMark;
+import me.lovkar.wakingworld.titanspear.SpearPower;
+import me.lovkar.wakingworld.titanspear.SpearReady;
 import me.lovkar.wakingworld.titanspear.SpearRules;
 import me.lovkar.wakingworld.titanspear.SpearState;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
@@ -65,7 +67,7 @@ public class TitanSpearItem extends Item implements IItemExtension {
     public static final net.minecraft.resources.ResourceLocation SWEEP_ID =
             net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, "titan_spear_sweep");
 
-    /** A release with fewer ticks held than this does nothing, as for a trident. */
+    /** A release with fewer ticks held than this does nothing, as for a trident (the Rift Throw's own minimum, {@link Ability#minCharge()}). */
     public static final int MIN_CHARGE = 10;
     /** Held this long at most, as a trident (the player is released long before). */
     public static final int USE_DURATION = 72000;
@@ -157,10 +159,49 @@ public class TitanSpearItem extends Item implements IItemExtension {
         return USE_DURATION;
     }
 
+    /** The selected ability of a stack: the component, or the Rift when there is none (an R1 stack) or it is out of range. */
+    public static Ability selected(ItemStack stack) {
+        Ability a = Ability.byIndex(stack.getOrDefault(WakingComponents.TITAN_SPEAR_ABILITY.get(), 0));
+        return a == null ? Ability.RIFT : a;
+    }
+
     /**
-     * Starts the wind-up, unless the spear is on cooldown or hollow. A hollow copy is judged only from the synced state
-     * component, so the client never plays the wind-up for a throw the server will refuse; the server tells the
-     * player why. A cooldown has no line: the item's own overlay shows it.
+     * What the stack says it can do: the synced mirror of the ledger, or - for an R1 stack that has none yet - the defaults
+     * of plan 2 section 2.2 (a marked stack Awakening I, an unmarked one IV). The server never uses this to decide; it
+     * asks the ledger ({@link TitanSpears#powerOf}).
+     */
+    public static SpearPower mirror(ItemStack stack) {
+        SpearPower p = stack.get(WakingComponents.TITAN_SPEAR_POWER.get());
+        if (p != null) return p;
+        return stack.has(WakingComponents.TITAN_SPEAR_MARK.get()) ? SpearPower.MARKED : SpearPower.UNMARKED;
+    }
+
+    /**
+     * Why this stack cannot use {@code ability} now, as the lang key of its action-bar line, or null when it can. Locked,
+     * foreign, busy (the global lock) or cooling - in that order. The server asks the ledger for what is unlocked; the client
+     * reads the synced mirror, so it plays no wind-up for a use the server will refuse.
+     */
+    public static String refusal(Level level, Player player, ItemStack stack, Ability ability) {
+        SpearPower power = level instanceof ServerLevel server ? TitanSpears.powerOf(stack, server.getServer()) : mirror(stack);
+        if (power.holder().isPresent() && !power.holder().get().equals(player.getUUID())) return "chat.wakingworld.titan_spear.foreign";
+        if (!power.has(ability) || !ability.fires()) return "chat.wakingworld.titan_spear.locked";
+        long now = level instanceof ServerLevel server ? TitanSpears.now(server.getServer()) : level.getGameTime();
+        return switch (stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).check(ability, now)) {
+            case BUSY -> "chat.wakingworld.titan_spear.busy";
+            case COOLING -> "chat.wakingworld.titan_spear.cooling";
+            case OK -> null;
+        };
+    }
+
+    /** The ability a use in this hand fires: the selected one in the main hand; an off-hand spear only throws. */
+    private static Ability abilityIn(InteractionHand hand, ItemStack stack) {
+        return hand == InteractionHand.MAIN_HAND ? selected(stack) : Ability.RIFT;
+    }
+
+    /**
+     * Starts the wind-up, unless the spear is hollow, the selected ability is locked, foreign or cooling. The client judges
+     * from the synced components only, so it never plays the wind-up for a use the server will refuse; the server tells the
+     * player why, in the action bar.
      */
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
@@ -169,7 +210,11 @@ public class TitanSpearItem extends Item implements IItemExtension {
             refuseHollow(level, player);
             return InteractionResultHolder.fail(stack);
         }
-        if (player.getCooldowns().isOnCooldown(this)) return InteractionResultHolder.fail(stack);
+        String refused = refusal(level, player, stack, abilityIn(hand, stack));
+        if (refused != null) {
+            if (!level.isClientSide) refuse(player, refused);
+            return InteractionResultHolder.fail(stack);
+        }
         player.startUsingItem(hand);
         return InteractionResultHolder.consume(stack);
     }
@@ -178,30 +223,63 @@ public class TitanSpearItem extends Item implements IItemExtension {
         if (!level.isClientSide) player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.hollow"), true);
     }
 
+    /** The action-bar line of a refused use. The keys are listed here in full so that a grep finds each of them. */
+    private static void refuse(Player player, String key) {
+        Component line = switch (key) {
+            case "chat.wakingworld.titan_spear.foreign" -> Component.translatable("chat.wakingworld.titan_spear.foreign");
+            case "chat.wakingworld.titan_spear.locked" -> Component.translatable("chat.wakingworld.titan_spear.locked");
+            case "chat.wakingworld.titan_spear.busy" -> Component.translatable("chat.wakingworld.titan_spear.busy");
+            default -> Component.translatable("chat.wakingworld.titan_spear.cooling");
+        };
+        player.displayClientMessage(line, true);
+    }
+
     /**
-     * The release: after {@link #MIN_CHARGE} ticks held the stack leaves the inventory (in creative too, through
-     * {@link TitanSpears#takeForThrow}, so a throw can never duplicate it), flies out at 2.5 blocks a tick, and the item
-     * goes on cooldown for {@code spearCooldown} seconds.
+     * The release: after the ability's minimum of ticks held the Rift's stack leaves the inventory (in creative too, through
+     * {@link TitanSpears#takeForThrow}, so a throw can never duplicate it) and flies out at 2.5 blocks a tick. The cooldown
+     * is written onto that very stack ({@code readyAt} for the ability, the global lock), so it follows the spear home.
      */
     @Override
     public void releaseUsing(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
         if (!(level instanceof ServerLevel server) || !(entity instanceof ServerPlayer player)) return;
-        if (getUseDuration(stack, entity) - timeLeft < MIN_CHARGE) return;
+        InteractionHand hand = player.getUsedItemHand();
+        Ability ability = abilityIn(hand, stack);
+        if (getUseDuration(stack, entity) - timeLeft < ability.minCharge()) return;
         if (hollow(stack)) {
             refuseHollow(level, player);
             return;
         }
-        if (player.getCooldowns().isOnCooldown(this)) return;
-        InteractionHand hand = player.getUsedItemHand();
+        String refused = refusal(level, player, stack, ability);
+        if (refused != null) {
+            refuse(player, refused);
+            return;
+        }
         int slot = TitanSpears.slotOf(player, hand);
         ItemStack taken = TitanSpears.takeForThrow(player, hand, stack);
         if (taken == null) return;
+        taken.set(WakingComponents.TITAN_SPEAR_READY.get(), taken.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE)
+                .used(ability, TitanSpears.now(server.getServer()), ability.cooldownTicks()));
         ThrownTitanSpear spear = new ThrownTitanSpear(server, player, taken, slot);
         spear.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0F, ThrownTitanSpear.SPEED, 0.0F);
         server.addFreshEntity(spear);
         server.playSound(null, player.getX(), player.getY(), player.getZ(), WakingSounds.SPEAR_THROW.get(), SoundSource.PLAYERS, 1.0F,
                 0.95F + server.random.nextFloat() * 0.1F);
-        player.getCooldowns().addCooldown(this, WakingConfig.spearCooldown() * 20);
+    }
+
+    /**
+     * No re-equip bob between two stacks of one copy: the spear's components change under the player's hand (a cooldown, the
+     * selected ability, the mirror, the token) and none of that is a new item.
+     */
+    @Override
+    public boolean shouldCauseReequipAnimation(ItemStack oldStack, ItemStack newStack, boolean slotChanged) {
+        if (!slotChanged && oldStack.is(this) && newStack.is(this) && sameCopy(oldStack, newStack)) return false;
+        return IItemExtension.super.shouldCauseReequipAnimation(oldStack, newStack, slotChanged);
+    }
+
+    private static boolean sameCopy(ItemStack a, ItemStack b) {
+        SpearMark x = a.get(WakingComponents.TITAN_SPEAR_MARK.get()), y = b.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        if (x == null || y == null) return x == y;
+        return x.n() == y.n() && x.limited() == y.limited();
     }
 
     // ---- enchanting (plan 2.2) ----------------------------------------------------------------------------

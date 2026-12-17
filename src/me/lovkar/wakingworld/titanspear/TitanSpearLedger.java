@@ -75,6 +75,10 @@ public final class TitanSpearLedger extends SavedData {
         private long lostTime;
         /** The scan found this number in two places at once (plan 2.10): a clone was made. {@code list} shows a "!". */
         private boolean cloneSeen;
+        /** The Awakening level, 1-4 (plan 2 section 2.2): every copy starts at I. A ledger written before round 2 reads as I. */
+        private int level = 1;
+        /** The unlock mask, one bit per {@link Ability}: the truth the server checks, whatever a stack says. */
+        private int unlocked = Ability.maskForLevel(1);
 
         Copy(boolean limited, int n, int cap, UUID owner, String ownerName, long claimedGameTime, long claimedDay, long token,
              State state, long deliverAfter, UUID deliverTo) {
@@ -169,6 +173,22 @@ public final class TitanSpearLedger extends SavedData {
             return cloneSeen;
         }
 
+        /** The Awakening level, 1-4. */
+        public int level() {
+            return level;
+        }
+
+        /** The unlock mask: bit i is {@code Ability.byIndex(i)}. */
+        public int unlocked() {
+            return unlocked;
+        }
+
+        /** Sets the Awakening level (clamped 1-4) and its standard unlock mask. */
+        void setLevel(int level) {
+            this.level = Math.max(1, Math.min(Ability.MAX_LEVEL, level));
+            this.unlocked = Ability.maskForLevel(this.level);
+        }
+
         /** "I/5" or "VII". */
         public String label() {
             return SpearMark.label(n, cap, limited);
@@ -228,6 +248,8 @@ public final class TitanSpearLedger extends SavedData {
             m.put("lostDim", lostDim);
             m.put("lostTime", lostTime);
             m.put("cloneSeen", cloneSeen);
+            m.put("level", level);
+            m.put("unlocked", unlocked);
             return m;
         }
 
@@ -251,6 +273,8 @@ public final class TitanSpearLedger extends SavedData {
             t.putString("LostDim", lostDim);
             t.putLong("LostTime", lostTime);
             if (cloneSeen) t.putBoolean("CloneSeen", true);
+            t.putInt("Level", level);
+            t.putInt("Unlocked", unlocked);
             return t;
         }
 
@@ -267,6 +291,10 @@ public final class TitanSpearLedger extends SavedData {
             c.lostDim = t.getString("LostDim");
             c.lostTime = t.getLong("LostTime");
             c.cloneSeen = t.getBoolean("CloneSeen");
+            if (t.contains("Level", Tag.TAG_INT)) {
+                c.level = Math.max(1, Math.min(Ability.MAX_LEVEL, t.getInt("Level")));
+                c.unlocked = t.contains("Unlocked", Tag.TAG_INT) ? t.getInt("Unlocked") & Ability.fullMask() : Ability.maskForLevel(c.level);
+            }
             return c;
         }
     }
@@ -371,6 +399,12 @@ public final class TitanSpearLedger extends SavedData {
     public void markLost(Copy c, BlockPos pos, String dim, long time) {
         c.state = State.LOST;
         c.lost(pos, dim, time);
+        setDirty();
+    }
+
+    /** An operator (or, later, a Titan win) sets a copy's Awakening level: its unlocks follow. Saved by the caller. */
+    public void setLevel(Copy c, int level) {
+        c.setLevel(level);
         setDirty();
     }
 

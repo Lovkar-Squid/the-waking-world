@@ -38,6 +38,7 @@ public class HeadlessCheck {
         checkPosedBody(body);
         checkShelter();
         checkSpearRules();
+        checkSpearAbilities();
         System.out.println("OK");
     }
 
@@ -95,6 +96,129 @@ public class HeadlessCheck {
         spearCase("no damage at all", java.util.List.of(), none, true, 0, 5, true, 0.10, "NOBODY", null);
         spearCase("no damage, but a player in the map with 0", java.util.List.of(spear(a, 0, 1)), none, true, 0, 5, true, 0.10,
                 "NOBODY", null);
+    }
+
+    /**
+     * The spear's ability frame without a game (plan 2 sections 2.1, 2.2, 2.4): the ability table, the unlock masks of the four
+     * Awakening levels, {@code SpearReady}'s cooldowns and lock through NBT and the wire, {@code SpearPower}'s defaults, and the
+     * size of the largest {@code SpearFx} (a volley: five ids, five ticks).
+     */
+    private static void checkSpearAbilities() {
+        me.lovkar.wakingworld.titanspear.Ability[] all = me.lovkar.wakingworld.titanspear.Ability.values();
+        String[] ids = {"rift_throw", "void_dash", "shard_volley", "void_chain", "sky_slam"};
+        int[] charge = {10, 6, 8, 6, 12}, seconds = {8, 6, 7, 8, 12}, awakening = {1, 1, 2, 3, 4}, accent = {0xB266FF, 0x5CE1E6, 0xE6D4FF, 0x6B2FD8, 0xB266FF};
+        if (all.length != 5 || me.lovkar.wakingworld.titanspear.Ability.COUNT != 5) throw new IllegalStateException("five abilities, not " + all.length);
+        for (int i = 0; i < 5; i++) {
+            me.lovkar.wakingworld.titanspear.Ability a = all[i];
+            if (a.index() != i || !ids[i].equals(a.id()) || a.minCharge() != charge[i] || a.defaultCooldownSeconds() != seconds[i]
+                    || a.defaultCooldownTicks() != seconds[i] * 20 || a.awakening() != awakening[i] || a.accent() != accent[i]
+                    || a.bit() != (1 << i) || me.lovkar.wakingworld.titanspear.Ability.byIndex(i) != a) {
+                throw new IllegalStateException("ability " + i + " is not the plan's row: " + a);
+            }
+        }
+        if (me.lovkar.wakingworld.titanspear.Ability.byIndex(-1) != null || me.lovkar.wakingworld.titanspear.Ability.byIndex(5) != null) {
+            throw new IllegalStateException("byIndex answered for a number outside 0-4");
+        }
+        // the unlock order the owner chose: I = Rift + Dash, II + Volley, III + Chain, IV + Slam; levels outside 1-4 clamp
+        int[] mask = {0b00011, 0b00111, 0b01111, 0b11111};
+        for (int level = 1; level <= 4; level++) {
+            if (me.lovkar.wakingworld.titanspear.Ability.maskForLevel(level) != mask[level - 1]) {
+                throw new IllegalStateException("mask of Awakening " + level + " is " + me.lovkar.wakingworld.titanspear.Ability.maskForLevel(level));
+            }
+        }
+        if (me.lovkar.wakingworld.titanspear.Ability.maskForLevel(0) != 0b00011 || me.lovkar.wakingworld.titanspear.Ability.maskForLevel(9) != 0b11111
+                || me.lovkar.wakingworld.titanspear.Ability.fullMask() != 0b11111) {
+            throw new IllegalStateException("the unlock masks do not clamp or the full mask is wrong");
+        }
+        // the next unlocked ability, wheel order, wrapping round
+        var rift = me.lovkar.wakingworld.titanspear.Ability.RIFT;
+        var dash = me.lovkar.wakingworld.titanspear.Ability.DASH;
+        if (me.lovkar.wakingworld.titanspear.Ability.next(0b00011, rift) != dash || me.lovkar.wakingworld.titanspear.Ability.next(0b00011, dash) != rift
+                || me.lovkar.wakingworld.titanspear.Ability.next(0b11111, me.lovkar.wakingworld.titanspear.Ability.SLAM) != rift
+                || me.lovkar.wakingworld.titanspear.Ability.next(0b00001, rift) != rift) {
+            throw new IllegalStateException("Ability.next goes the wrong way round");
+        }
+        System.out.println("spear abilities: table, unlock masks I-IV, next OK");
+
+        // SpearReady: a use writes readyAt + cooldown and the 10-tick lock, and nothing else
+        var ready = me.lovkar.wakingworld.titanspear.SpearReady.NONE;
+        if (ready.readyAt().size() != 5 || ready.lockUntil() != 0) throw new IllegalStateException("NONE is not five zeros");
+        long now = 1_000_000L;
+        var used = ready.used(rift, now, 160);
+        if (used.readyAt(rift) != now + 160 || used.lockUntil() != now + 10 || used.readyAt(dash) != 0) throw new IllegalStateException("used() wrote " + used);
+        if (used.check(rift, now + 5) != me.lovkar.wakingworld.titanspear.SpearReady.Check.BUSY || used.check(dash, now + 5) != me.lovkar.wakingworld.titanspear.SpearReady.Check.BUSY) {
+            throw new IllegalStateException("every ability waits out the global lock");
+        }
+        if (used.check(dash, now + 10) != me.lovkar.wakingworld.titanspear.SpearReady.Check.OK || used.check(rift, now + 10) != me.lovkar.wakingworld.titanspear.SpearReady.Check.COOLING) {
+            throw new IllegalStateException("after the lock only the used ability cools");
+        }
+        if (used.check(rift, now + 160) != me.lovkar.wakingworld.titanspear.SpearReady.Check.OK || used.remaining(rift, now + 100) != 60 || used.remaining(rift, now + 200) != 0) {
+            throw new IllegalStateException("remaining() or the end of the cooldown is wrong");
+        }
+        // a stamp from a clock far ahead (a spear carried from another world) is expired, not a cooldown of days
+        if (ready.withReadyAt(rift, now + 1_000_000L).remaining(rift, now) != 0 || ready.withLock(now + 1_000L).lockLeft(now) != 0) {
+            throw new IllegalStateException("a stamp from another clock must count as expired");
+        }
+        if (new me.lovkar.wakingworld.titanspear.SpearReady(java.util.List.of(5L, 6L, 7L, 8L, 9L, 10L, 11L), 3L).readyAt().size() != 5
+                || new me.lovkar.wakingworld.titanspear.SpearReady(java.util.List.of(5L), 3L).readyAt(me.lovkar.wakingworld.titanspear.Ability.SLAM) != 0) {
+            throw new IllegalStateException("a list of the wrong length must be made five long");
+        }
+        // through NBT and through the wire
+        var nbt = me.lovkar.wakingworld.titanspear.SpearReady.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, used).getOrThrow();
+        var fromNbt = me.lovkar.wakingworld.titanspear.SpearReady.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, nbt).getOrThrow();
+        if (!used.equals(fromNbt)) throw new IllegalStateException("SpearReady lost something through NBT: " + fromNbt);
+        io.netty.buffer.ByteBuf wire = io.netty.buffer.Unpooled.buffer();
+        me.lovkar.wakingworld.titanspear.SpearReady.STREAM_CODEC.encode(wire, used);
+        if (!used.equals(me.lovkar.wakingworld.titanspear.SpearReady.STREAM_CODEC.decode(wire)) || wire.isReadable()) {
+            throw new IllegalStateException("SpearReady lost something on the wire");
+        }
+        System.out.println("spear abilities: SpearReady use, lock, clock guard, NBT and wire OK");
+
+        // SpearPower: the two defaults of plan 2.2, and a round trip with a holder
+        var marked = me.lovkar.wakingworld.titanspear.SpearPower.MARKED;
+        var unmarked = me.lovkar.wakingworld.titanspear.SpearPower.UNMARKED;
+        if (marked.level() != 1 || marked.unlocked() != 0b00011 || !marked.has(rift) || !marked.has(dash)
+                || marked.has(me.lovkar.wakingworld.titanspear.Ability.VOLLEY)) throw new IllegalStateException("a marked spear starts at I with Rift and Dash");
+        if (unmarked.level() != 4 || unmarked.unlocked() != 0b11111) throw new IllegalStateException("an unmarked spear is IV with all five");
+        var holder = new me.lovkar.wakingworld.titanspear.SpearPower(3, 0b01111, java.util.Optional.of(new java.util.UUID(1, 2)), "Holder");
+        var holderNbt = me.lovkar.wakingworld.titanspear.SpearPower.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, holder).getOrThrow();
+        io.netty.buffer.ByteBuf powerWire = io.netty.buffer.Unpooled.buffer();
+        me.lovkar.wakingworld.titanspear.SpearPower.STREAM_CODEC.encode(powerWire, holder);
+        if (!holder.equals(me.lovkar.wakingworld.titanspear.SpearPower.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, holderNbt).getOrThrow())
+                || !holder.equals(me.lovkar.wakingworld.titanspear.SpearPower.STREAM_CODEC.decode(powerWire))) {
+            throw new IllegalStateException("SpearPower lost something through NBT or the wire");
+        }
+        System.out.println("spear abilities: SpearPower defaults and round trips OK");
+
+        // SpearFx: the largest volley (five target ids with the biggest entity ids, five ticks) is under 100 bytes, and reads back
+        var volley = new me.lovkar.wakingworld.titanspear.SpearFx(me.lovkar.wakingworld.titanspear.SpearFx.VOLLEY, Integer.MAX_VALUE,
+                new net.minecraft.world.phys.Vec3(-29999999.5, 319.25, 29999999.5), new net.minecraft.world.phys.Vec3(-29999990.25, 64.0, 29999990.75),
+                new int[]{Integer.MAX_VALUE, Integer.MAX_VALUE - 1, Integer.MAX_VALUE - 2, Integer.MAX_VALUE - 3, Integer.MAX_VALUE - 4},
+                new int[]{0, 4, 8, 12, 16}, Long.MIN_VALUE + 12345L);
+        io.netty.buffer.ByteBuf fxWire = io.netty.buffer.Unpooled.buffer();
+        me.lovkar.wakingworld.titanspear.SpearFx.CODEC.encode(fxWire, volley);
+        int size = fxWire.readableBytes();
+        var back = me.lovkar.wakingworld.titanspear.SpearFx.CODEC.decode(fxWire);
+        if (size >= 100) throw new IllegalStateException("the largest SpearFx is " + size + " bytes, the plan allows under 100");
+        if (back.kind() != volley.kind() || back.entityId() != volley.entityId() || !back.a().equals(volley.a()) || !back.b().equals(volley.b())
+                || !java.util.Arrays.equals(back.ids(), volley.ids()) || !java.util.Arrays.equals(back.ticks(), volley.ticks()) || back.seed() != volley.seed()
+                || fxWire.isReadable()) {
+            throw new IllegalStateException("SpearFx lost something on the wire");
+        }
+        // a forged list longer than five is refused, and an encoder never writes one
+        io.netty.buffer.ByteBuf forged = io.netty.buffer.Unpooled.buffer();
+        forged.writeByte(0);
+        net.minecraft.network.codec.ByteBufCodecs.VAR_INT.encode(forged, 1);
+        for (int i = 0; i < 6; i++) forged.writeDouble(0);
+        net.minecraft.network.codec.ByteBufCodecs.VAR_INT.encode(forged, 6);
+        boolean refused = false;
+        try {
+            me.lovkar.wakingworld.titanspear.SpearFx.CODEC.decode(forged);
+        } catch (IllegalArgumentException expected) {
+            refused = true;
+        }
+        if (!refused) throw new IllegalStateException("a SpearFx with six ids must be refused");
+        System.out.println("spear abilities: the largest SpearFx is " + size + " bytes (limit 100), round trip and forged list OK");
     }
 
     private static me.lovkar.wakingworld.titanspear.SpearRules.Entry spear(java.util.UUID id, double damage, long first) {

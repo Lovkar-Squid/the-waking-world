@@ -26,6 +26,13 @@ public interface ClientHooks {
     default void spearFlight(net.minecraft.world.entity.Entity spear) {
     }
 
+    /**
+     * A spear effect to play (plan 2 section 2.4): the server decided, this performs it. Does nothing until the effects exist;
+     * the holder's own client ignores its own start kinds, which it played at once.
+     */
+    default void spearFx(me.lovkar.wakingworld.titanspear.SpearFx fx) {
+    }
+
     /** A tremor right here, whatever the distance. */
     default void shake(float strength) {
     }

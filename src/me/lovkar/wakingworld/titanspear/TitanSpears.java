@@ -66,6 +66,12 @@ public final class TitanSpears {
      */
     public static boolean countFakePlayersForTest = false;
 
+    /**
+     * Test seam (UUID -> player): the server's player list never finds a FakePlayer, so a probe registers its FakePlayers here
+     * and every lookup that goes through {@link #playerOf} finds them first. Empty in a real game.
+     */
+    public static final Map<UUID, ServerPlayer> playersForTest = new java.util.HashMap<>();
+
     /** Test seam: the keys of the last chat lines this class sent (one per line, whoever saw it). Bounded. */
     public static final Deque<String> CHAT_LOG = new ArrayDeque<>();
     private static final int CHAT_LOG_MAX = 64;
@@ -172,6 +178,18 @@ public final class TitanSpears {
             if (!t.hasUUID("Id")) continue;
             map.put(t.getUUID("Id"), new Dealt(t.getString("Name"), t.getDouble("Damage"), t.getLong("First")));
         }
+    }
+
+    /** The online player with this id: a test seam entry first ({@link #playersForTest}), else the server's player list. */
+    public static ServerPlayer playerOf(MinecraftServer server, UUID id) {
+        if (id == null) return null;
+        ServerPlayer seam = playersForTest.get(id);
+        return seam != null ? seam : server.getPlayerList().getPlayer(id);
+    }
+
+    /** The game time the cooldowns and locks are written in: the overworld's, which every dimension shares. */
+    public static long now(MinecraftServer server) {
+        return server.overworld().getGameTime();
     }
 
     // ---- scope -----------------------------------------------------------------------------------------
@@ -363,6 +381,7 @@ public final class TitanSpears {
     /** Forget running ceremonies: the server has stopped, and its players and levels must not be held on to. */
     public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
         CEREMONY_RUNNING.clear();
+        LAST_SET.clear();
     }
 
     /** Starts the ceremony for a player, unless one is already running for them (two copies at once make one). */
@@ -409,6 +428,7 @@ public final class TitanSpears {
         ItemStack stack = new ItemStack(WakingItems.TITAN_SPEAR.get());
         stack.set(WakingComponents.TITAN_SPEAR_MARK.get(), c.mark());
         stack.set(WakingComponents.TITAN_SPEAR_STATE.get(), stateOf(stack, server));
+        stack.set(WakingComponents.TITAN_SPEAR_POWER.get(), powerOf(stack, server));
         return stack;
     }
 
@@ -440,12 +460,100 @@ public final class TitanSpears {
         return stateOf(stack, server).hollow();
     }
 
-    /** Writes the stack's state component when it changed (no component counts as OK). */
+    /**
+     * What the ledger says a stack's copy can do (plan 2 section 2.2): the copy's Awakening level and unlock mask. A
+     * stack with no copy behind it - creative, the unlimited scope - is Awakening IV with all five abilities; on a
+     * limited server such a stack is hollow anyway and reads as a marked one at I. The holder is the ledger's
+     * business and stays empty until the ledger keeps one.
+     */
+    public static SpearPower powerOf(ItemStack stack, MinecraftServer server) {
+        SpearMark m = stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        TitanSpearLedger.Copy c = m == null ? null : TitanSpearLedger.get(server).copy(m.limited(), m.n());
+        if (c == null) return limited(server) ? SpearPower.MARKED : SpearPower.UNMARKED;
+        return new SpearPower(c.level(), c.unlocked(), java.util.Optional.empty(), "");
+    }
+
+    /**
+     * Writes the stack's state component and its power mirror when they changed (no state component counts as OK). The
+     * only place that writes either: the client reads them, the server's own checks read the ledger.
+     */
     public static void refreshState(ItemStack stack, MinecraftServer server) {
         SpearState now = stateOf(stack, server);
         if (stack.getOrDefault(WakingComponents.TITAN_SPEAR_STATE.get(), SpearState.OK) != now) {
             stack.set(WakingComponents.TITAN_SPEAR_STATE.get(), now);
         }
+        SpearPower power = powerOf(stack, server);
+        if (!power.equals(stack.get(WakingComponents.TITAN_SPEAR_POWER.get()))) {
+            stack.set(WakingComponents.TITAN_SPEAR_POWER.get(), power);
+        }
+    }
+
+    // ---- the ability frame (plan 2 section 2.1, 3) -------------------------------------------------------------
+
+    /** Why {@link #setAbility} did or did not change the selection. */
+    public enum SetResult {
+        SET, BAD_INDEX, NO_SPEAR, REPEAT, HOLLOW, FOREIGN, BUSY, LOCKED
+    }
+
+    /** The game time of each player's last accepted {@code SetSpearAbility}: at most one per {@link #SET_GAP} ticks. */
+    private static final Map<UUID, Long> LAST_SET = new java.util.HashMap<>();
+    public static final int SET_GAP = 4;
+
+    /**
+     * The server side of {@code SetSpearAbility} (and of the operator command): selects ability {@code index} on the spear in
+     * the player's main hand. It needs a working spear of its holder in the main hand, no ability running (the global lock,
+     * or the player is mid-use), an index the ledger has unlocked - never what the stack says - and at most one change per
+     * {@link #SET_GAP} ticks. The component is written to the very stack object in hand. A refusal that the player should
+     * see is an action-bar line.
+     */
+    public static SetResult setAbility(ServerPlayer player, int index) {
+        Ability ability = Ability.byIndex(index);
+        if (ability == null) return SetResult.BAD_INDEX;
+        ItemStack stack = player.getMainHandItem();
+        if (stack.isEmpty() || !stack.is(WakingItems.TITAN_SPEAR.get())) return SetResult.NO_SPEAR;
+        MinecraftServer server = player.server;
+        long now = now(server);
+        Long last = LAST_SET.get(player.getUUID());
+        if (last != null && now >= last && now - last < SET_GAP) return SetResult.REPEAT;
+        if (isHollow(stack, server)) {
+            player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.hollow"), true);
+            return SetResult.HOLLOW;
+        }
+        SpearPower power = powerOf(stack, server);
+        if (power.holder().isPresent() && !power.holder().get().equals(player.getUUID())) {
+            player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.foreign"), true);
+            return SetResult.FOREIGN;
+        }
+        if (stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).lockLeft(now) > 0 || player.isUsingItem()) {
+            player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.busy"), true);
+            return SetResult.BUSY;
+        }
+        if (!power.has(ability)) {
+            player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.locked"), true);
+            return SetResult.LOCKED;
+        }
+        stack.set(WakingComponents.TITAN_SPEAR_ABILITY.get(), index);
+        LAST_SET.put(player.getUUID(), now);
+        return SetResult.SET;
+    }
+
+    /** Drops what is remembered about a player's ability changes (they left); also used by probes. */
+    public static void forgetSets(UUID id) {
+        LAST_SET.remove(id);
+    }
+
+    /**
+     * The operator's {@code level}: sets a copy's Awakening level (1-4) and with it the unlocks, saved at once. The stacks
+     * follow on their next tick. Null when there is no such copy.
+     */
+    public static TitanSpearLedger.Copy setLevel(MinecraftServer server, boolean limited, int n, int level) {
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        TitanSpearLedger.Copy c = ledger.copy(limited, n);
+        if (c == null) return null;
+        ledger.setLevel(c, level);
+        saveNow(server);
+        WakingWorld.LOGGER.info("titan spear {} set to Awakening {}", c.label(), SpearRules.roman(c.level()));
+        return c;
     }
 
     /**

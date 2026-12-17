@@ -1,13 +1,16 @@
 package me.lovkar.wakingworld.titanspear;
 
 import me.lovkar.wakingworld.WakingWorld;
+import com.mojang.serialization.Codec;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
-/** The mod's item data components: the Titan's Void Spear's mark and state (plan 2.6). Both are saved and synced. */
+/** The mod's item data components: the Titan's Void Spear's mark and state (plan 2.6), and the ability, cooldowns and power
+ * of round 2. All are saved and synced. */
 public final class WakingComponents {
     private WakingComponents() {
     }
@@ -24,6 +27,21 @@ public final class WakingComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<SpearState>> TITAN_SPEAR_STATE =
             COMPONENTS.registerComponentType("titan_spear_state",
                     b -> b.persistent(SpearState.CODEC).networkSynchronized(SpearState.STREAM_CODEC));
+
+    /** The selected ability, 0-4 ({@link Ability#index()}); no component means the Rift. Written by {@code SetSpearAbility}. */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> TITAN_SPEAR_ABILITY =
+            COMPONENTS.registerComponentType("titan_spear_ability",
+                    b -> b.persistent(Codec.intRange(0, Ability.COUNT - 1)).networkSynchronized(ByteBufCodecs.VAR_INT));
+
+    /** When each ability can be used again, and the global lock (plan 2 section 2.2). */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<SpearReady>> TITAN_SPEAR_READY =
+            COMPONENTS.registerComponentType("titan_spear_ready",
+                    b -> b.persistent(SpearReady.CODEC).networkSynchronized(SpearReady.STREAM_CODEC));
+
+    /** The ledger's mirror: Awakening level, unlocked abilities and holder; written only by {@code TitanSpears.refreshState}. */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<SpearPower>> TITAN_SPEAR_POWER =
+            COMPONENTS.registerComponentType("titan_spear_power",
+                    b -> b.persistent(SpearPower.CODEC).networkSynchronized(SpearPower.STREAM_CODEC));
 
     public static void register(IEventBus modBus) {
         COMPONENTS.register(modBus);
