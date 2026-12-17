@@ -1,35 +1,44 @@
 package me.lovkar.wakingworld.entity;
 
+import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.particle.WakingParticles;
+import me.lovkar.wakingworld.titanspear.SpearBinding;
 import me.lovkar.wakingworld.titanspear.SpearDamage;
+import me.lovkar.wakingworld.titanspear.SpearGuard;
 import me.lovkar.wakingworld.titanspear.SpearMark;
+import me.lovkar.wakingworld.titanspear.SpearPower;
 import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
@@ -38,7 +47,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.projectile.ThrowableProjectile;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -56,6 +67,12 @@ import java.util.UUID;
  * its path, hangs point down above the spot as a void rift for 50 ticks, pulls in what is hostile, bursts, and flies
  * home to its thrower along an arc. Three states, each of which saves and loads: FLYING, RIFT and RETURNING.
  *
+ * <p>A fourth, LYING (plan 2 section 8.1), is the spear on the ground: a dropped working copy is never an item entity,
+ * which hoppers, mobs and collectors would take. It falls, ignores fluids, explosions and pistons, and only its holder
+ * takes it - by walking over it after its pickup delay, by right-click or by hitting it. A holder who goes far away gets
+ * it back (plan 2 section 8.2): it flies home within 96 blocks, else, and from another dimension, it arrives straight in
+ * his inventory.</p>
+ *
  * <p>It is a {@link net.minecraft.world.entity.projectile.Projectile} through {@link ThrowableProjectile}, as the
  * mod's thrown mass is: the plain base class has no constructor this code may call.</p>
  *
@@ -67,7 +84,7 @@ import java.util.UUID;
  */
 public class ThrownTitanSpear extends ThrowableProjectile {
     public enum State {
-        FLYING, RIFT, RETURNING;
+        FLYING, RIFT, RETURNING, LYING;
 
         static State of(int ordinal) {
             State[] all = values();
@@ -106,6 +123,16 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     /** The entity event for the burst: the client shakes the camera. */
     public static final byte EVENT_BURST = 80;
 
+    // ---- the lying spear (plan 2 section 8) --------------------------------------------------------------------
+    public static final double LYING_GRAVITY = 0.04;
+    public static final double LYING_DRAG = 0.98;
+    /** The holder takes it when his box, grown by this much, touches the spear's. */
+    public static final double PICKUP_REACH = 1.0;
+    /** The "hands full" line comes at most this often while he stands on it. */
+    public static final int FULL_LINE_GAP = 100;
+    /** The holder must be beyond the recall distance this long, and the spear lie this long, before it goes home. */
+    public static final int RECALL_AFTER = 100;
+
     private static final EntityDataAccessor<ItemStack> DATA_ITEM = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<Byte> DATA_STATE = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Integer> DATA_RIFT_TICK = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.INT);
@@ -123,6 +150,16 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     private Vec3 from = Vec3.ZERO;
     private boolean loadedFromDisk;
     private final List<BurstHit> burstLog = new ArrayList<>();
+    /** LYING: ticks before the holder can take it by walking over it. */
+    private int pickupDelay;
+    /** LYING: ticks it has lain. */
+    private int lyingAge;
+    /** LYING: how long its holder has been beyond the recall distance (counted in steps of 20). */
+    private int farTicks;
+    /** LYING: the lying age of the last "hands full" line, or -1. */
+    private int lastFullLine = -1;
+    /** LYING: on the ground and not moving; support is checked again every 20 ticks. */
+    private boolean settled;
 
     public ThrownTitanSpear(EntityType<? extends ThrownTitanSpear> type, Level level) {
         super(type, level);
@@ -135,6 +172,22 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         this.setStack(stack);
         this.slot = slot;
         this.setPos(owner.getX(), owner.getEyeY() - 0.1, owner.getZ());
+    }
+
+    /**
+     * Spawns a lying spear at {@code at} with this very stack (the caller has done the ledger half, see
+     * {@link TitanSpears#layDown}). Over a column with no ground at all it floats in place.
+     */
+    public static ThrownTitanSpear lying(ServerLevel level, Vec3 at, ItemStack stack, int pickupDelay) {
+        ThrownTitanSpear spear = new ThrownTitanSpear(WakingWorld.TITAN_SPEAR.get(), level);
+        spear.setStack(stack);
+        spear.setState(State.LYING);
+        spear.pickupDelay = Math.max(0, pickupDelay);
+        spear.moveTo(at.x, at.y, at.z, (spear.getId() * 137.5F) % 360.0F, 0.0F);
+        spear.setDeltaMovement(Vec3.ZERO);
+        spear.setNoGravity(!TitanSpears.solidBelow(level, at));
+        level.addFreshEntity(spear);
+        return spear;
     }
 
     // ---- state ------------------------------------------------------------------------------------------------
@@ -170,6 +223,23 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     /** Flight ticks while FLYING, ticks of the way home while RETURNING. */
     public int age() {
         return age;
+    }
+
+    /** LYING: ticks before the holder can take it by walking over it. */
+    public int pickupDelay() {
+        return pickupDelay;
+    }
+
+    /** LYING: ticks it has lain. */
+    public int lyingAge() {
+        return lyingAge;
+    }
+
+    /** A lying spear given a push (a toss keeps the dropped item's motion): it moves again, and faces where it goes. */
+    public void toss(Vec3 motion) {
+        this.setDeltaMovement(motion);
+        if (motion.lengthSqr() > 1.0E-6) this.settled = false;
+        if (motion.horizontalDistanceSqr() > 1.0E-6) this.setYRot((float) (Mth.atan2(motion.x, motion.z) * (180.0 / Math.PI)));
     }
 
     public int slot() {
@@ -226,9 +296,33 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         return true;
     }
 
+    /** Only a lying spear can be aimed at (to take it up); in the air it is never in the way. */
     @Override
     public boolean isPickable() {
+        return state() == State.LYING;
+    }
+
+    /** No arrow, trident or other spear stops at it. */
+    @Override
+    public boolean canBeHitByProjectile() {
         return false;
+    }
+
+    @Override
+    public boolean isPushable() {
+        return false;
+    }
+
+    /** A lying spear is not moved by explosions (it takes no damage in any state). */
+    @Override
+    public boolean ignoreExplosion(Explosion explosion) {
+        return state() == State.LYING || super.ignoreExplosion(explosion);
+    }
+
+    /** Pistons leave a lying spear where it is. */
+    @Override
+    public PushReaction getPistonPushReaction() {
+        return state() == State.LYING ? PushReaction.IGNORE : super.getPistonPushReaction();
     }
 
     @Override
@@ -248,9 +342,21 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         return null;
     }
 
-    /** Thrown down into the void: it is put on the nearest ground instead of vanishing, protected. */
+    /**
+     * Thrown down into the void: it is put on the nearest ground instead of vanishing, protected. A lying spear that falls out
+     * of the world is moved to the safe ground itself (it floats where there is none).
+     */
     @Override
     protected void onBelowWorld() {
+        if (state() == State.LYING && this.level() instanceof ServerLevel level && !held.isEmpty()) {
+            Vec3 to = TitanSpears.safeGround(level, this.position());
+            this.teleportTo(to.x, to.y, to.z);
+            this.setDeltaMovement(Vec3.ZERO);
+            this.fallDistance = 0;
+            this.settled = false;
+            this.setNoGravity(!TitanSpears.solidBelow(level, to));
+            return;
+        }
         if (this.level() instanceof ServerLevel level && !held.isEmpty()) dropHere(level, this.position(), false);
         else this.discard();
     }
@@ -288,7 +394,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         }
         if (loadedFromDisk) {
             loadedFromDisk = false;
-            if (isStale(level)) {
+            // a lying spear sorts out its own staleness (it goes silently: what replaced it is elsewhere)
+            if (state() != State.LYING && isStale(level)) {
                 becomeHollowDrop(level);
                 return;
             }
@@ -297,6 +404,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
             case FLYING -> tickFlying(level);
             case RIFT -> tickRift(level);
             case RETURNING -> tickReturning(level);
+            case LYING -> tickLying(level);
         }
     }
 
@@ -531,6 +639,191 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         this.discard();
     }
 
+    // ---- 5. lying on the ground (plan 2 section 8) --------------------------------------------------------------
+
+    /**
+     * The copy this lying spear holds, when its stack is still the copy's current, working one; null otherwise (then the
+     * next tick sorts it out).
+     */
+    private TitanSpearLedger.Copy current(ServerLevel level) {
+        return TitanSpears.bound(held, level.getServer());
+    }
+
+    /** A holder who can take it now: here, alive, not a spectator. */
+    private static boolean canTake(ServerPlayer holder) {
+        return holder != null && holder.isAlive() && !holder.hasDisconnected() && !holder.isRemoved() && !holder.isSpectator();
+    }
+
+    /**
+     * One tick on the ground, in this order: (a) a stale stack (the copy moved on) goes silently, a hollow one becomes a
+     * plain hollow item, a stack whose copy the ledger no longer knows too; (b) a second lying entity of the same copy is a
+     * clone and goes; (c) the ledger learns where it lies when that changed; (d) it falls; (e) its holder standing by takes
+     * it; (f) every 20 ticks it checks whether its holder went far away.
+     */
+    private void tickLying(ServerLevel level) {
+        MinecraftServer server = level.getServer();
+        this.noPhysics = false;
+        // (a)
+        SpearMark mark = held.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        if (held.isEmpty() || mark == null) {
+            becomeHollowDrop(level);
+            return;
+        }
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        TitanSpearLedger.Copy copy = ledger.copy(mark.limited(), mark.n());
+        if (copy == null) {
+            becomeHollowDrop(level);
+            return;
+        }
+        if (copy.token() != mark.token()) {
+            this.setStack(ItemStack.EMPTY);
+            this.discard();
+            return;
+        }
+        if (TitanSpears.isHollow(held, server)) {
+            becomeHollowDrop(level);
+            return;
+        }
+        // (b)
+        if (!SpearBinding.touch(copy.key(), this, server.getTickCount())) {
+            this.setStack(ItemStack.EMPTY);
+            this.discard();
+            ledger.markClone(copy);
+            TitanSpears.saveNow(server);
+            SpearGuard.warn("titan spear " + copy.label() + " lay in two places at once: the second one at " + this.blockPosition().toShortString()
+                    + " in " + level.dimension().location() + " is gone");
+            return;
+        }
+        // (c)
+        BlockPos here = this.blockPosition();
+        String dim = level.dimension().location().toString();
+        if (!here.equals(copy.lyingPos()) || !dim.equals(copy.lyingDim())) {
+            ledger.markLying(copy, here, dim, copy.lying() ? copy.lyingSince() : TitanSpears.now(server));
+        }
+        // (d)
+        fall(level);
+        if (pickupDelay > 0) pickupDelay--;
+        lyingAge++;
+        // (e)
+        ServerPlayer holder = TitanSpears.playerOf(server, copy.holder());
+        if (canTake(holder) && holder.level() == level && pickupDelay == 0
+                && holder.getBoundingBox().inflate(PICKUP_REACH).intersects(this.getBoundingBox())) {
+            if (tryPickup(level, holder)) return;
+        }
+        // (f)
+        int distance = WakingConfig.spearRecallDistance();
+        if (lyingAge % 20 != 0 || distance <= 0 || !canTake(holder)) return;
+        if (holder.level() != level) {
+            arriveAt(holder);
+            return;
+        }
+        double d = holder.distanceTo(this);
+        farTicks = d > distance ? farTicks + 20 : 0;
+        if (farTicks < RECALL_AFTER || lyingAge < RECALL_AFTER) return;
+        if (d <= GONE_DISTANCE) flyHome(level, holder, copy);
+        else arriveAt(holder);
+    }
+
+    /** Falls with gravity and collisions until it is on the ground; a settled spear checks its support every 20 ticks. */
+    private void fall(ServerLevel level) {
+        if (settled) {
+            if (lyingAge % 20 == 0 && !this.isNoGravity() && level.noCollision(this, this.getBoundingBox().move(0, -0.05, 0))) settled = false;
+            else return;
+        }
+        Vec3 v = this.getDeltaMovement();
+        if (!this.isNoGravity()) v = v.add(0, -LYING_GRAVITY, 0);
+        this.setDeltaMovement(v);                                                // kept, so the fall speeds up; a collision trims it
+        this.move(MoverType.SELF, v);
+        if (this.onGround()) {
+            this.setDeltaMovement(Vec3.ZERO);
+            this.settled = true;
+        } else {
+            this.setDeltaMovement(this.getDeltaMovement().scale(LYING_DRAG));
+        }
+    }
+
+    /**
+     * The holder takes it up: the very stack goes into a free slot (with a new token), the pickup is shown and heard, and the
+     * entity goes. No free slot: it stays, and he is told at most every {@link #FULL_LINE_GAP} ticks. True when taken.
+     */
+    private boolean tryPickup(ServerLevel level, ServerPlayer holder) {
+        if (this.isRemoved() || held.isEmpty()) return false;
+        if (holder.getInventory().getFreeSlot() < 0) {
+            if (lastFullLine < 0 || lyingAge - lastFullLine >= FULL_LINE_GAP) {
+                holder.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.full"), true);
+                lastFullLine = lyingAge;
+            }
+            return false;
+        }
+        ItemStack stack = held;
+        TitanSpears.giveBack(holder, stack, -1);
+        this.setStack(ItemStack.EMPTY);                                          // before the discard: the leave handler must not count it lost
+        level.getChunkSource().broadcast(this, new ClientboundTakeItemEntityPacket(this.getId(), holder.getId(), 1));
+        sound(level, holder.position(), WakingSounds.SPEAR_CATCH.get(), 0.7F, 1.1F);
+        SpearBinding.forget(this);
+        this.discard();
+        return true;
+    }
+
+    /** The holder is far away or in another dimension: it arrives straight in his inventory (at his feet when it is full). */
+    private void arriveAt(ServerPlayer holder) {
+        ItemStack stack = held;
+        Vec3 from = holder.level() == this.level() ? this.position() : null;
+        SpearBinding.forget(this);
+        this.setStack(ItemStack.EMPTY);
+        this.discard();
+        TitanSpears.giveBack(holder, stack, -1);
+        TitanSpears.arrive(holder, from);
+    }
+
+    /** The holder is beyond the recall distance but within 96 blocks: the spear rises and flies home along the R1 arc. */
+    private void flyHome(ServerLevel level, ServerPlayer holder, TitanSpearLedger.Copy copy) {
+        TitanSpearLedger.get(level.getServer()).clearLying(copy);
+        TitanSpears.saveNow(level.getServer());
+        SpearBinding.forget(this);
+        this.setOwner(holder);
+        this.slot = -1;
+        this.setNoGravity(true);
+        this.settled = false;
+        this.setCentre(this.position());
+        startReturn(level);
+    }
+
+    /** Right-click: its holder takes it at once (whatever the pickup delay); anybody else gets nothing. */
+    @Override
+    public InteractionResult interact(Player player, InteractionHand hand) {
+        if (state() != State.LYING) return InteractionResult.PASS;
+        if (this.level().isClientSide) {
+            SpearPower power = this.getStack().get(WakingComponents.TITAN_SPEAR_POWER.get());
+            boolean mine = power != null && power.holder().isPresent() && power.holder().get().equals(player.getUUID());
+            return mine ? InteractionResult.SUCCESS : InteractionResult.PASS;
+        }
+        if (!(this.level() instanceof ServerLevel level) || !(player instanceof ServerPlayer sp)) return InteractionResult.PASS;
+        TitanSpearLedger.Copy copy = current(level);
+        if (copy == null || !sp.getUUID().equals(copy.holder()) || !canTake(sp)) return InteractionResult.PASS;
+        tryPickup(level, sp);
+        return InteractionResult.CONSUME;
+    }
+
+    /** Nobody can hurt it; a hit from its holder takes it up. */
+    @Override
+    public boolean skipAttackInteraction(Entity attacker) {
+        if (state() == State.LYING && this.level() instanceof ServerLevel level && attacker instanceof ServerPlayer sp && canTake(sp)) {
+            TitanSpearLedger.Copy copy = current(level);
+            if (copy != null && sp.getUUID().equals(copy.holder())) tryPickup(level, sp);
+        }
+        return true;
+    }
+
+    /** A player walks over it (vanilla calls this for whatever is near a player): only the holder, after the delay, takes it. */
+    @Override
+    public void playerTouch(Player player) {
+        if (state() != State.LYING || pickupDelay > 0 || !(this.level() instanceof ServerLevel level) || !(player instanceof ServerPlayer sp)
+                || !canTake(sp)) return;
+        TitanSpearLedger.Copy copy = current(level);
+        if (copy != null && sp.getUUID().equals(copy.holder())) tryPickup(level, sp);
+    }
+
     // ---- save and load ----------------------------------------------------------------------------------------
 
     @Override
@@ -544,6 +837,11 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         tag.put("Centre", vec(centre));
         tag.put("From", vec(from));
         tag.putInt("ReturnTicks", returnTicks);
+        if (state() == State.LYING) {
+            tag.putInt("PickupDelay", pickupDelay);
+            tag.putInt("LyingAge", lyingAge);
+            tag.putInt("FarTicks", farTicks);
+        }
     }
 
     @Override
@@ -564,6 +862,9 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         setCentre(tag.contains("Centre") ? vec(tag.getList("Centre", Tag.TAG_DOUBLE)) : this.position().subtract(0, HOVER, 0));
         from = tag.contains("From") ? vec(tag.getList("From", Tag.TAG_DOUBLE)) : this.position();
         returnTicks = tag.getInt("ReturnTicks");
+        pickupDelay = tag.getInt("PickupDelay");
+        lyingAge = tag.getInt("LyingAge");
+        farTicks = tag.getInt("FarTicks");
         this.noPhysics = state == State.RETURNING;
         this.loadedFromDisk = true;
     }

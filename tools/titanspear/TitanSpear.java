@@ -3,9 +3,11 @@ package me.lovkar.wwtitanspear;
 import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.entity.ColossusEntity;
 import me.lovkar.wakingworld.entity.ColossusPart;
+import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.item.Waker;
 import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.ritual.Rites;
+import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearMark;
 import me.lovkar.wakingworld.titanspear.SpearRules;
 import me.lovkar.wakingworld.titanspear.SpearState;
@@ -72,8 +74,11 @@ import java.util.UUID;
  *   <li>the ledger read back from disk equals the live one;</li>
  *   <li>the hand-off for a throw and the way back, a reissue, and the void fallback;</li>
  *   <li>the ceremony (started at the delivery, the claim sound sent 20 ticks on), the titan_spear_won advancement, and the
- *       operator commands count, list and reissue (also refused below permission 2).</li>
+ *       operator commands count, list, history, awaken and reissue (also refused below permission 2).</li>
  * </ol>
+ * And the awakening (plan 2 section 7.1, chunk W2): a counted player whose copy is below Awakening IV gets one level on it
+ * instead of a new copy (the count does not move), a pending level counts toward IV, a round-1 ledger entry migrates, and
+ * the level lands at its holder at {@code levelAfter}, not a tick before.
  * Prints CHECK lines and every chat line sent, then RESULT, then stops the server.
  */
 @Mod("wwtitanspear")
@@ -98,6 +103,8 @@ public class TitanSpear {
     private TitanSpearLedger.Copy copy1;
     private ItemStack oldStack3;
     private TitanSpears.Award free2;
+    private long upLevelAfter;
+    private int awakeningsBefore, ceremoniesBefore, wonBefore;
 
     public TitanSpear(final IEventBus modBus) {
         NeoForge.EVENT_BUS.addListener(this::onTick);
@@ -154,9 +161,20 @@ public class TitanSpear {
                 case 5 -> {
                     if (level.getGameTime() < free2.copy().deliverAfter()) return;
                     unlimitedDelivery(level);
+                    awakenAward(level);
                     restart(level);
                     handOff(level);
                     commands(level);
+                    next();
+                }
+                case 6 -> {
+                    if (level.getGameTime() < upLevelAfter - 1) return;
+                    notYet(level);
+                    next();
+                }
+                case 7 -> {
+                    if (level.getGameTime() < upLevelAfter) return;
+                    landing(level);
                     finish(level);
                 }
                 default -> {
@@ -206,6 +224,7 @@ public class TitanSpear {
     private void numbering(final ServerLevel level) {
         final TitanSpearLedger fresh = new TitanSpearLedger();
         final TitanSpears.Award f1 = TitanSpears.award(level, fresh, map(a, 10), false);
+        if (f1.copy() != null) fresh.setLevel(f1.copy(), 4);           // "already has one": a copy that cannot awaken further
         final TitanSpears.Award f2 = TitanSpears.award(level, fresh, map(a, 10), false);
         final TitanSpears.Award l1 = TitanSpears.award(level, fresh, map(b, 10), true);
         chat("numbering");
@@ -216,6 +235,90 @@ public class TitanSpear {
                 && fresh.count() == 1 && fresh.freeNext() == 3;
         check("0 numbering: on a fresh ledger two free awards give Copy I and Copy II, then a limited one I/5", ok,
                 "free " + label(f1) + ", " + label(f2) + "; limited " + label(l1) + "; count " + fresh.count() + ", next free " + fresh.freeNext());
+        if (l1.copy() != null) awakenFresh(level, fresh, l1.copy());
+        migration(level);
+    }
+
+    /** The awakening on the fresh ledger of step 0: B holds I/5 at Awakening I. */
+    private void awakenFresh(final ServerLevel level, final TitanSpearLedger fresh, final TitanSpearLedger.Copy c1) {
+        final long now = level.getGameTime();
+        final int size = fresh.copies().size();
+        final TitanSpears.Award up = TitanSpears.award(level, fresh, map(b, 10), true);
+        final List<String> l1 = chat("upgrade on a fresh ledger");
+        check("0 awakening: B holds I/5 at Awakening I, so B's next limited Titan queues one level on it for decision + 489 "
+                        + "(TOP_UPGRADE); no new copy, no claim line, the count stays 1",
+                up.result().reason() == SpearRules.Reason.TOP_UPGRADE && up.result().upgradeN() == 1 && up.copy() == c1
+                        && c1.level() == 1 && c1.pendingLevels() == 1 && c1.effectiveLevel() == 2 && c1.levelAfter() == now + 489
+                        && fresh.count() == 1 && fresh.copies().size() == size && fresh.limitedNext() == 2
+                        && !l1.contains("chat.wakingworld.titan_spear.claimed"),
+                up.result().reason() + " copy " + up.result().upgradeN() + ", level " + c1.level() + " +" + c1.pendingLevels() + " at "
+                        + c1.levelAfter() + " (now " + now + "), count " + fresh.count() + ", copies " + size + " -> " + fresh.copies().size()
+                        + ", chat " + l1);
+        fresh.setLevel(c1, 3);                                         // III with one level on its way: IV in effect
+        final TitanSpears.Award none = TitanSpears.award(level, fresh, map(b, 10), true);
+        chat("at IV with what is pending");
+        final boolean refused = !fresh.queueLevel(c1, now);
+        check("0 awakening: a level on its way counts toward IV - at III with one pending, B's next Titan gives B nothing "
+                        + "(NOBODY: B is alone in the map) and queueLevel refuses a fifth",
+                none.result().reason() == SpearRules.Reason.NOBODY && none.copy() == null && c1.pendingLevels() == 1
+                        && c1.effectiveLevel() == 4 && refused && fresh.count() == 1,
+                none.result().reason() + ", level " + c1.level() + " +" + c1.pendingLevels() + ", queueLevel refused " + refused
+                        + ", count " + fresh.count());
+    }
+
+    /** A ledger written by round 1 (no level, no holder; a reissue's target in DeliverTo) loads with the W2 defaults. */
+    private void migration(final ServerLevel level) {
+        final CompoundTag root = new CompoundTag();
+        root.putInt("LimitedNext", 3);
+        root.putInt("FreeNext", 1);
+        final ListTag copies = new ListTag();
+        copies.add(r1Copy(1, a, "SpearA", null));
+        final CompoundTag second = r1Copy(2, c, "SpearC", d);
+        second.putUUID("LastSeen", d.getUUID());
+        second.putString("LastSeenName", "SpearD");
+        second.putLong("LastSeenTime", 5L);
+        copies.add(second);
+        root.put("Copies", copies);
+        root.put("Decided", new ListTag());
+        final TitanSpearLedger old = TitanSpearLedger.FACTORY.deserializer().apply(root, level.registryAccess());
+        final TitanSpearLedger.Copy m1 = old.copy(true, 1), m2 = old.copy(true, 2);
+        final boolean first = m1 != null && m1.level() == 1 && Ability.has(m1.unlocked(), Ability.RIFT) && Ability.has(m1.unlocked(), Ability.DASH)
+                && !Ability.has(m1.unlocked(), Ability.VOLLEY) && m1.holder().equals(a.getUUID()) && "SpearA".equals(m1.holderName())
+                && m1.pendingKind() == TitanSpearLedger.PendingKind.CLAIM && m1.pendingLevels() == 0 && m1.snapshot() == null && !m1.lying()
+                && m1.transfers().isEmpty();
+        final boolean moved = m2 != null && m2.owner().equals(c.getUUID()) && m2.holder().equals(d.getUUID()) && "SpearD".equals(m2.holderName())
+                && m2.pendingKind() == TitanSpearLedger.PendingKind.CLAIM;
+        CompoundTag again = null;
+        final ListTag back = old.save(new CompoundTag(), level.registryAccess()).getList("Copies", Tag.TAG_COMPOUND);
+        for (int i = 0; i < back.size(); i++) if (back.getCompound(i).getInt("N") == 2) again = back.getCompound(i);
+        final boolean rewritten = again != null && again.hasUUID("Holder") && again.getUUID("Holder").equals(d.getUUID()) && !again.contains("DeliverTo");
+        check("0 migration: a round-1 copy loads at Awakening I with Rift Throw and Void Dash, held by its owner and PENDING CLAIM; "
+                        + "one reissued to D (DeliverTo) is held by D under the name last seen; written back as Holder",
+                first && moved && rewritten,
+                (m1 == null ? "no copy 1" : "I/5 level " + m1.level() + " unlocked " + m1.unlocked() + " holder " + m1.holderName() + " "
+                        + m1.pendingKind()) + "; " + (m2 == null ? "no copy 2" : "II/5 owner C, holder " + m2.holderName()) + ", saved again "
+                        + (again == null ? "-" : again.getAllKeys().toString()));
+    }
+
+    /** A copy's tag as round 1 wrote it. */
+    private static CompoundTag r1Copy(final int n, final FakePlayer owner, final String name, final FakePlayer deliverTo) {
+        final CompoundTag t = new CompoundTag();
+        t.putBoolean("Limited", true);
+        t.putInt("N", n);
+        t.putInt("Cap", 5);
+        t.putUUID("Owner", owner.getUUID());
+        t.putString("OwnerName", name);
+        t.putLong("Token", 1234L + n);
+        t.putLong("ClaimedTime", 100L);
+        t.putLong("ClaimedDay", 0L);
+        t.putString("State", "PENDING");
+        t.putLong("DeliverAfter", 589L);
+        if (deliverTo != null) t.putUUID("DeliverTo", deliverTo.getUUID());
+        t.putString("LastSeenName", "");
+        t.putLong("LastSeenTime", 0L);
+        t.putString("LostDim", "");
+        t.putLong("LostTime", 0L);
+        return t;
     }
 
     private static String label(final TitanSpears.Award w) {
@@ -464,12 +567,13 @@ public class TitanSpear {
         final MinecraftServer server = level.getServer();
         final TitanSpearLedger ledger = TitanSpearLedger.get(server);
         chat("before pass-down");
+        ledger.setLevel(copy1, 4);                                     // "already has one": A's I/5 cannot awaken further
         final Map<UUID, TitanSpears.Dealt> ac = new LinkedHashMap<>();
         ac.put(a.getUUID(), new TitanSpears.Dealt(a.getScoreboardName(), 70, 1));
         ac.put(c.getUUID(), new TitanSpears.Dealt(c.getScoreboardName(), 30, 2));
         final TitanSpears.Award w2 = TitanSpears.award(level, ac, true);
         final List<String> l2 = chat("award 2");
-        check("5 pass-down: top A already has one, #2 C at 30 % gets copy II/5", w2.result().reason() == SpearRules.Reason.PASSED
+        check("5 pass-down: top A already has one at Awakening IV, #2 C at 30 % gets copy II/5", w2.result().reason() == SpearRules.Reason.PASSED
                         && w2.copy() != null && w2.copy().owner().equals(c.getUUID()) && w2.copy().n() == 2 && l2.contains("chat.wakingworld.titan_spear.passed"),
                 w2.result().reason() + " " + label(w2) + ", chat " + l2);
         final TitanSpears.Award w3 = TitanSpears.award(level, map(d, 50), true);
@@ -506,6 +610,7 @@ public class TitanSpear {
     private void unlimitedAwards(final ServerLevel level) {
         final TitanSpearLedger ledger = TitanSpearLedger.get(level.getServer());
         final TitanSpears.Award w1 = TitanSpears.award(level, map(a, 50), false);
+        if (w1.copy() != null) ledger.setLevel(w1.copy(), 4);          // "already has one": a second free award is a new copy
         free2 = TitanSpears.award(level, map(a, 50), false);
         chat("free awards");
         final boolean ok = w1.copy() != null && free2.copy() != null
@@ -553,11 +658,77 @@ public class TitanSpear {
                 "given " + given + ", free copy " + fs + ", I/5 " + ls);
     }
 
+    // ---- 7a. the awakening (plan 2 section 7.1) ----------------------------------------------------------------
+
+    /** A's free Copy I is at IV and Copy II at I: a third free Titan for A queues one level on Copy II. */
+    private void awakenAward(final ServerLevel level) {
+        final TitanSpearLedger ledger = TitanSpearLedger.get(level.getServer());
+        final int size = ledger.copies().size(), freeNext = ledger.freeNext(), count = ledger.count();
+        final long now = level.getGameTime();
+        final TitanSpears.Award up = TitanSpears.award(level, map(a, 50), false);
+        final List<String> lines = chat("free upgrade");
+        final TitanSpearLedger.Copy f2 = ledger.copy(false, 2);
+        check("7a awakening: A's free copies are at IV and I, so a free Titan won by A queues one level on Copy II for decision + 489 "
+                        + "instead of a new copy; the copies, the free counter and the count stay, no claim line",
+                up.result().reason() == SpearRules.Reason.TOP_UPGRADE && up.result().upgradeN() == 2 && up.copy() == f2 && f2.level() == 1
+                        && f2.pendingLevels() == 1 && f2.levelAfter() == now + 489 && ledger.copies().size() == size
+                        && ledger.freeNext() == freeNext && ledger.count() == count && !lines.contains("chat.wakingworld.titan_spear.claimed_free"),
+                up.result().reason() + " copy " + up.result().upgradeN() + ", level " + f2.level() + " +" + f2.pendingLevels() + " at "
+                        + f2.levelAfter() + " (now " + now + "), copies " + size + " -> " + ledger.copies().size() + ", next free " + freeNext
+                        + " -> " + ledger.freeNext() + ", chat " + lines);
+        upLevelAfter = f2.levelAfter();
+    }
+
+    /** One tick before {@code levelAfter} a delivery to the holder lands nothing. */
+    private void notYet(final ServerLevel level) {
+        final MinecraftServer server = level.getServer();
+        final TitanSpearLedger.Copy f2 = TitanSpearLedger.get(server).copy(false, 2);
+        awakeningsBefore = TitanSpears.awakenings;
+        ceremoniesBefore = TitanSpears.ceremonies;
+        wonBefore = TitanSpears.wonFired;
+        chat("before the awakening");
+        final long now = level.getGameTime();
+        TitanSpears.deliver(server, a);
+        final List<String> lines = chat("one tick early");
+        check("7a awakening: at levelAfter - 1 a delivery to A lands nothing - Copy II is still at I with one level pending",
+                now == upLevelAfter - 1 && f2.level() == 1 && f2.pendingLevels() == 1 && TitanSpears.awakenings == awakeningsBefore
+                        && !lines.contains("chat.wakingworld.titan_spear.awakened"),
+                "now " + now + ", levelAfter " + upLevelAfter + ", level " + f2.level() + " +" + f2.pendingLevels() + ", awakenings "
+                        + (TitanSpears.awakenings - awakeningsBefore) + ", chat " + lines);
+    }
+
+    /**
+     * At {@code levelAfter} it lands: Awakening II with Shard Volley, the awakened line, no claim ceremony and no advancement.
+     * The tick's delivery pass only reaches the server's player list, which holds no FakePlayer, so the probe calls the
+     * same {@link TitanSpears#deliver} the pass calls, in the first tick it may land.
+     */
+    private void landing(final ServerLevel level) {
+        final MinecraftServer server = level.getServer();
+        final TitanSpearLedger.Copy f2 = TitanSpearLedger.get(server).copy(false, 2);
+        final long now = level.getGameTime();
+        TitanSpears.deliver(server, a);
+        final List<String> lines = chat("awakening");
+        check("7a awakening: at levelAfter it lands at A - Awakening II with Shard Volley unlocked, nothing pending, one awakening, "
+                        + "the awakened line; no claim ceremony and no titan_spear_won",
+                now - upLevelAfter <= 20 && f2.level() == 2 && Ability.has(f2.unlocked(), Ability.VOLLEY) && f2.pendingLevels() == 0
+                        && f2.levelAfter() == 0 && TitanSpears.awakenings == awakeningsBefore + 1 && TitanSpears.ceremonies == ceremoniesBefore
+                        && TitanSpears.wonFired == wonBefore && lines.contains("chat.wakingworld.titan_spear.awakened"),
+                "now - levelAfter " + (now - upLevelAfter) + ", level " + f2.level() + " unlocked " + f2.unlocked() + " +" + f2.pendingLevels()
+                        + ", awakenings +" + (TitanSpears.awakenings - awakeningsBefore) + ", claim ceremonies +"
+                        + (TitanSpears.ceremonies - ceremoniesBefore) + ", won +" + (TitanSpears.wonFired - wonBefore) + ", chat " + lines);
+    }
+
     // ---- 7. restart safety -----------------------------------------------------------------------------------
 
     private void restart(final ServerLevel level) throws java.io.IOException {
         final MinecraftServer server = level.getServer();
         final TitanSpearLedger live = TitanSpearLedger.get(server);
+        // what W2 adds to a copy: 17 hand-overs on free Copy I (16 are kept), V/5 lying somewhere; free Copy II has a level pending
+        final TitanSpearLedger.Copy free1 = live.copy(false, 1), c5 = live.copy(true, 5);
+        for (int i = 0; i < 17; i++) {
+            live.addTransfer(free1, new TitanSpearLedger.Transfer(a.getUUID(), "SpearA", b.getUUID(), "SpearB", 100 + i, 1000L + i, i));
+        }
+        live.markLying(c5, new BlockPos(11, 70, -13), "minecraft:overworld", 4321L);
         live.setDirty();
         server.overworld().getDataStorage().save();
         final TitanSpearLedger back = TitanSpearLedger.FACTORY.deserializer().apply(readLedgerFile(server), server.registryAccess());
@@ -573,6 +744,16 @@ public class TitanSpear {
         check("7 restart: the ledger read back from disk equals the live one field by field", back != live && want.equals(got),
                 "limitedNext " + back.limitedNext() + ", freeNext " + back.freeNext() + ", decidedTitans " + back.decidedTitans().size()
                         + ", copies " + back.copies().size() + ", first difference " + diff);
+        final TitanSpearLedger.Copy bf1 = back.copy(false, 1), bf2 = back.copy(false, 2), b5 = back.copy(true, 5), b1 = back.copy(true, 1);
+        check("7 restart: what W2 adds comes back - the holder, a pending level, the snapshot, where a spear lies, the last 16 of 17 hand-overs",
+                bf1 != null && bf1.transfers().size() == 16 && bf1.transfers().get(0).price() == 101 && bf1.lastTransfer() == 1016L
+                        && bf2 != null && bf2.pendingLevels() == 1 && bf2.levelAfter() == upLevelAfter
+                        && b5 != null && b5.lying() && b5.lyingPos().equals(new BlockPos(11, 70, -13)) && "minecraft:overworld".equals(b5.lyingDim())
+                        && b5.lyingSince() == 4321L && b1 != null && b1.snapshot() != null && b1.holder().equals(a.getUUID()) && "SpearA".equals(b1.holderName()),
+                "transfers " + (bf1 == null ? "-" : bf1.transfers().size() + " first price " + (bf1.transfers().isEmpty() ? "-" : bf1.transfers().get(0).price())
+                        + " last " + bf1.lastTransfer()) + ", Copy II pending " + (bf2 == null ? "-" : bf2.pendingLevels() + " at " + bf2.levelAfter())
+                        + ", V/5 lying " + (b5 != null && b5.lying()) + ", I/5 snapshot " + (b1 != null && b1.snapshot() != null)
+                        + ", holder " + (b1 == null ? "-" : b1.holderName()));
     }
 
     // ---- 8. hand-off and reissue -----------------------------------------------------------------------------
@@ -637,33 +818,47 @@ public class TitanSpear {
                 "rotated " + (copy3.token() != r0) + ", old stack " + oldBefore + " -> " + TitanSpears.stateOf(oldStack3, server)
                         + ", D's stack " + (dm == null ? "none" : dm.label() + " current " + (dm.token() == copy3.token())) + ", " + copy3.state());
 
-        // full hands in creative: vanilla's Inventory.add deletes what a creative player cannot fit; the copy must lie at their feet
-        final BlockPos stand = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, new BlockPos(SX + 30, 0, SZ + 30));
-        c.setGameMode(GameType.CREATIVE);
-        c.setPos(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5);
-        for (int i = 0; i < c.getInventory().items.size(); i++) c.getInventory().items.set(i, new ItemStack(Blocks.DIRT));
+        // one limited copy per player: copy 4 does not go to C, who holds II/5
+        final TitanSpearLedger.Copy copy4 = ledger.copy(true, 4);
+        final long k0 = copy4.token();
+        final String refusal = TitanSpears.reissueRefusal(server, true, 4, c);
+        final TitanSpearLedger.Copy refused = TitanSpears.reissue(server, true, 4, c);
+        check("8 reissue refused: copy 4 does not go to C, who holds II/5 (one limited copy per player); its token and holder stay",
+                refusal != null && refusal.contains("II/5") && refused == null && copy4.token() == k0 && copy4.holder().equals(e.getUUID()),
+                "refusal '" + refusal + "', returned " + (refused == null ? "null" : refused.label()) + ", token kept " + (copy4.token() == k0)
+                        + ", holder " + copy4.holderName());
+
+        // C's own II/5, due since step 5, is a claim: its delivery fires titan_spear_won
         final int firedBefore = TitanSpears.wonFired;
-        TitanSpears.reissue(server, true, 4, c);
-        chat("reissue to full hands");
-        check("8 trigger: C's own II/5 fires titan_spear_won, the reissued IV/5 (E's) does not",
+        TitanSpears.deliver(server, c);
+        chat("C's claim");
+        check("8 trigger: C's own II/5 fires titan_spear_won when it is delivered",
                 TitanSpears.wonFired == firedBefore + 1 && TitanSpears.wonLast == 2,
                 "fired " + (TitanSpears.wonFired - firedBefore) + " more, last copy " + TitanSpears.wonLast);
-        final TitanSpearLedger.Copy copy4 = ledger.copy(true, 4);
-        final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, c.getBoundingBox().inflate(4), ie -> {
-            final SpearMark m = ie.getItem().get(WakingComponents.TITAN_SPEAR_MARK.get());
-            return m != null && m.limited() && m.n() == 4;
-        });
-        final SpearMark fm = drops.size() == 1 ? drops.get(0).getItem().get(WakingComponents.TITAN_SPEAR_MARK.get()) : null;
-        check("8 full hands: a reissue to a creative player with a full inventory lays the copy at their feet, not into nothing",
-                copy4.state() == TitanSpearLedger.State.DELIVERED && fm != null && fm.token() == copy4.token() && spears(c).isEmpty(),
-                copy4.state() + ", drops of IV/5 near C " + drops.size() + ", current token " + (fm != null && fm.token() == copy4.token())
-                        + ", spears in C's inventory " + spears(c).size());
-        // C's own II/5, due since step 5, went to the ground with it: clear both away
-        for (ItemEntity dropped : level.getEntitiesOfClass(ItemEntity.class, c.getBoundingBox().inflate(4),
-                ie -> ie.getItem().is(WakingItems.TITAN_SPEAR.get()))) {
-            dropped.discard();
-        }
-        c.setGameMode(GameType.SURVIVAL);
+
+        // full hands in creative: vanilla's Inventory.add deletes what a creative player cannot fit; the copy must lie at their
+        // feet. G holds no copy, so copy 4 may go to G - as a return: no titan_spear_won
+        final BlockPos stand = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, new BlockPos(SX + 30, 0, SZ + 30));
+        g.setGameMode(GameType.CREATIVE);
+        g.setPos(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5);
+        for (int i = 0; i < g.getInventory().items.size(); i++) g.getInventory().items.set(i, new ItemStack(Blocks.DIRT));
+        final int firedBefore2 = TitanSpears.wonFired;
+        final TitanSpearLedger.Copy toG = TitanSpears.reissue(server, true, 4, g);
+        chat("reissue to full hands");
+        final List<ThrownTitanSpear> lying = level.getEntitiesOfClass(ThrownTitanSpear.class, g.getBoundingBox().inflate(4),
+                sp -> sp.state() == ThrownTitanSpear.State.LYING);
+        final List<ItemEntity> items = level.getEntitiesOfClass(ItemEntity.class, g.getBoundingBox().inflate(4),
+                ie -> ie.getItem().is(WakingItems.TITAN_SPEAR.get()));
+        final SpearMark fm = lying.size() == 1 ? lying.get(0).getStack().get(WakingComponents.TITAN_SPEAR_MARK.get()) : null;
+        check("8 full hands: a reissue to G (who holds no copy), creative with a full inventory, lays copy 4 at G's feet as one lying spear "
+                        + "bound to G, not into nothing and not as an item; no titan_spear_won",
+                toG == copy4 && copy4.holder().equals(g.getUUID()) && copy4.state() == TitanSpearLedger.State.DELIVERED && copy4.lying()
+                        && fm != null && fm.n() == 4 && fm.token() == copy4.token() && items.isEmpty() && spears(g).isEmpty()
+                        && TitanSpears.wonFired == firedBefore2,
+                copy4.state() + ", holder " + copy4.holderName() + ", lying " + copy4.lying() + ", lying spears near G " + lying.size()
+                        + ", current token " + (fm != null && fm.token() == copy4.token()) + ", spear items " + items.size()
+                        + ", spears in G's inventory " + spears(g).size() + ", won +" + (TitanSpears.wonFired - firedBefore2));
+        g.setGameMode(GameType.SURVIVAL);
 
         // the void fallback: a point far under the world floor comes up onto the ground of its column
         final BlockPos column = new BlockPos(SX - 40, 0, SZ - 40);
@@ -681,7 +876,7 @@ public class TitanSpear {
 
         // and a protected drop there takes the very same stack, for its owner only
         final ItemStack loose = new ItemStack(WakingItems.TITAN_SPEAR.get());
-        final ItemEntity item = TitanSpears.dropProtected(level, deep, loose, a.getUUID());
+        final ItemEntity item = (ItemEntity) TitanSpears.dropProtected(level, deep, loose, a.getUUID());
         final CompoundTag it = item.saveWithoutId(new CompoundTag());
         final boolean protectedDrop = item.getItem() == loose && item.isInvulnerable() && item.getY() >= level.getMinBuildHeight()
                 && it.hasUUID("Owner") && it.getUUID("Owner").equals(a.getUUID()) && it.getShort("Age") == -32768;
@@ -745,6 +940,26 @@ public class TitanSpear {
                 limitedRows == 5 && freeRows == 2 && list.get(0).startsWith("limited I/5") && list.get(0).contains("SpearA")
                         && list.get(0).contains("DELIVERED"),
                 list.size() + " lines, first: " + (list.isEmpty() ? "-" : list.get(0)));
+        String rowI = "", rowIV = "", rowV = "", rowFreeII = "";
+        for (String row : list) {
+            if (row.startsWith("limited I/5")) rowI = row;
+            if (row.startsWith("limited IV/5")) rowIV = row;
+            if (row.startsWith("limited V/5")) rowV = row;
+            if (row.startsWith("free II")) rowFreeII = row;
+        }
+        check("9 list: a row shows the Awakening, a holder who is not the owner, levels on their way and where a spear lies",
+                rowI.contains("Awakening IV") && !rowI.contains("holder ") && rowIV.contains("holder SpearG") && rowFreeII.contains("+1 pending")
+                        && rowV.contains("lying at 11 70 -13 in minecraft:overworld"),
+                rowI + " | " + rowIV + " | " + rowV + " | " + rowFreeII);
+
+        final List<String> h1 = run(server, "wakingworld titanspear history free 1", 4);
+        final List<String> h3 = run(server, "wakingworld titanspear history 3", 4);
+        final List<String> h9 = run(server, "wakingworld titanspear history 9", 4);
+        check("9 history: free Copy I shows its claim, Awakening IV, its holder and its 16 kept hand-overs; III/5 has none yet; no copy 9",
+                h1.size() == 3 + 16 && h1.get(0).contains("claimed by SpearA") && h1.get(1).contains("Awakening IV") && h1.get(2).contains("holder SpearA")
+                        && h1.get(3).contains("SpearA -> SpearB, 101 Ink") && h3.size() == 4 && h3.get(3).contains("no hand-overs yet")
+                        && h9.size() == 1 && h9.get(0).contains("no limited copy 9"),
+                h1.size() + " lines: " + (h1.size() > 3 ? h1.subList(0, 4) : h1) + " | " + h3 + " | " + h9);
 
         // a LOST copy and a clone mark show in the list
         final TitanSpearLedger.Copy c5 = ledger.copy(true, 5);
@@ -800,6 +1015,17 @@ public class TitanSpear {
         final List<String> none = run(server, "wakingworld titanspear reissue 9", 4);
         check("9 reissue 9: there is no copy 9, a failure line and nothing is added",
                 none.size() == 1 && none.get(0).contains("no limited copy 9") && ledger.copies().size() == copiesBefore, String.valueOf(none));
+
+        // awaken: one level now, at its holder (F is not here, so it waits); refused at IV
+        final TitanSpearLedger.Copy c5w = ledger.copy(true, 5);
+        final int lvl5 = c5w.level();
+        final List<String> aw5 = run(server, "wakingworld titanspear awaken 5", 4);
+        final List<String> aw1 = run(server, "wakingworld titanspear awaken 1", 4);
+        check("9 awaken: copy 5 gets one level pending from now (its holder F is not here, so it waits); I/5 at IV is refused",
+                c5w.level() == lvl5 && c5w.pendingLevels() == 1 && c5w.levelAfter() <= level.getGameTime() && aw5.size() == 1
+                        && aw5.get(0).contains("V/5") && aw5.get(0).contains("SpearF") && aw1.size() == 1 && aw1.get(0).contains("Not awakened")
+                        && ledger.copy(true, 1).pendingLevels() == 0,
+                "copy 5 level " + c5w.level() + " +" + c5w.pendingLevels() + " at " + c5w.levelAfter() + ", " + aw5 + " | " + aw1);
 
         final List<String> low = run(server, "wakingworld titanspear count", 0);
         final long t2 = ledger.copy(true, 3).token();

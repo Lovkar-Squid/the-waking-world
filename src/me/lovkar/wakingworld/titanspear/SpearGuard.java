@@ -3,6 +3,8 @@ package me.lovkar.wakingworld.titanspear;
 import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.item.WakingItems;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,8 +14,11 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEquipmentChangeEvent;
 import net.neoforged.neoforge.event.entity.player.SweepAttackEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -33,6 +38,9 @@ import java.util.UUID;
  * egg: a dropped spear cannot burn, blow up or despawn; a mob that picks one up drops it at once; a copy that
  * leaves the world is written down as LOST; and every 100 ticks a scan of the online players' inventories finds
  * a copy that exists twice (a creative clone, a crash duplicate).
+ *
+ * <p>Round 2 (plan 2 section 8) binds a working copy to its holder: it never lies as an item entity (it becomes a lying
+ * spear), a death sends it home instead of dropping it, and it slips out of anybody else's inventory back to him.</p>
  */
 public final class SpearGuard {
     private SpearGuard() {
@@ -52,7 +60,8 @@ public final class SpearGuard {
         return !stack.isEmpty() && stack.is(WakingItems.TITAN_SPEAR.get());
     }
 
-    private static void warn(String text) {
+    /** A warning in the log, remembered for the probes. */
+    public static void warn(String text) {
         WakingWorld.LOGGER.warn(text);
         WARN_LOG.addLast(text);
         while (WARN_LOG.size() > WARN_LOG_MAX) WARN_LOG.removeFirst();
@@ -60,9 +69,35 @@ public final class SpearGuard {
 
     // ---- a dropped spear ---------------------------------------------------------------------------------
 
-    /** A spear that joins the world as an item entity (a drop, a loaded chunk) cannot be hurt and never despawns. */
+    /**
+     * A spear that joins the world as an item entity (a Q drop, a broken frame or chest, a dispenser, an overflow, an old
+     * chunk). A working copy never does (plan 2 section 8.1): the item is refused and a lying spear lies there instead, with
+     * the item's motion, and a 40-tick pickup delay when somebody threw it. From a chunk that is loading only the ledger half
+     * runs now; the lying spear is spawned at the end of the tick. Any other spear item (unmarked, stale or hollow) stays an
+     * item that cannot be hurt and never despawns. Runs first (HIGHEST), before any mod can take the item.
+     */
     public static void onJoin(EntityJoinLevelEvent event) {
-        if (!(event.getLevel() instanceof ServerLevel) || !(event.getEntity() instanceof ItemEntity item) || !isSpear(item.getItem())) return;
+        if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof ItemEntity item) || !isSpear(item.getItem())) return;
+        ItemStack stack = item.getItem();
+        if (TitanSpears.bound(stack, level.getServer()) != null) {
+            int delay = item.getOwner() != null ? TitanSpears.TOSS_DELAY : 0;
+            Vec3 motion = item.getDeltaMovement();
+            if (event.loadedFromDisk()) {
+                if (TitanSpears.bindLying(level.getServer(), stack, item.blockPosition(), level.dimension().location().toString()) != null) {
+                    event.setCanceled(true);
+                    SpearBinding.queueLay(level, item.position(), motion, stack, delay);
+                    return;
+                }
+            } else {
+                event.setCanceled(true);
+                ThrownTitanSpear lying = TitanSpears.layDown(level, item.position(), stack, delay);
+                if (lying != null) {
+                    lying.toss(motion);
+                    return;
+                }
+                event.setCanceled(false);
+            }
+        }
         item.setInvulnerable(true);
         item.setUnlimitedLifetime();
     }
@@ -71,8 +106,9 @@ public final class SpearGuard {
 
     /**
      * No non-player can keep a spear (a zombie with an empty hand, a fox: they pick up anything; an armour stand,
-     * which the scan never sees and which can be pushed into the void): it is dropped at once, protected, as the
-     * very same stack. The owner is the copy's, or nobody's for a stack the ledger does not know.
+     * which the scan never sees and which can be pushed into the void): it is put down at once, as the very same
+     * stack - a working copy as a lying spear only its holder takes, anything else as a protected item for the copy's
+     * holder, or for anybody when the ledger does not know the stack.
      */
     public static void onEquipmentChange(LivingEquipmentChangeEvent event) {
         LivingEntity mob = event.getEntity();
@@ -84,7 +120,7 @@ public final class SpearGuard {
         SpearMark m = held.get(WakingComponents.TITAN_SPEAR_MARK.get());
         if (m != null) {
             TitanSpearLedger.Copy c = TitanSpearLedger.get(level.getServer()).copy(m.limited(), m.n());
-            if (c != null) owner = c.owner();
+            if (c != null) owner = c.holder();
         }
         TitanSpears.dropProtected(level, mob.position(), held, owner);
     }
@@ -104,6 +140,8 @@ public final class SpearGuard {
             stack = item.getItem();
             why = item.getRemovalReason();
         } else if (event.getEntity() instanceof ThrownTitanSpear thrown) {
+            // a lying spear that unloads keeps its last tick for the ledger tick, but no longer its entity
+            SpearBinding.forget(thrown);
             // the thrown spear sets its own stack to EMPTY before every hand-off, so only a removal from outside counts
             stack = thrown.getStack();
             why = thrown.getRemovalReason();
@@ -128,6 +166,63 @@ public final class SpearGuard {
         TitanSpears.saveNow(server);
         warn("titan spear " + c.label() + " is lost at " + pos.toShortString() + " in " + level.dimension().location()
                 + " (" + why + "); reissue it with /wakingworld titanspear reissue");
+    }
+
+    // ---- death and wrong hands (plan 2 section 8.3, 8.4) ------------------------------------------------------------
+
+    /**
+     * A player dies with keepInventory off: every working copy in his inventory is taken out before anything drops and goes
+     * home to its holder from that very stack ({@link TitanSpears#remint}) - back after the respawn. Runs first (HIGHEST),
+     * before graves and drops; if another mod cancels the death, the delivery tick gives it back within 20 ticks.
+     */
+    public static void onDeath(LivingDeathEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || !(player.level() instanceof ServerLevel level)) return;
+        if (level.getGameRules().getBoolean(GameRules.RULE_KEEPINVENTORY)) return;
+        MinecraftServer server = level.getServer();
+        Inventory inv = player.getInventory();
+        for (int slot = 0; slot < inv.getContainerSize(); slot++) {
+            ItemStack stack = inv.getItem(slot);
+            TitanSpearLedger.Copy c = TitanSpears.bound(stack, server);
+            if (c == null) continue;
+            inv.setItem(slot, ItemStack.EMPTY);
+            WakingWorld.LOGGER.info("titan spear {} leaves {} at death", c.label(), player.getGameProfile().getName());
+            TitanSpears.remint(server, c, stack);
+        }
+    }
+
+    /**
+     * A working copy in the inventory of somebody who is not its holder (plan 2 section 8.4: theft, PvP loot, a smuggled
+     * sale) leaves it: the carrier is told whose it is, and it goes to the holder - into his inventory with the arrive
+     * effect when he is online and alive (at his feet when it is full), else home by remint from this very stack. The stack
+     * is found by identity in the carrier's inventory; nothing happens if it is not there. True when it was taken.
+     */
+    public static boolean wrongHands(ServerPlayer carrier, ItemStack stack) {
+        MinecraftServer server = carrier.server;
+        TitanSpearLedger.Copy c = TitanSpears.bound(stack, server);
+        if (c == null || carrier.getUUID().equals(c.holder())) return false;
+        Inventory inv = carrier.getInventory();
+        int slot = -1;
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            if (inv.getItem(i) == stack) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0) return false;
+        inv.setItem(slot, ItemStack.EMPTY);
+        String name = c.holderName().isEmpty() ? c.holder().toString() : c.holderName();
+        TitanSpears.note("chat.wakingworld.titan_spear.bound_elsewhere");
+        carrier.sendSystemMessage(Component.translatable("chat.wakingworld.titan_spear.bound_elsewhere", name).withStyle(ChatFormatting.GRAY));
+        WakingWorld.LOGGER.info("titan spear {} was in {}'s inventory: it goes back to {}", c.label(), carrier.getGameProfile().getName(), name);
+        ServerPlayer holder = TitanSpears.playerOf(server, c.holder());
+        if (holder != null && holder.isAlive() && !holder.hasDisconnected() && !holder.isSpectator()) {
+            Vec3 from = holder.level() == carrier.level() ? carrier.position() : null;
+            TitanSpears.giveBack(holder, stack, -1);
+            TitanSpears.arrive(holder, from);
+        } else {
+            TitanSpears.remint(server, c, stack);
+        }
+        return true;
     }
 
     // ---- the sweep (read by the item's hit effect) -----------------------------------------------------------
@@ -164,10 +259,12 @@ public final class SpearGuard {
      * its current token:
      * <ul>
      *   <li>two or more in one inventory: the extras are removed;</li>
-     *   <li>in two or more inventories: one is a clone. The last seen holder keeps theirs (the first found if
-     *       neither is the last seen holder), the copy's token is rotated for that stack, so the others are stale
+     *   <li>in two or more inventories: one is a clone. The copy's holder keeps theirs, else the last seen holder (the
+     *       first found if neither has one), the copy's token is rotated for that stack, so the others are stale
      *       and become HOLLOW_STALE, and the copy is flagged for {@code list};</li>
-     *   <li>in one place: that holder and the time are written down (a LOST copy is DELIVERED again).</li>
+     *   <li>the stack kept is in somebody else's inventory than its holder's: it goes to the holder ({@link #wrongHands});</li>
+     *   <li>with its holder: he and the time are written down (a LOST copy is DELIVERED again), the copy no longer lies
+     *       anywhere, and its snapshot follows the stack (an enchantment, a new name) - saved when it changed.</li>
      * </ul>
      * A hand-over is never flagged: it is never in two places in one pass.
      */
@@ -201,6 +298,9 @@ public final class SpearGuard {
             for (Found f : found) {
                 if (f.holder.getUUID().equals(c.lastSeenHolder())) keep = f;
             }
+            for (Found f : found) {
+                if (f.holder.getUUID().equals(c.holder())) keep = f;
+            }
             if (found.size() > 1) {
                 long token = ledger.rotate(c.limited(), c.n());
                 SpearMark m = keep.stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
@@ -213,10 +313,23 @@ public final class SpearGuard {
                 for (Found f : found) TitanSpears.refreshState(f.stack, server);
                 changed = true;
             }
+            if (!keep.holder.getUUID().equals(c.holder())) {
+                if (wrongHands(keep.holder, keep.stack)) changed = true;
+                continue;
+            }
             boolean wasLost = c.state() == TitanSpearLedger.State.LOST;
             ledger.markSeen(c, keep.holder.getUUID(), keep.holder.getGameProfile().getName(), now);
             if (wasLost) {
                 WakingWorld.LOGGER.info("titan spear {} is back: seen with {}", c.label(), keep.holder.getGameProfile().getName());
+                changed = true;
+            }
+            if (c.lying()) {
+                ledger.clearLying(c);
+                changed = true;
+            }
+            net.minecraft.nbt.CompoundTag snapshot = TitanSpears.snapshotOf(keep.stack, server.registryAccess());
+            if (!java.util.Objects.equals(snapshot, c.snapshot())) {
+                ledger.setSnapshot(c, snapshot);
                 changed = true;
             }
         }

@@ -361,23 +361,55 @@ public class TitanSpearItem extends Item implements IItemExtension {
         return false;
     }
 
-    /** The server keeps the synced state up to date (written only when it changes): the client reads only that. */
+    /**
+     * The server keeps the synced state up to date (written only when it changes): the client reads only that. A working
+     * copy in a player's inventory who is not its holder leaves it at once (plan 2 section 8.4).
+     */
     @Override
     public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
-        if (level instanceof ServerLevel server) TitanSpears.refreshState(stack, server.getServer());
+        if (!(level instanceof ServerLevel server)) return;
+        TitanSpears.refreshState(stack, server.getServer());
+        if (entity instanceof ServerPlayer player) SpearGuard.wrongHands(player, stack);
     }
 
-    /** Copy number, engraving, lore, the hold-to-throw hint, and whether it is hollow - in that order. */
+    /**
+     * Copy number and Awakening, engraving, whom it is bound to (when that is not the engraved owner), the abilities it has
+     * and the next one, lore, the hold-to-throw hint, and whether it is hollow - in that order. Level, abilities and holder
+     * come from the power mirror the server writes.
+     */
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
         SpearMark mark = stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
         if (mark != null) {
+            SpearPower power = stack.getOrDefault(WakingComponents.TITAN_SPEAR_POWER.get(), SpearPower.MARKED);
+            String level = SpearRules.roman(power.level());
             lines.add((mark.limited()
-                    ? Component.translatable("item.wakingworld.titan_spear.copy", SpearRules.roman(mark.n()), mark.cap())
-                    : Component.translatable("item.wakingworld.titan_spear.copy_free", SpearRules.roman(mark.n())))
+                    ? Component.translatable("item.wakingworld.titan_spear.copy_awakening", SpearRules.roman(mark.n()), mark.cap(), level)
+                    : Component.translatable("item.wakingworld.titan_spear.copy_free_awakening", SpearRules.roman(mark.n()), level))
                     .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD));
             lines.add(Component.translatable("item.wakingworld.titan_spear.engraved", mark.ownerName())
                     .withStyle(ChatFormatting.DARK_PURPLE, ChatFormatting.ITALIC));
+            if (power.holder().isPresent() && !power.holder().get().equals(mark.owner())) {
+                lines.add(Component.translatable("item.wakingworld.titan_spear.bound_to", power.holderName())
+                        .withStyle(ChatFormatting.DARK_PURPLE, ChatFormatting.ITALIC));
+            }
+            net.minecraft.network.chat.MutableComponent has = Component.empty();
+            Ability next = null;
+            for (Ability a : Ability.values()) {
+                if (power.has(a)) {
+                    if (!has.getSiblings().isEmpty()) has.append(", ");
+                    has.append(Component.translatable(a.nameKey()));
+                } else if (next == null || a.awakening() < next.awakening()) {
+                    next = a;
+                }
+            }
+            if (!has.getSiblings().isEmpty()) {
+                lines.add(Component.translatable("item.wakingworld.titan_spear.abilities", has).withStyle(ChatFormatting.AQUA));
+            }
+            if (next != null) {
+                lines.add(Component.translatable("item.wakingworld.titan_spear.next", Component.translatable(next.nameKey()),
+                        SpearRules.roman(next.awakening())).withStyle(ChatFormatting.DARK_AQUA));
+            }
         }
         lines.add(Component.translatable("item.wakingworld.titan_spear.tooltip").withStyle(ChatFormatting.GRAY));
         lines.add(Component.translatable("item.wakingworld.titan_spear.tooltip2").withStyle(ChatFormatting.GRAY));

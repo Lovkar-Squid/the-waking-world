@@ -23,8 +23,9 @@ import org.joml.Vector3f;
  * The Titan's Void Spear in the air (plan 3.1 and 3.4): the stack drawn as its 3D base model ({@code ItemDisplayContext.NONE}),
  * never black in the dark End, glint kept. Outbound it points along its flight and rolls about its long axis; in the
  * rift it hangs point down above the centre, turning and bobbing, after dropping into place; on the way home it
- * tumbles end over end and eases to point-first for the last few ticks. Everything animated is a function of the
- * synced state, the rift tick and the entity's own age and positions.
+ * tumbles end over end and eases to point-first for the last few ticks. On the ground (LYING) it stands planted point down,
+ * leaning {@link #LEAN} degrees off vertical (turned by its yaw: the toss direction), its tip {@link #SINK} blocks in the ground, still.
+ * Everything animated is a function of the synced state, the rift tick and the entity's own age and positions.
  */
 public class ThrownTitanSpearRenderer extends EntityRenderer<ThrownTitanSpear> {
     /** Degrees a tick: the roll in flight, the turn in the rift, the tumble on the way home. */
@@ -32,6 +33,10 @@ public class ThrownTitanSpearRenderer extends EntityRenderer<ThrownTitanSpear> {
     /** The model's long axis runs from y = -12 to y = 32 pixels: its middle is two pixels above the model's own centre. */
     private static final float CENTRE_SHIFT = -2.0F / 16.0F;
     private static final float KICK = 0.3F;
+    /** The model's half length in blocks (y = -12 to 32 pixels about its middle). */
+    private static final float HALF_LENGTH = 22.0F / 16.0F;
+    /** A lying spear: how far it leans off vertical, and how deep its tip stands in the ground. */
+    private static final float LEAN = 25.0F, SINK = 0.35F;
 
     private final ItemRenderer itemRenderer;
 
@@ -100,6 +105,13 @@ public class ThrownTitanSpearRenderer extends EntityRenderer<ThrownTitanSpear> {
                 float angle = TitanSpearClient.tumble(spear, age * TUMBLE, near);
                 pose.mulPose(new Quaternionf().rotationAxis((float) Math.toRadians(angle), across));
                 pose.mulPose(pointing(path));
+            }
+            case LYING -> {
+                // planted: the middle raised so that the tip, leaning, ends SINK below the ground; facing its yaw; no spin
+                pose.translate(0.0F, HALF_LENGTH * Mth.cos(LEAN * Mth.DEG_TO_RAD) - SINK, 0.0F);
+                pose.mulPose(Axis.YP.rotationDegrees(spear.getYRot()));
+                pose.mulPose(Axis.XP.rotationDegrees(LEAN));
+                pose.mulPose(Axis.XP.rotationDegrees(180.0F));                     // point down
             }
         }
         pose.translate(0.0F, CENTRE_SHIFT, 0.0F);

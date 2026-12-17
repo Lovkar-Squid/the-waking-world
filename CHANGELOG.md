@@ -40,6 +40,24 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   `spearRecallDistance`, `spearPriceBase` and `spearTransferCooldown`; new client keys `spearScreenEffects`,
   `spearScreenDistortion` and `spearSneakScroll`. The entity tag `wakingworld:spear_safe` (empty) lists entities no
   spear ability may touch, and the spear is listed in `lovkar_hub:unsellable` for a hub that honours it.
+- **Awakening.** Every copy has an Awakening level (I-IV). The holder's next Titan wins after the first do not give a new copy:
+  they wake his spear one level, about twenty-four seconds after the Titan falls (a column of void, a title for him and a
+  line for everyone in chat). Awakening II unlocks Shard Volley, III Void Chain and IV Sky Slam. A holder at IV takes no
+  more and passes the win on; the number count and the cap of five do not move, and awakenings go on after all five are
+  claimed. In singleplayer and on a LAN world the top player's lowest free copy below IV wakes, or he gets a new one at I.
+  The tooltip shows `Copy II/5 - Awakening III`, who it is bound to and what comes next.
+- **A spear only its holder can take.** A copy is now bound to its holder. Dropped, it is not an item on the ground: it
+  lies planted where it fell, and only its holder picks it up (after two seconds when he threw it away himself, or at once
+  with a right-click). Hoppers, minecarts, mobs, other players, explosions and pistons leave it alone, and capture and
+  teleport magic of other mods skips it (`c:capturing_not_supported`, `c:teleporting_not_supported`, Ars Nouveau's bubble
+  and rewind blacklists). Left behind more than `spearRecallDistance` blocks away for five seconds, it flies home to him
+  (straight into his inventory beyond 96 blocks or in another dimension, or when its chunk is unloaded). His death sends
+  it back to him after the respawn, with its enchantments and name; it never drops, so no grave, killer or mob gets it.
+  In anyone else's inventory it slips back to him. Chests, item frames and the ender chest keep it, and with keepInventory
+  on a death leaves it where it was.
+- **More operator commands:** `/wakingworld titanspear history [free] <n>` (claim, Awakening, holder and the last 16
+  hand-overs) and `awaken [free] <n>` (one Awakening level, landing when the holder is here); `list` shows each copy's
+  Awakening, its holder, levels on their way and where a spear lies.
 
 ### Changed
 - The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight
@@ -56,6 +74,10 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   people, passive animals, armour stands, anything in `wakingworld:spear_safe`, and players unless PvP and
   `spearRiftHitsPlayers` are both on), as it already flew through its thrower and his pets; its direct hit lands on
   the next thing behind them.
+- `reissue` now hands the copy to the named player as its new holder and keeps its Awakening, unlocked abilities,
+  enchantments and name; it refuses a player who already holds another limited copy. A reissued spear for a player with
+  full hands lies at his feet. Round-1 copies load at Awakening I, held by their owner (or by the player they were
+  reissued to).
 
 Checked headless (`tools/titanspear`, `tools/spearguard`, `tools/spearthrow`) on a dedicated test server:
 the Titan's death gave copy I/5 to the top player once, delivered 489 ticks later; five copies were
@@ -67,6 +89,17 @@ target and 6 from a zombie one block away (0 at 3 blocks); a throw flew at 2.5 w
 the rift pulled four zombies from 6 blocks to within 1.2 blocks of its centre in 49 ticks, and its burst took
 14.0 at the centre and 8.5 at 3.9 blocks, and nothing from a villager or the thrower's wolf; the spear came
 home to its slot 13 ticks after the burst, and 120 ticks in lava, cactus and TNT did not harm a dropped one.
+
+Checked headless for Awakening and the bound spear (`tools/titanspear`, `tools/spearbound`): a second Titan won by the
+holder of I/5 queued one level for 489 ticks later with no new number, landed then (Shard Volley unlocked, one awakening,
+no claim ceremony) and nothing landed a tick earlier; a round-1 ledger loaded at Awakening I with its holder; a Q drop left
+no item but one planted spear with Sharpness III and the selected ability, which its holder standing on it got after 40
+ticks; for 60 ticks another player touching, right-clicking and hitting it, a hopper under it, a hopper minecart and a
+zombie that picks up loot beside it took nothing; it flew home from 40 blocks (rising after 101 ticks) and came straight
+in from 120 blocks and from the Nether; sent home from an unloaded chunk it kept Sharpness III and the ability, and the
+saved entity loaded again went without a trace; after a death it was not in the drops and came back at the respawn with
+an enchantment given five ticks before; a power-4 blast and a real piston did not move it; with a full inventory it
+stayed, one entity, until a slot was free.
 
 ## [0.3.0-beta.9] - 2026-12-05
 

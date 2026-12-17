@@ -78,7 +78,8 @@ import java.util.UUID;
  *   <li>pull: four zombies 6 blocks out end within 2.5 of the centre, a villager and a tamed wolf do not move;</li>
  *   <li>burst: 14 at the centre, 14 * (1 - 0.5 * d / 5) at 4.0, pulled zombies pushed out, a Titan hurt but not moved;</li>
  *   <li>return: back in the remembered slot within 4 + T + 2 ticks of the burst, one spear in the world;</li>
- *   <li>owner gone, owner dead on the way back: a protected drop where the spear is;</li>
+ *   <li>owner gone, owner dead on the way back: the spear lies down where it is, bound to its holder (chunk W2: a working
+ *       copy is never an item on the ground);</li>
  *   <li>save in each state, and a stale RIFT entity turns into a hollow drop that is not lost;</li>
  *   <li>creative: the throw also takes the stack; hollow: refused;</li>
  *   <li>the void of the End, portals, pick-block, the death message, and who the rift leaves alone.</li>
@@ -729,21 +730,18 @@ public class SpearThrow {
             }
             case 2 -> {
                 if (!sd.isRemoved()) return false;
-                final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, BIG, i -> i.getItem().is(WakingItems.TITAN_SPEAR.get()));
-                final ItemEntity drop = drops.size() == 1 ? drops.get(0) : null;
-                final CompoundTag tag = drop == null ? new CompoundTag() : drop.saveWithoutId(new CompoundTag());
-                final boolean ownerSet = tag.hasUUID("Owner") && tag.getUUID("Owner").equals(d.getUUID());
-                check("7 owner gone: the owner removed during the rift, the spear dropped as one protected item (the same stack, invulnerable, never despawning, for the owner) at the centre",
-                        drop != null && drop.getItem() == stackD && drop.isInvulnerable() && tag.getInt("Age") == -32768 && ownerSet
-                                && drop.position().distanceTo(centre) < 1.0 && c2.state() != TitanSpearLedger.State.LOST,
-                        "drops " + drops.size() + ", same stack " + (drop != null && drop.getItem() == stackD) + ", invulnerable " + (drop != null && drop.isInvulnerable())
-                                + ", age " + tag.getInt("Age") + ", owner set " + ownerSet + ", " + (drop == null ? "-" : round(drop.position().distanceTo(centre))) + " from the centre, copy " + c2.state());
+                final List<ThrownTitanSpear> laid = lyingOf(level, BIG, c2);
+                final ThrownTitanSpear drop = laid.size() == 1 ? laid.get(0) : null;
+                final int items = spearItems(level, BIG);
+                check("7 owner gone: the owner removed during the rift, the spear lay down at the centre as one lying spear (the same stack, no item), "
+                                + "bound to its holder, the copy written down as lying there, not lost",
+                        drop != null && drop.getStack() == stackD && items == 0 && drop.position().distanceTo(centre) < 1.0 && c2.lying()
+                                && c2.holder().equals(d.getUUID()) && c2.state() != TitanSpearLedger.State.LOST,
+                        "lying spears " + laid.size() + ", same stack " + (drop != null && drop.getStack() == stackD) + ", spear items " + items + ", "
+                                + (drop == null ? "-" : round(drop.position().distanceTo(centre))) + " from the centre, copy lying " + c2.lying() + ", " + c2.state());
                 final int total = countCopy(level, c2);
-                check("7 owner gone: still exactly one spear of that copy in the world (the drop)", total == 1, "stacks of the copy: " + total);
-                if (drop != null) {
-                    drop.setItem(ItemStack.EMPTY);
-                    drop.discard();
-                }
+                check("7 owner gone: still exactly one spear of that copy in the world (the lying one)", total == 1, "stacks of the copy: " + total);
+                if (drop != null) takeAway(level, drop, c2);
                 return true;
             }
             default -> {
@@ -777,16 +775,15 @@ public class SpearThrow {
                     if (n() > 200) throw new IllegalStateException("the spear did not drop");
                     return false;
                 }
-                final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, BIG, i -> i.getItem().is(WakingItems.TITAN_SPEAR.get()));
-                final ItemEntity drop = drops.size() == 1 ? drops.get(0) : null;
-                check("8 owner dies: the spear dropped where it was that tick, as one protected item for the owner (the very stack, not in the inventory)",
-                        drop != null && drop.getItem() == stackE && drop.isInvulnerable() && drop.position().distanceTo(dropFrom) < 1.5 && e.getInventory().getItem(0).isEmpty(),
-                        "drops " + drops.size() + ", " + (drop == null ? "-" : round(drop.position().distanceTo(dropFrom))) + " blocks from where it was, invulnerable "
-                                + (drop != null && drop.isInvulnerable()) + ", copy " + c3.state());
-                if (drop != null) {
-                    drop.setItem(ItemStack.EMPTY);
-                    drop.discard();
-                }
+                final List<ThrownTitanSpear> laid = lyingOf(level, BIG, c3);
+                final ThrownTitanSpear drop = laid.size() == 1 ? laid.get(0) : null;
+                final int items = spearItems(level, BIG);
+                check("8 owner dies: the spear lay down where it was that tick, as one lying spear bound to its holder (the very stack, no item, not in the inventory)",
+                        drop != null && drop.getStack() == stackE && items == 0 && drop.position().distanceTo(dropFrom) < 1.5 && e.getInventory().getItem(0).isEmpty()
+                                && c3.lying() && c3.holder().equals(e.getUUID()),
+                        "lying spears " + laid.size() + ", spear items " + items + ", " + (drop == null ? "-" : round(drop.position().distanceTo(dropFrom)))
+                                + " blocks from where it was, copy lying " + c3.lying() + ", " + c3.state());
+                if (drop != null) takeAway(level, drop, c3);
                 e.setHealth(e.getMaxHealth());
                 return true;
             }
@@ -853,19 +850,16 @@ public class SpearThrow {
                     if (sl2.state() != ThrownTitanSpear.State.RIFT) throw new IllegalStateException("left the rift as " + sl2.state());
                     return false;
                 }
-                final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, BIG, i -> isCopy(i.getItem(), c3));
-                final ItemEntity drop = drops.size() == 1 ? drops.get(0) : null;
-                final CompoundTag tag = drop == null ? new CompoundTag() : drop.saveWithoutId(new CompoundTag());
-                final SpearMark mark = drop == null ? null : drop.getItem().get(WakingComponents.TITAN_SPEAR_MARK.get());
-                check("9 save: the loaded spear finished its rift (the burst came) and dropped as a protected item for its owner at the centre, still the current token, copy not lost",
-                        drop != null && drop.isInvulnerable() && tag.hasUUID("Owner") && tag.getUUID("Owner").equals(e.getUUID()) && mark != null && mark.token() == c3.token()
-                                && drop.position().distanceTo(centre) < 1.0 && c3.state() != TitanSpearLedger.State.LOST,
-                        "drops " + drops.size() + ", " + (drop == null ? "-" : round(drop.position().distanceTo(centre))) + " from the centre, owner set "
-                                + tag.hasUUID("Owner") + ", token current " + (mark != null && mark.token() == c3.token()) + ", copy " + c3.state());
-                if (drop != null) {
-                    drop.setItem(ItemStack.EMPTY);
-                    drop.discard();
-                }
+                final List<ThrownTitanSpear> laid = lyingOf(level, BIG, c3);
+                final ThrownTitanSpear drop = laid.size() == 1 ? laid.get(0) : null;
+                final int items = spearItems(level, BIG);
+                final SpearMark mark = drop == null ? null : drop.getStack().get(WakingComponents.TITAN_SPEAR_MARK.get());
+                check("9 save: the loaded spear finished its rift (the burst came) and lay down at the centre, bound to its holder, still the current token, copy not lost",
+                        drop != null && items == 0 && c3.holder().equals(e.getUUID()) && mark != null && mark.token() == c3.token()
+                                && drop.position().distanceTo(centre) < 1.0 && c3.lying() && c3.state() != TitanSpearLedger.State.LOST,
+                        "lying spears " + laid.size() + ", spear items " + items + ", " + (drop == null ? "-" : round(drop.position().distanceTo(centre)))
+                                + " from the centre, token current " + (mark != null && mark.token() == c3.token()) + ", copy lying " + c3.lying() + ", " + c3.state());
+                if (drop != null) takeAway(level, drop, c3);
                 return true;
             }
             default -> {
@@ -895,15 +889,14 @@ public class SpearThrow {
             }
             case 2 -> {
                 if (!sl.isRemoved()) return false;
-                final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, BIG, i -> isCopy(i.getItem(), c3));
-                final ItemEntity drop = drops.size() == 1 ? drops.get(0) : null;
-                check("8 too far: an owner more than 96 blocks away when the way home starts: the spear dropped, protected, at the rift centre, and is in nobody's inventory",
-                        drop != null && drop.getItem() == stackL && drop.isInvulnerable() && drop.position().distanceTo(centre) < 1.0 && e.getInventory().getItem(1).isEmpty(),
-                        "drops " + drops.size() + ", " + (drop == null ? "-" : round(drop.position().distanceTo(centre))) + " from the centre, owner " + round(e.distanceToSqr(centre) > 0 ? Math.sqrt(e.distanceToSqr(centre)) : 0) + " blocks off");
-                if (drop != null) {
-                    drop.setItem(ItemStack.EMPTY);
-                    drop.discard();
-                }
+                final List<ThrownTitanSpear> laid = lyingOf(level, BIG, c3);
+                final ThrownTitanSpear drop = laid.size() == 1 ? laid.get(0) : null;
+                final int items = spearItems(level, BIG);
+                check("8 too far: an owner more than 96 blocks away when the way home starts: the spear lay down at the rift centre, bound to him, and is in nobody's inventory",
+                        drop != null && drop.getStack() == stackL && items == 0 && drop.position().distanceTo(centre) < 1.0 && e.getInventory().getItem(1).isEmpty() && c3.lying(),
+                        "lying spears " + laid.size() + ", spear items " + items + ", " + (drop == null ? "-" : round(drop.position().distanceTo(centre))) + " from the centre, owner "
+                                + round(e.distanceToSqr(centre) > 0 ? Math.sqrt(e.distanceToSqr(centre)) : 0) + " blocks off");
+                if (drop != null) takeAway(level, drop, c3);
                 e.moveTo(SX + 0.5, FLOOR + 1, SZ + 24.5, -90F, 0F);
                 return true;
             }
@@ -939,17 +932,15 @@ public class SpearThrow {
                     if (n() > 200) throw new IllegalStateException("the spear never left: state " + sx.state());
                     return false;
                 }
-                final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, BIG, i -> isCopy(i.getItem(), c4));
-                final ItemEntity drop = drops.size() == 1 ? drops.get(0) : null;
-                check("7 owner elsewhere: an owner in another dimension when the way home starts: the spear dropped, protected, at the rift centre, in nobody's inventory, not lost",
-                        centreX != null && drop != null && drop.getItem() == stackX && drop.isInvulnerable() && drop.position().distanceTo(centreX) < 1.0
-                                && h.getInventory().getItem(0).isEmpty() && h.level() != level && c4.state() != TitanSpearLedger.State.LOST,
-                        "drops " + drops.size() + ", " + (drop == null || centreX == null ? "-" : round(drop.position().distanceTo(centreX))) + " from the centre, owner in "
-                                + h.level().dimension().location() + ", copy " + c4.state());
-                if (drop != null) {
-                    drop.setItem(ItemStack.EMPTY);
-                    drop.discard();
-                }
+                final List<ThrownTitanSpear> laid = lyingOf(level, BIG, c4);
+                final ThrownTitanSpear drop = laid.size() == 1 ? laid.get(0) : null;
+                final int items = spearItems(level, BIG);
+                check("7 owner elsewhere: an owner in another dimension when the way home starts: the spear lay down at the rift centre, in nobody's inventory, not lost",
+                        centreX != null && drop != null && drop.getStack() == stackX && items == 0 && drop.position().distanceTo(centreX) < 1.0
+                                && h.getInventory().getItem(0).isEmpty() && h.level() != level && c4.lying() && c4.state() != TitanSpearLedger.State.LOST,
+                        "lying spears " + laid.size() + ", spear items " + items + ", " + (drop == null || centreX == null ? "-" : round(drop.position().distanceTo(centreX)))
+                                + " from the centre, owner in " + h.level().dimension().location() + ", copy lying " + c4.lying() + ", " + c4.state());
+                if (drop != null) takeAway(level, drop, c4);
                 return true;
             }
             default -> {
@@ -1132,19 +1123,18 @@ public class SpearThrow {
                     if (n() > 100) throw new IllegalStateException("the spear never left: state " + st.state() + " at " + vec(st.position()));
                     return false;
                 }
-                final List<ItemEntity> drops = end.getEntitiesOfClass(ItemEntity.class, new AABB(edge - 60, -80, -40, edge + 60, 320, 40), i -> i.getItem().is(WakingItems.TITAN_SPEAR.get()));
-                final ItemEntity drop = drops.size() == 1 ? drops.get(0) : null;
+                final AABB endBox = new AABB(edge - 60, -80, -40, edge + 60, 320, 40);
+                final List<ThrownTitanSpear> laid = lyingOf(end, endBox, c4);
+                final ThrownTitanSpear drop = laid.size() == 1 ? laid.get(0) : null;
+                final int items = spearItems(end, endBox);
                 final int top = drop == null ? 0 : end.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(drop.getX()), (int) Math.floor(drop.getZ()));
-                check("12 void: a spear thrown straight down off the edge of an End island ended as one protected item on ground (onBelowWorld), the very stack, not lost",
-                        drop != null && drop.getItem() == stackH && drop.isInvulnerable() && drop.isAlive() && VoidGuard.groundUnder(end, drop.getX(), drop.getZ())
+                check("12 void: a spear thrown straight down off the edge of an End island ended as one lying spear on ground (onBelowWorld), the very stack, no item, not lost",
+                        drop != null && drop.getStack() == stackH && items == 0 && drop.isAlive() && VoidGuard.groundUnder(end, drop.getX(), drop.getZ())
                                 && drop.getY() >= top - 0.1 && c4.state() != TitanSpearLedger.State.LOST,
-                        "drops " + drops.size() + ", at " + (drop == null ? "-" : vec(drop.position())) + ", surface y " + top + ", copy " + c4.state()
-                                + ", thrown from y 3.6 down to below " + (end.getMinBuildHeight() - 64));
+                        "lying spears " + laid.size() + ", spear items " + items + ", at " + (drop == null ? "-" : vec(drop.position())) + ", surface y " + top
+                                + ", copy " + c4.state() + ", thrown from y 3.6 down to below " + (end.getMinBuildHeight() - 64));
                 check("12 void: canUsePortal(true) is false for the thrown spear", !st.canUsePortal(true), "canUsePortal " + st.canUsePortal(true));
-                if (drop != null) {
-                    drop.setItem(ItemStack.EMPTY);
-                    drop.discard();
-                }
+                if (drop != null) takeAway(end, drop, c4);
                 return true;
             }
             default -> {
@@ -1233,7 +1223,25 @@ public class SpearThrow {
                         + ", return ticks " + x.returnTicks() + "/" + y.returnTicks() + ", mark equal " + (mx != null && mx.equals(my)) + ", noPhysics " + x.noPhysics + "/" + y.noPhysics);
     }
 
-    /** Every stack of one copy: held by a thrown spear, lying as an item, or in a FakePlayer's inventory. */
+    /** The lying spears (plan 2 section 8) of one copy in a box: what a drop of a working copy is now. */
+    private static List<ThrownTitanSpear> lyingOf(final ServerLevel level, final AABB box, final TitanSpearLedger.Copy copy) {
+        return level.getEntitiesOfClass(ThrownTitanSpear.class, box,
+                t -> t.state() == ThrownTitanSpear.State.LYING && !t.isRemoved() && isCopy(t.getStack(), copy));
+    }
+
+    /** Spear item entities in a box, of any copy or none. */
+    private static int spearItems(final ServerLevel level, final AABB box) {
+        return level.getEntitiesOfClass(ItemEntity.class, box, i -> i.getItem().is(WakingItems.TITAN_SPEAR.get())).size();
+    }
+
+    /** Takes a lying spear away for the next test: it lets go of its stack first (so it is not lost) and the copy lies nowhere. */
+    private static void takeAway(final ServerLevel level, final ThrownTitanSpear lying, final TitanSpearLedger.Copy copy) {
+        lying.setStack(ItemStack.EMPTY);
+        lying.discard();
+        TitanSpearLedger.get(level.getServer()).clearLying(copy);
+    }
+
+    /** Every stack of one copy: held by a thrown or lying spear, lying as an item, or in a FakePlayer's inventory. */
     private int countCopy(final ServerLevel level, final TitanSpearLedger.Copy copy) {
         int count = 0;
         for (ThrownTitanSpear t : level.getEntitiesOfClass(ThrownTitanSpear.class, BIG)) if (isCopy(t.getStack(), copy) && !t.isRemoved()) count++;

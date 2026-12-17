@@ -1,6 +1,7 @@
 import me.lovkar.wakingworld.body.ColossusBody;
 import me.lovkar.wakingworld.body.Palette;
 import me.lovkar.wakingworld.body.PartDef;
+import me.lovkar.wakingworld.titanspear.SpearRules.Held;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 
@@ -74,28 +75,57 @@ public class HeadlessCheck {
         }
         System.out.println("spear rules: limited table dedicated/integrated x dedicated/always/never OK");
 
-        // who wins
+        // who wins (a copy held at Awakening IV is "has one": it cannot awaken further)
         java.util.UUID a = new java.util.UUID(0, 1), b = new java.util.UUID(0, 2), c = new java.util.UUID(0, 3);
-        java.util.Set<java.util.UUID> none = java.util.Set.of();
+        java.util.Map<java.util.UUID, java.util.List<Held>> none = java.util.Map.of();
+        java.util.Map<java.util.UUID, java.util.List<Held>> aIV = java.util.Map.of(a, java.util.List.of(held(1, 4)));
         spearCase("top wins", java.util.List.of(spear(a, 30, 5), spear(b, 50, 9), spear(c, 20, 1)), none, true, 0, 5, true, 0.10,
-                "TOP", b);
+                "TOP", b, 0);
         spearCase("tie goes to the earlier first hit", java.util.List.of(spear(a, 40, 9), spear(b, 40, 3)), none, true, 0, 5, true, 0.10,
-                "TOP", b);
-        spearCase("top has one: passes to #2 at a 10% share", java.util.List.of(spear(a, 90, 1), spear(b, 10, 2)), java.util.Set.of(a),
-                true, 1, 5, true, 0.10, "PASSED", b);
-        spearCase("top has one: #2 at 5% is not enough", java.util.List.of(spear(a, 95, 1), spear(b, 5, 2)), java.util.Set.of(a),
-                true, 1, 5, true, 0.10, "NOBODY", null);
+                "TOP", b, 0);
+        spearCase("top has one: passes to #2 at a 10% share", java.util.List.of(spear(a, 90, 1), spear(b, 10, 2)), aIV,
+                true, 1, 5, true, 0.10, "PASSED", b, 0);
+        spearCase("top has one: #2 at 5% is not enough", java.util.List.of(spear(a, 95, 1), spear(b, 5, 2)), aIV,
+                true, 1, 5, true, 0.10, "NOBODY", null, 0);
         spearCase("top has one: passes over #2 who has one too, to #3", java.util.List.of(spear(a, 60, 1), spear(b, 25, 2), spear(c, 15, 3)),
-                java.util.Set.of(a, b), true, 2, 5, true, 0.10, "PASSED", c);
-        spearCase("top has one, pass-down off", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)), java.util.Set.of(a),
-                true, 1, 5, false, 0.10, "NOBODY", null);
+                java.util.Map.of(a, java.util.List.of(held(1, 4)), b, java.util.List.of(held(2, 4))), true, 2, 5, true, 0.10, "PASSED", c, 0);
+        spearCase("top has one, pass-down off", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)), aIV,
+                true, 1, 5, false, 0.10, "NOBODY", null, 0);
         spearCase("cap reached", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)), none, true, 5, 5, true, 0.10,
-                "ALL_CLAIMED", null);
-        spearCase("unlimited: top wins although top has one", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)), java.util.Set.of(a),
-                false, 5, 5, true, 0.10, "TOP", a);
-        spearCase("no damage at all", java.util.List.of(), none, true, 0, 5, true, 0.10, "NOBODY", null);
+                "ALL_CLAIMED", null, 0);
+        spearCase("unlimited: top wins although top has one at IV", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)), aIV,
+                false, 5, 5, true, 0.10, "TOP", a, 0);
+        spearCase("no damage at all", java.util.List.of(), none, true, 0, 5, true, 0.10, "NOBODY", null, 0);
         spearCase("no damage, but a player in the map with 0", java.util.List.of(spear(a, 0, 1)), none, true, 0, 5, true, 0.10,
-                "NOBODY", null);
+                "NOBODY", null, 0);
+
+        // the awakening (plan 2 section 7.1): a counted player's copy below IV rises instead of a new copy
+        spearCase("top below IV: his copy awakens", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)),
+                java.util.Map.of(a, java.util.List.of(held(2, 1))), true, 2, 5, true, 0.10, "TOP_UPGRADE", a, 2);
+        spearCase("top at IV, #2 holds none: a new copy passes to #2", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)), aIV,
+                true, 1, 5, true, 0.10, "PASSED", b, 0);
+        spearCase("top at IV, #2 below IV: #2's copy awakens", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)),
+                java.util.Map.of(a, java.util.List.of(held(1, 4)), b, java.util.List.of(held(3, 2))), true, 3, 5, true, 0.10, "PASSED_UPGRADE", b, 3);
+        spearCase("cap reached, #2 below IV: #2's copy still awakens", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)),
+                java.util.Map.of(a, java.util.List.of(held(1, 4)), b, java.util.List.of(held(5, 3))), true, 5, 5, true, 0.10, "PASSED_UPGRADE", b, 5);
+        spearCase("cap reached, nobody below IV and #2 holds none", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)), aIV,
+                true, 5, 5, true, 0.10, "ALL_CLAIMED", null, 0);
+        spearCase("pass-down off, top at IV", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)),
+                java.util.Map.of(a, java.util.List.of(held(1, 4)), b, java.util.List.of(held(2, 1))), true, 2, 5, false, 0.10, "NOBODY", null, 0);
+        spearCase("pass-down off, top below IV", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)),
+                java.util.Map.of(a, java.util.List.of(held(1, 3))), true, 1, 5, false, 0.10, "TOP_UPGRADE", a, 1);
+        spearCase("top at IV, #2 below IV but under the minimum share", java.util.List.of(spear(a, 95, 1), spear(b, 5, 2)),
+                java.util.Map.of(a, java.util.List.of(held(1, 4)), b, java.util.List.of(held(2, 1))), true, 2, 5, true, 0.10, "NOBODY", null, 0);
+        spearCase("unlimited: the lowest copy below IV awakens, a tie to the lowest number", java.util.List.of(spear(a, 70, 1)),
+                java.util.Map.of(a, java.util.List.of(held(1, 3), held(2, 1), held(3, 1), held(4, 4))), false, 0, 5, true, 0.10, "TOP_UPGRADE", a, 2);
+        spearCase("unlimited: every copy at IV, a new one", java.util.List.of(spear(a, 70, 1)),
+                java.util.Map.of(a, java.util.List.of(held(1, 4), held(2, 4))), false, 0, 5, true, 0.10, "TOP", a, 0);
+        Held target = me.lovkar.wakingworld.titanspear.SpearRules.upgradeTarget(java.util.List.of(held(4, 2), held(7, 1), held(3, 1)));
+        if (target == null || target.n() != 3 || me.lovkar.wakingworld.titanspear.SpearRules.upgradeTarget(java.util.List.of(held(1, 4))) != null
+                || me.lovkar.wakingworld.titanspear.SpearRules.upgradeTarget(java.util.List.of()) != null) {
+            throw new IllegalStateException("spear rules: upgradeTarget picked " + target);
+        }
+        System.out.println("spear rules: upgradeTarget picks copy " + target.n() + " (lowest level, then lowest number), none at IV or empty");
     }
 
     /**
@@ -225,14 +255,18 @@ public class HeadlessCheck {
         return new me.lovkar.wakingworld.titanspear.SpearRules.Entry(id, "p" + id.getLeastSignificantBits(), damage, first);
     }
 
+    private static Held held(int n, int level) {
+        return new Held(n, level);
+    }
+
     private static void spearCase(String name, java.util.List<me.lovkar.wakingworld.titanspear.SpearRules.Entry> entries,
-                                  java.util.Set<java.util.UUID> hasCopy, boolean limited, int claimed, int cap, boolean passDown,
-                                  double minShare, String wantReason, java.util.UUID wantWinner) {
+                                  java.util.Map<java.util.UUID, java.util.List<Held>> held, boolean limited, int claimed, int cap, boolean passDown,
+                                  double minShare, String wantReason, java.util.UUID wantWinner, int wantN) {
         me.lovkar.wakingworld.titanspear.SpearRules.Result r = me.lovkar.wakingworld.titanspear.SpearRules.pick(
-                entries, hasCopy::contains, limited, claimed, cap, passDown, minShare);
+                entries, id -> held.getOrDefault(id, java.util.List.of()), limited, claimed, cap, passDown, minShare);
         java.util.UUID winner = r.winner() == null ? null : r.winner().id();
-        boolean ok = r.reason().name().equals(wantReason) && java.util.Objects.equals(winner, wantWinner);
-        String got = r.reason() + (r.winner() == null ? "" : " " + r.winner().name());
+        boolean ok = r.reason().name().equals(wantReason) && java.util.Objects.equals(winner, wantWinner) && r.upgradeN() == wantN;
+        String got = r.reason() + (r.winner() == null ? "" : " " + r.winner().name()) + (r.upgradeN() > 0 ? " copy " + r.upgradeN() : "");
         System.out.println("spear rules: pick " + name + ": " + got + (ok ? "" : " (wanted " + wantReason + ")"));
         if (!ok) throw new IllegalStateException("spear rules: pick " + name + " gave " + got + ", wanted " + wantReason + " " + wantWinner);
     }
