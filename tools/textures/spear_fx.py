@@ -669,10 +669,15 @@ def chain_link():
 
 
 def chain_link_e(mask, lit):
-    """Emissive layer of the link: just its lit edge and a teal glint, same silhouette."""
+    """Emissive layer of the link, same silhouette: the whole outer rim glows (lilac where it faces the light, Titan violet,
+    then violet on the far side), the inner rim faintly (violet, lit side only), plus a teal glint."""
     d, x, y = _link_mask()
-    em = mask & (lit > 0.55)
-    idx = np.where(lit > 0.85, 7, 5)
+    rim = mask & (chamfer(mask) <= 1.0)
+    outer = rim & (d > 4.55)
+    inner = rim & (d <= 4.55)
+    side = (x - 8) * LIGHT[0] + 0.5 * (y - 16) * LIGHT[1]       # > 0 faces the light, fading down the long sides
+    em = outer | (inner & (side < 0))
+    idx = np.where(outer, np.where(side > 2.0, 7, np.where(side > -2.0, 6, 4)), 4)
     glint = mask & (np.abs(x - 8) < 1.2) & (np.abs(y - 25.5) < 1.2)
     idx = np.where(glint, T2, idx)
     em = em | glint
