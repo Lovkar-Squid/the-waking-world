@@ -124,8 +124,12 @@ public final class TitanSpearClient {
         if (level == null || me == null) {
             wasWinding = false;
             readyDone = false;
+            FX.clear();
             return;
         }
+        // the sounds in an entry hold its spear, so the weak keys alone would never let go (and a spear holds its level)
+        FX.keySet().removeIf(e -> e.isRemoved() || e.level() != level);
+        if (mc.isPaused()) return;                                               // the game time stands still: nothing would stop the idle embers piling up
         // the sounds are the local player's own: the charge at the start of the hold, the chime at full charge
         if (winding(me)) {
             if (!wasWinding) {
@@ -191,6 +195,8 @@ public final class TitanSpearClient {
         int lastRing = -1;
         Vec3 from;
         boolean fromChecked;
+        /** The tumble angle at which the return's ease to point-first began, or -1 before it. */
+        float easeFrom = -1.0F;
     }
 
     private static final Map<Entity, Fx> FX = new WeakHashMap<>();
@@ -214,10 +220,13 @@ public final class TitanSpearClient {
             fx.hum = new RiftHum(spear);
             mc.getSoundManager().play(fx.hum);
         }
-        // where the opening drop began, worked out from the first position seen while it is still dropping
+        // where the opening drop began: the impact point itself when the client saw the rift open (rift tick 0, the usual
+        // case), else worked out from the first position seen while it is still dropping
         if (state == ThrownTitanSpear.State.RIFT && !fx.fromChecked) {
             fx.fromChecked = true;
-            if (rt >= 1 && rt < ThrownTitanSpear.OPEN_TICKS) {
+            if (rt == 0) {
+                fx.from = spear.position();
+            } else if (rt < ThrownTitanSpear.OPEN_TICKS) {
                 double s = rt / (double) ThrownTitanSpear.OPEN_TICKS;
                 Vec3 hover = spear.centre().add(0.0, ThrownTitanSpear.HOVER, 0.0);
                 Vec3 from = spear.position().subtract(hover.scale(s)).scale(1.0 / (1.0 - s));
@@ -283,11 +292,25 @@ public final class TitanSpearClient {
     static Vec3 openingOffset(ThrownTitanSpear spear, Vec3 drawnAt, float partialTick) {
         Fx fx = FX.get(spear);
         int rt = spear.riftTick();
-        if (fx == null || fx.from == null || rt >= ThrownTitanSpear.OPEN_TICKS + 1) return null;
+        // rift tick 0 is the flight's last stretch into the impact point, drawn as it is
+        if (fx == null || fx.from == null || rt < 1 || rt > ThrownTitanSpear.OPEN_TICKS) return null;
         Vec3 hover = spear.centre().add(0.0, ThrownTitanSpear.HOVER, 0.0);
         float linear = Mth.clamp((rt - 1 + partialTick) / ThrownTitanSpear.OPEN_TICKS, 0.0F, 1.0F);
         Vec3 eased = fx.from.add(hover.subtract(fx.from).scale(easeOutCubic(linear)));
         return eased.subtract(drawnAt);
+    }
+
+    /**
+     * The return's tumble angle in degrees: {@code free} (30 a tick) until {@code near} (0 far, 1 in the hand) rises, then
+     * an ease forward from where it was to the next whole turn, so it lands point-first. Never a jump: a blend towards the
+     * nearest whole turn would flip by up to 180 degrees whenever the tumble passed the half turn during the ease.
+     */
+    static float tumble(ThrownTitanSpear spear, float free, float near) {
+        Fx fx = FX.get(spear);
+        if (fx == null || (fx.easeFrom < 0.0F && near <= 0.0F)) return free % 360.0F;
+        if (fx.easeFrom < 0.0F) fx.easeFrom = free;
+        float target = (float) Math.ceil(fx.easeFrom / 360.0F) * 360.0F;
+        return (fx.easeFrom + (target - fx.easeFrom) * near) % 360.0F;
     }
 
     // ---- the sounds bound to the entity ---------------------------------------------------------------------

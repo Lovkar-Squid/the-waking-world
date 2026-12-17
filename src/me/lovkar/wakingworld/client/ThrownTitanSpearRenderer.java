@@ -61,7 +61,11 @@ public class ThrownTitanSpearRenderer extends EntityRenderer<ThrownTitanSpear> {
         pose.pushPose();
         switch (spear.state()) {
             case FLYING -> {
-                Vec3 look = Vec3.directionFromRotation(Mth.lerp(partialTick, spear.xRotO, spear.getXRot()), Mth.lerp(partialTick, spear.yRotO, spear.getYRot()));
+                // a projectile's own angles (Projectile.updateRotation): yRot = atan2(x, z), xRot = atan2(y, horizontal).
+                // Vec3.directionFromRotation reads them as an entity's look angles and would mirror x and y.
+                float yaw = Mth.lerp(partialTick, spear.yRotO, spear.getYRot()) * Mth.DEG_TO_RAD;
+                float pitch = Mth.lerp(partialTick, spear.xRotO, spear.getXRot()) * Mth.DEG_TO_RAD;
+                Vec3 look = new Vec3(Mth.sin(yaw) * Mth.cos(pitch), Mth.sin(pitch), Mth.cos(yaw) * Mth.cos(pitch));
                 pose.mulPose(pointing(look));
                 pose.mulPose(Axis.YP.rotationDegrees(age * ROLL));                 // rolls about its long axis
             }
@@ -88,12 +92,12 @@ public class ThrownTitanSpearRenderer extends EntityRenderer<ThrownTitanSpear> {
                 Vector3f across = new Vector3f((float) path.x, (float) path.y, (float) path.z).cross(0.0F, 1.0F, 0.0F);
                 if (across.lengthSquared() < 1.0E-6F) across.set(1.0F, 0.0F, 0.0F);
                 across.normalize();
-                float angle = (age * TUMBLE) % 360.0F;
+                float near = 0.0F;
                 if (home != null) {
-                    float near = Mth.clamp(1.0F - (float) (here.distanceTo(home) - ThrownTitanSpear.CATCH_RADIUS) / (float) (4 * ThrownTitanSpear.RETURN_SPEED), 0.0F, 1.0F);
+                    near = Mth.clamp(1.0F - (float) (here.distanceTo(home) - ThrownTitanSpear.CATCH_RADIUS) / (float) (4 * ThrownTitanSpear.RETURN_SPEED), 0.0F, 1.0F);
                     near = near * near * (3.0F - 2.0F * near);
-                    angle = angle * (1.0F - near) + Math.round(angle / 360.0F) * 360.0F * near;
                 }
+                float angle = TitanSpearClient.tumble(spear, age * TUMBLE, near);
                 pose.mulPose(new Quaternionf().rotationAxis((float) Math.toRadians(angle), across));
                 pose.mulPose(pointing(path));
             }
