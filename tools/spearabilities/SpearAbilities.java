@@ -117,7 +117,8 @@ public class SpearAbilities {
 
     // the frame
     private ItemStack held;
-    private long setTick;
+    /** The game time of the last accepted change, the clock the 4-tick gap is kept in. */
+    private long setNow;
 
     public SpearAbilities(final IEventBus modBus) {
         add("setup", this::setup);
@@ -338,7 +339,7 @@ public class SpearAbilities {
                 check("2 set: while the global lock runs (an ability was just used) nothing can be selected", busy == TitanSpears.SetResult.BUSY, "result " + busy);
                 // the good case: the same object is written
                 final var ok = TitanSpears.setAbility(a, Ability.DASH.index());
-                setTick = tick;
+                setNow = TitanSpears.now(server);
                 check("2 set: Void Dash (unlocked at Awakening I) is set on the very stack object in the main hand",
                         ok == TitanSpears.SetResult.SET && a.getMainHandItem() == held && held.get(WakingComponents.TITAN_SPEAR_ABILITY.get()) == 1
                                 && TitanSpearItem.selected(held) == Ability.DASH,
@@ -349,10 +350,22 @@ public class SpearAbilities {
                 ph = 1;
             }
             case 1 -> {
-                if (tick - setTick < 5) return false;
+                // the gap is 4 ticks, not just "not in the same tick": 3 ticks later is still a repeat
+                final long gap = TitanSpears.now(server) - setNow;
+                if (gap < 3) return false;
+                final var early = TitanSpears.setAbility(a, Ability.RIFT.index());
+                check("2 set: 3 ticks after a change the next one is still refused as a repeat",
+                        gap == 3 && early == TitanSpears.SetResult.REPEAT && held.get(WakingComponents.TITAN_SPEAR_ABILITY.get()) == 1,
+                        "after " + gap + " ticks: " + early);
+                ph = 2;
+            }
+            case 2 -> {
+                final long gap = TitanSpears.now(server) - setNow;
+                if (gap < 4) return false;
                 final var again = TitanSpears.setAbility(a, Ability.RIFT.index());
-                check("2 set: 5 ticks later the next change goes through (back to the Rift)",
-                        again == TitanSpears.SetResult.SET && held.get(WakingComponents.TITAN_SPEAR_ABILITY.get()) == 0, "result " + again);
+                check("2 set: 4 ticks after it the next change goes through (back to the Rift)",
+                        gap == 4 && again == TitanSpears.SetResult.SET && held.get(WakingComponents.TITAN_SPEAR_ABILITY.get()) == 0,
+                        "after " + gap + " ticks: " + again);
                 // the level op: Awakening III unlocks the chain, in the ledger; the stack follows on its tick
                 TitanSpears.forgetSets(a.getUUID());
                 TitanSpears.setLevel(server, true, c1.n(), 3);
@@ -471,13 +484,16 @@ public class SpearAbilities {
                 // a second use is refused: first by the lock, then by the cooldown
                 a.setItemInHand(InteractionHand.OFF_HAND, stackT);
                 final InteractionResultHolder<ItemStack> locked = item.use(level, a, InteractionHand.OFF_HAND);
+                final String lockedWhy = TitanSpearItem.refusal(level, a, stackT, Ability.RIFT);
                 stackT.set(WakingComponents.TITAN_SPEAR_READY.get(), readyAtThrow.withLock(0));
                 final InteractionResultHolder<ItemStack> cooling = item.use(level, a, InteractionHand.OFF_HAND);
+                final String coolingWhy = TitanSpearItem.refusal(level, a, stackT, Ability.RIFT);
                 stackT.set(WakingComponents.TITAN_SPEAR_READY.get(), readyAtThrow);
                 a.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
-                check("3 throw: a second use of that stack is refused, by the 10-tick lock and then by the cooldown",
-                        locked.getResult() == InteractionResult.FAIL && cooling.getResult() == InteractionResult.FAIL,
-                        "lock " + locked.getResult() + ", cooldown " + cooling.getResult());
+                check("3 throw: a second use of that stack is refused, by the 10-tick lock (busy) and then by the cooldown (cooling)",
+                        locked.getResult() == InteractionResult.FAIL && cooling.getResult() == InteractionResult.FAIL
+                                && "chat.wakingworld.titan_spear.busy".equals(lockedWhy) && "chat.wakingworld.titan_spear.cooling".equals(coolingWhy),
+                        "lock " + locked.getResult() + " (" + lockedWhy + "), cooldown " + cooling.getResult() + " (" + coolingWhy + ")");
                 check("3 throw: ItemCooldowns is not used any more", !a.getCooldowns().isOnCooldown(item), "on cooldown " + a.getCooldowns().isOnCooldown(item));
                 lastRt = -1;
                 ph = 1;
