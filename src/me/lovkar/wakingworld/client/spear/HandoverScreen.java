@@ -71,7 +71,8 @@ public final class HandoverScreen extends Screen {
         int y = top() + 76;
         box = new EditBox(font, x, y, PANEL_W - 24, 18, Component.translatable("gui.wakingworld.spear_handover.price"));
         box.setMaxLength(6);
-        box.setFilter(text -> text.isEmpty() || text.chars().allMatch(Character::isDigit));
+        // digits only, and never above the maximum: a keystroke that would pass 100,000 is not taken, so the box shows what is sent
+        box.setFilter(text -> text.isEmpty() || text.chars().allMatch(Character::isDigit) && Long.parseLong(text) <= SpearPrice.MAX);
         box.setValue(Long.toString(price));
         box.setEditable(ink);
         box.setResponder(text -> {
@@ -151,9 +152,14 @@ public final class HandoverScreen extends Screen {
         offerButton.setMessage(offerLabel());
     }
 
+    /**
+     * The world blurred and dimmed (vanilla), then the panel and every line on it; {@link Screen#render} calls this first and draws the
+     * widgets over it. So there is no render override here: a render that called this itself and then super.render would run the blur
+     * and the dark gradient a second time, over the panel and its text, and only the buttons would stay sharp.
+     */
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        renderBackground(g, mouseX, mouseY, partialTick);
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(g, mouseX, mouseY, partialTick);
         int l = left(), t = top();
         g.fill(l - 1, t - 1, l + PANEL_W + 1, t + PANEL_H + 1, EDGE);
         g.fill(l, t, l + PANEL_W, t + PANEL_H, FILL);
@@ -187,6 +193,5 @@ public final class HandoverScreen extends Screen {
         g.drawString(font, Component.translatable("gui.wakingworld.spear_handover.price"), l + 12, t + 64, TEXT, false);
         g.drawWordWrap(font, Component.translatable(ink ? "gui.wakingworld.spear_handover.rule" : "gui.wakingworld.spear_handover.no_ink"), l + 12, t + 144,
                 PANEL_W - 24, ink ? DIM : GOLD);
-        super.render(g, mouseX, mouseY, partialTick);
     }
 }
