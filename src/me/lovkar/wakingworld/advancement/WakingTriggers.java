@@ -50,6 +50,14 @@ public final class WakingTriggers {
     /** Stood inside a tornado and lived - {"min": ...} is seconds spent in it, not blocks. */
     public static final DeferredHolder<CriterionTrigger<?>, ValueTrigger> IN_THE_EYE = TRIGGERS.register("in_the_eye", ValueTrigger::new);
 
+    // ---- the Titan's Void Spear -------------------------------------------------------------
+
+    /**
+     * A Titan's Void Spear was delivered to its winner - {"min": the copy's number}. Fired at the delivery, not on
+     * inventory_changed, which would also fire for a hollow /give stack and for anyone handed a reissued copy.
+     */
+    public static final DeferredHolder<CriterionTrigger<?>, ValueTrigger> TITAN_SPEAR_WON = TRIGGERS.register("titan_spear_won", ValueTrigger::new);
+
     public static void register(IEventBus modBus) {
         TRIGGERS.register(modBus);
     }
