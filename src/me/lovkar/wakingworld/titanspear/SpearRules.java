@@ -5,7 +5,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Predicate;
+import java.util.function.Function;
 
 /**
  * Who gets the Titan's Void Spear, as plain arithmetic with no game in it, so HeadlessCheck can try
@@ -17,6 +17,10 @@ import java.util.function.Predicate;
  * player, so the spear goes to the first counted player who has none yet - and if the top player
  * already carries one, it passes down. Under the unlimited scope (singleplayer and LAN) the top player
  * simply gets one more.</p>
+ *
+ * <p>A Titan's death also awakens a spear one step (plan 7.1): a counted player whose copy is below
+ * Awakening IV gets that copy one level higher instead of a new one, and only players whose copies are
+ * all at IV pass the win down. An upgrade never takes a new copy, so the cap does not stop it.</p>
  */
 public final class SpearRules {
     private SpearRules() {
@@ -27,18 +31,33 @@ public final class SpearRules {
     }
 
     /**
-     * TOP: the top player wins. PASSED: the top player already has a copy and it passes to someone lower.
-     * NOBODY: nobody here may have one (or nobody did any damage at all). ALL_CLAIMED: the cap is reached.
+     * One copy a player holds: its number and its level once the levels already on their way have landed
+     * ({@code min(4, Awakening + pending)}).
      */
-    public enum Reason {
-        TOP, PASSED, NOBODY, ALL_CLAIMED
+    public record Held(int n, int level) {
     }
 
     /**
-     * The decision. {@code winner} is null unless the reason is TOP or PASSED; {@code top} is null only
-     * when nobody did any damage; {@code ranking} is every player with damage, best first.
+     * TOP: the top player gets a new copy. PASSED: the top player already has one and a new copy passes to
+     * someone lower. TOP_UPGRADE / PASSED_UPGRADE: the same two, but the winner's copy awakens one level
+     * instead (no new copy). NOBODY: nobody here may have one (or nobody did any damage at all).
+     * ALL_CLAIMED: the cap is reached and nobody counted has a copy to awaken.
      */
-    public record Result(Reason reason, Entry winner, Entry top, List<Entry> ranking) {
+    public enum Reason {
+        TOP, PASSED, TOP_UPGRADE, PASSED_UPGRADE, NOBODY, ALL_CLAIMED;
+
+        /** Whether the win awakens a copy the winner already holds rather than issuing a new one. */
+        public boolean upgrade() {
+            return this == TOP_UPGRADE || this == PASSED_UPGRADE;
+        }
+    }
+
+    /**
+     * The decision. {@code winner} is null unless the reason is TOP, PASSED or one of the upgrades;
+     * {@code top} is null only when nobody did any damage; {@code ranking} is every player with damage,
+     * best first; {@code upgradeN} is the number of the copy that awakens (0 unless an upgrade).
+     */
+    public record Result(Reason reason, Entry winner, Entry top, List<Entry> ranking, int upgradeN) {
         public boolean hasWinner() {
             return winner != null;
         }
@@ -66,23 +85,37 @@ public final class SpearRules {
         return List.copyOf(out);
     }
 
+    /** The copy an awakening goes to: the lowest level below IV, a tie to the lowest number; null when none is below IV. */
+    public static Held upgradeTarget(Collection<Held> held) {
+        Held best = null;
+        if (held == null) return null;
+        for (Held h : held) {
+            if (h == null || h.level() >= Ability.MAX_LEVEL) continue;
+            if (best == null || h.level() < best.level() || h.level() == best.level() && h.n() < best.n()) best = h;
+        }
+        return best;
+    }
+
     /**
-     * Plan 2.4, rules 1-6.
+     * Plan 2.4, rules 1-6, with the awakening of plan 7.1.
      *
-     * @param hasCopy      whether a player already claimed a limited copy (only asked under the limited scope)
-     * @param limited      the scope (see {@link #limited})
-     * @param claimed      limited copies issued so far (the count, which never goes down)
-     * @param cap          {@code spearMaxCopies}
-     * @param passDown     {@code spearPassDown}: a top player who has one passes it to the next counted player
-     * @param minShare     {@code spearMinShare}: the share of all players' damage a player below the top needs
+     * @param held     the copies a player holds in this scope (limited copies under the limited scope, free
+     *                 copies under the unlimited one), each with its level after pending awakenings
+     * @param limited  the scope (see {@link #limited})
+     * @param claimed  limited copies issued so far (the count, which never goes down)
+     * @param cap      {@code spearMaxCopies}
+     * @param passDown {@code spearPassDown}: a top player who cannot take this win passes it to the next counted player
+     * @param minShare {@code spearMinShare}: the share of all players' damage a player below the top needs
      */
-    public static Result pick(Collection<Entry> entries, Predicate<UUID> hasCopy, boolean limited, int claimed, int cap,
+    public static Result pick(Collection<Entry> entries, Function<UUID, ? extends Collection<Held>> held, boolean limited, int claimed, int cap,
                               boolean passDown, double minShare) {
         List<Entry> ranking = rank(entries);
-        if (ranking.isEmpty()) return new Result(Reason.NOBODY, null, null, ranking);
+        if (ranking.isEmpty()) return new Result(Reason.NOBODY, null, null, ranking, 0);
         Entry top = ranking.get(0);
-        if (!limited) return new Result(Reason.TOP, top, top, ranking);
-        if (claimed >= cap) return new Result(Reason.ALL_CLAIMED, null, top, ranking);
+        if (!limited) {
+            Held target = upgradeTarget(held.apply(top.id()));
+            return target != null ? new Result(Reason.TOP_UPGRADE, top, top, ranking, target.n()) : new Result(Reason.TOP, top, top, ranking, 0);
+        }
         double total = 0;
         for (Entry e : ranking) total += e.damage();
         for (int i = 0; i < ranking.size(); i++) {
@@ -90,10 +123,13 @@ public final class SpearRules {
             Entry e = ranking.get(i);
             boolean counts = i == 0 || e.damage() / total + SHARE_EPSILON >= minShare;
             if (!counts) continue;
-            if (hasCopy.test(e.id())) continue;
-            return new Result(i == 0 ? Reason.TOP : Reason.PASSED, e, top, ranking);
+            Collection<Held> has = held.apply(e.id());
+            Held target = upgradeTarget(has);
+            if (target != null) return new Result(i == 0 ? Reason.TOP_UPGRADE : Reason.PASSED_UPGRADE, e, top, ranking, target.n());
+            if (has != null && !has.isEmpty()) continue;                       // every copy at IV: the win passes down
+            if (claimed < cap) return new Result(i == 0 ? Reason.TOP : Reason.PASSED, e, top, ranking, 0);
         }
-        return new Result(Reason.NOBODY, null, top, ranking);
+        return new Result(claimed >= cap ? Reason.ALL_CLAIMED : Reason.NOBODY, null, top, ranking, 0);
     }
 
     private static final int[] VALUES = {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1};

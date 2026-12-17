@@ -237,8 +237,12 @@ public class WakingWorld {
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onLogin);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onRespawn);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onServerStopped);
-        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onJoin);
+        // a working copy never lies as an item and never drops at death: first, before any other mod sees the item or the death
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.HIGHEST, me.lovkar.wakingworld.titanspear.SpearGuard::onJoin);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.HIGHEST, me.lovkar.wakingworld.titanspear.SpearGuard::onDeath);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onLeave);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearBinding::onServerTick);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearBinding::onServerStopped);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onEquipmentChange);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onServerTick);
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, me.lovkar.wakingworld.titanspear.SpearGuard::onSweep);

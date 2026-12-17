@@ -20,10 +20,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The operator's side of the Titan's Void Spear (plan 2.8): {@code /wakingworld titanspear count | list |
- * reissue [free] <n> [player] | ability <i> | level [free] <n> <level>}. A second {@code wakingworld} tree: Brigadier merges literals with the same name, so
- * the long chain in {@link WakingCommands} is left alone. All are permission 2 and thin wrappers over
- * {@link TitanSpearLedger} and {@link TitanSpears#reissue}.
+ * The operator's side of the Titan's Void Spear (plan 2.8): {@code /wakingworld titanspear count | list | history [free] <n> |
+ * reissue [free] <n> [player] | ability <i> | level [free] <n> <level> | awaken [free] <n>}. A second {@code wakingworld}
+ * tree: Brigadier merges literals with the same name, so the long chain in {@link WakingCommands} is left alone. All are
+ * permission 2 and thin wrappers over {@link TitanSpearLedger} and {@link TitanSpears}.
  */
 public final class TitanSpearCommands {
     private TitanSpearCommands() {
@@ -35,6 +35,14 @@ public final class TitanSpearCommands {
                 .then(Commands.literal("titanspear").requires(s -> s.hasPermission(2))
                         .then(Commands.literal("count").executes(TitanSpearCommands::count))
                         .then(Commands.literal("list").executes(TitanSpearCommands::list))
+                        .then(Commands.literal("history")
+                                .then(Commands.literal("free")
+                                        .then(Commands.argument("n", IntegerArgumentType.integer(1)).executes(c -> history(c, false))))
+                                .then(Commands.argument("n", IntegerArgumentType.integer(1)).executes(c -> history(c, true))))
+                        .then(Commands.literal("awaken")
+                                .then(Commands.literal("free")
+                                        .then(Commands.argument("n", IntegerArgumentType.integer(1)).executes(c -> awaken(c, false))))
+                                .then(Commands.argument("n", IntegerArgumentType.integer(1)).executes(c -> awaken(c, true))))
                         .then(Commands.literal("ability")
                                 .then(Commands.argument("i", IntegerArgumentType.integer(0, Ability.COUNT - 1))
                                         .executes(TitanSpearCommands::ability)))
@@ -85,7 +93,10 @@ public final class TitanSpearCommands {
         return rows.size();
     }
 
-    /** The text of one row of {@code list}. */
+    /**
+     * The text of one row of {@code list}: number, owner, state (and where it was lost), last seen holder and time, then its
+     * Awakening, its holder when that is not the owner, levels on their way, where it lies, and a "!" for a clone.
+     */
     static String row(TitanSpearLedger.Copy c) {
         StringBuilder sb = new StringBuilder(c.limited() ? "limited " : "free ").append(c.label());
         sb.append("  owner ").append(c.ownerName().isEmpty() ? c.owner().toString() : c.ownerName());
@@ -99,24 +110,74 @@ public final class TitanSpearCommands {
             sb.append("  last seen with ").append(c.lastSeenName().isEmpty() ? c.lastSeenHolder().toString() : c.lastSeenName())
                     .append(", ").append(day(c.lastSeenTime()));
         }
+        sb.append("  Awakening ").append(SpearRules.roman(c.level()));
+        if (!c.holder().equals(c.owner())) sb.append("  holder ").append(c.holderName().isEmpty() ? c.holder().toString() : c.holderName());
+        if (c.pendingLevels() > 0) sb.append("  +").append(c.pendingLevels()).append(" pending");
+        if (c.lying()) {
+            sb.append("  lying at ").append(c.lyingPos().getX()).append(' ').append(c.lyingPos().getY()).append(' ').append(c.lyingPos().getZ())
+                    .append(" in ").append(c.lyingDim().isEmpty() ? "unknown dimension" : c.lyingDim());
+        }
         if (c.cloneSeen()) sb.append("  !");
         return sb.toString();
+    }
+
+    /** One copy's story: its claim, its level and abilities, its holder, and its hand-overs. */
+    private static int history(CommandContext<CommandSourceStack> c, boolean limited) {
+        CommandSourceStack src = c.getSource();
+        int n = IntegerArgumentType.getInteger(c, "n");
+        TitanSpearLedger.Copy copy = TitanSpearLedger.get(src.getServer()).copy(limited, n);
+        if (copy == null) {
+            src.sendFailure(Component.literal("There is no " + (limited ? "limited" : "free") + " copy " + n + "."));
+            return 0;
+        }
+        List<String> lines = history(copy);
+        for (String line : lines) say(src, line);
+        return lines.size();
+    }
+
+    /** The lines of {@code history} for one copy. */
+    static List<String> history(TitanSpearLedger.Copy c) {
+        List<String> out = new ArrayList<>();
+        String owner = c.ownerName().isEmpty() ? c.owner().toString() : c.ownerName();
+        out.add((c.limited() ? "limited " : "free ") + c.label() + ": claimed by " + owner + ", world day " + (c.claimedDay() + 1)
+                + " (game time " + c.claimedGameTime() + ")");
+        StringBuilder abilities = new StringBuilder();
+        for (Ability a : Ability.values()) {
+            if (Ability.has(c.unlocked(), a)) abilities.append(abilities.length() > 0 ? ", " : "").append(a.id());
+        }
+        out.add("  Awakening " + SpearRules.roman(c.level()) + " (" + abilities + ")"
+                + (c.pendingLevels() > 0 ? ", +" + c.pendingLevels() + " pending at game time " + c.levelAfter() : ""));
+        out.add("  holder " + (c.holderName().isEmpty() ? c.holder().toString() : c.holderName()) + ", " + c.state().name());
+        if (c.transfers().isEmpty()) {
+            out.add("  no hand-overs yet");
+        } else {
+            for (TitanSpearLedger.Transfer t : c.transfers()) {
+                out.add("  " + (t.fromName().isEmpty() ? String.valueOf(t.fromId()) : t.fromName()) + " -> "
+                        + (t.toName().isEmpty() ? String.valueOf(t.toId()) : t.toName()) + ", " + t.price() + " Ink, world day " + (t.day() + 1));
+            }
+        }
+        return out;
     }
 
     private static String day(long gameTime) {
         return "world day " + (gameTime / 24000L + 1);
     }
 
-    /** A fresh stack of a copy with a new token, to {@code target} or to the original owner. */
+    /** A fresh stack of a copy with a new token, to {@code target} (who then holds it) or to its holder. */
     private static int reissue(CommandContext<CommandSourceStack> c, boolean limited, ServerPlayer target) {
         CommandSourceStack src = c.getSource();
         int n = IntegerArgumentType.getInteger(c, "n");
+        String refused = TitanSpears.reissueRefusal(src.getServer(), limited, n, target);
+        if (refused != null) {
+            src.sendFailure(Component.literal("Not reissued: " + refused + "."));
+            return 0;
+        }
         TitanSpearLedger.Copy copy = TitanSpears.reissue(src.getServer(), limited, n, target, src.getTextName());
         if (copy == null) {
             src.sendFailure(Component.literal("There is no " + (limited ? "limited" : "free") + " copy " + n + "."));
             return 0;
         }
-        String to = target != null ? target.getGameProfile().getName() : copy.ownerName();
+        String to = copy.holderName().isEmpty() ? copy.holder().toString() : copy.holderName();
         // a change to a copy is told to the other operators too
         src.sendSuccess(() -> Component.literal("Reissued " + (limited ? "limited " : "free ") + copy.label() + " to " + to
                 + ". Every older stack of it is hollow now."
@@ -157,6 +218,31 @@ public final class TitanSpearCommands {
             return 0;
         }
         src.sendSuccess(() -> Component.literal((limited ? "Limited " : "Free ") + copy.label() + " is at Awakening " + SpearRules.roman(copy.level()) + "."), true);
+        return 1;
+    }
+
+    /**
+     * Queues one Awakening level on a copy that lands now (at its holder, at once when he is online), as a Titan's death
+     * would after its delay. Refused at Awakening IV, counting what is already pending.
+     */
+    private static int awaken(CommandContext<CommandSourceStack> c, boolean limited) {
+        CommandSourceStack src = c.getSource();
+        MinecraftServer server = src.getServer();
+        int n = IntegerArgumentType.getInteger(c, "n");
+        TitanSpearLedger.Copy copy = TitanSpearLedger.get(server).copy(limited, n);
+        if (copy == null) {
+            src.sendFailure(Component.literal("There is no " + (limited ? "limited" : "free") + " copy " + n + "."));
+            return 0;
+        }
+        if (copy.effectiveLevel() >= Ability.MAX_LEVEL) {
+            src.sendFailure(Component.literal("Not awakened: " + copy.label() + " is at Awakening IV already (with what is pending)."));
+            return 0;
+        }
+        int target = copy.effectiveLevel() + 1;
+        TitanSpears.queueAwakening(server, limited, n, TitanSpears.now(server));
+        String holder = copy.holderName().isEmpty() ? copy.holder().toString() : copy.holderName();
+        src.sendSuccess(() -> Component.literal((limited ? "Limited " : "Free ") + copy.label() + " awakens to " + SpearRules.roman(target)
+                + (copy.pendingLevels() > 0 ? " when " + holder + " is here." : " at " + holder + ".")), true);
         return 1;
     }
 

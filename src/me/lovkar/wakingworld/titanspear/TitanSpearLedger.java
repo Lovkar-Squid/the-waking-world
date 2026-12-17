@@ -32,6 +32,9 @@ import java.util.UUID;
  *       stack with an older token is stale.</li>
  *   <li>{@code decidedTitans}: every Titan already decided, by its entity UUID, saved with the copy it gave, so a
  *       Titan is decided once even across a crash or a chunk unload.</li>
+ *   <li>Round 2 (plan 2 section 7): each copy also keeps its holder (who it is bound to, which a hand-over changes;
+ *       the owner stays the engraving), awakening levels on their way, the last full stack (the snapshot a returning
+ *       spear is rebuilt from), where it lies when it lies on the ground, and its last 16 hand-overs.</li>
  * </ul>
  */
 public final class TitanSpearLedger extends SavedData {
@@ -49,9 +52,47 @@ public final class TitanSpearLedger extends SavedData {
         }
     }
 
+    /** What a PENDING copy is waiting for: its first delivery after a claim, or a return to its holder (no ceremony). */
+    public enum PendingKind {
+        CLAIM, RETURN;
+
+        static PendingKind parse(String s) {
+            for (PendingKind v : values()) if (v.name().equals(s)) return v;
+            return CLAIM;
+        }
+    }
+
     /** A copy's key: which counter, which number. */
     public record Key(boolean limited, int n) {
     }
+
+    /** One hand-over of a copy (plan 2 section 9.2): from whom, to whom, for how much Ink, and when (game time and world day). */
+    public record Transfer(UUID fromId, String fromName, UUID toId, String toName, long price, long gameTime, long day) {
+        public Transfer {
+            fromName = fromName == null ? "" : fromName;
+            toName = toName == null ? "" : toName;
+        }
+
+        CompoundTag save() {
+            CompoundTag t = new CompoundTag();
+            if (fromId != null) t.putUUID("From", fromId);
+            t.putString("FromName", fromName);
+            if (toId != null) t.putUUID("To", toId);
+            t.putString("ToName", toName);
+            t.putLong("Price", price);
+            t.putLong("Time", gameTime);
+            t.putLong("Day", day);
+            return t;
+        }
+
+        static Transfer load(CompoundTag t) {
+            return new Transfer(t.hasUUID("From") ? t.getUUID("From") : null, t.getString("FromName"), t.hasUUID("To") ? t.getUUID("To") : null,
+                    t.getString("ToName"), t.getLong("Price"), t.getLong("Time"), t.getLong("Day"));
+        }
+    }
+
+    /** How many hand-overs a copy remembers. */
+    public static final int TRANSFERS_KEPT = 16;
 
     /** One copy of the spear, as the ledger knows it. */
     public static final class Copy {
@@ -65,8 +106,26 @@ public final class TitanSpearLedger extends SavedData {
         private long token;
         private State state;
         private long deliverAfter;
-        /** Who a PENDING copy goes to: the claimer, or the player an operator reissued it to. */
-        private UUID deliverTo;
+        /**
+         * Who the copy is bound to (plan 2 section 7): the claimer at first, then whoever it was handed over or reissued to. A
+         * PENDING copy goes to this player, only this player picks it up from the ground, and it slips out of anybody else's
+         * inventory back to them.
+         */
+        private UUID holder;
+        private String holderName;
+        private PendingKind pendingKind = PendingKind.CLAIM;
+        /** Awakening levels a Titan's death has queued: they land at {@link #levelAfter} (game time). */
+        private int pendingLevels;
+        private long levelAfter;
+        /** The last full stack without its mark, state and power (enchantments, name, ability, cooldowns); null until first seen. */
+        private CompoundTag snapshot;
+        /** Where the spear lies on the ground (a lying entity), or null when it does not. */
+        private BlockPos lyingPos;
+        private String lyingDim = "";
+        private long lyingSince;
+        private final List<Transfer> transfers = new ArrayList<>();
+        /** The game time of the last hand-over, 0 for none. */
+        private long lastTransfer;
         private UUID lastSeenHolder;
         private String lastSeenName = "";
         private long lastSeenTime;
@@ -81,7 +140,7 @@ public final class TitanSpearLedger extends SavedData {
         private int unlocked = Ability.maskForLevel(1);
 
         Copy(boolean limited, int n, int cap, UUID owner, String ownerName, long claimedGameTime, long claimedDay, long token,
-             State state, long deliverAfter, UUID deliverTo) {
+             State state, long deliverAfter, UUID holder, String holderName) {
             this.limited = limited;
             this.n = n;
             this.cap = cap;
@@ -92,7 +151,8 @@ public final class TitanSpearLedger extends SavedData {
             this.token = token;
             this.state = state;
             this.deliverAfter = deliverAfter;
-            this.deliverTo = deliverTo == null ? owner : deliverTo;
+            this.holder = holder == null ? owner : holder;
+            this.holderName = holderName != null ? holderName : this.holder.equals(owner) ? this.ownerName : "";
         }
 
         public boolean limited() {
@@ -141,8 +201,68 @@ public final class TitanSpearLedger extends SavedData {
             return deliverAfter;
         }
 
+        /** Who the copy is bound to. */
+        public UUID holder() {
+            return holder;
+        }
+
+        public String holderName() {
+            return holderName;
+        }
+
+        /** Who a PENDING copy goes to: its holder (the round-1 name). */
         public UUID deliverTo() {
-            return deliverTo;
+            return holder;
+        }
+
+        public PendingKind pendingKind() {
+            return pendingKind;
+        }
+
+        public int pendingLevels() {
+            return pendingLevels;
+        }
+
+        /** The game time the pending levels land at (meaningful while {@link #pendingLevels} is above 0). */
+        public long levelAfter() {
+            return levelAfter;
+        }
+
+        /** The level once the pending ones have landed: {@code min(IV, level + pending)}. */
+        public int effectiveLevel() {
+            return Math.min(Ability.MAX_LEVEL, level + pendingLevels);
+        }
+
+        /** The last full stack (a copy of it, safe to change), or null. */
+        public CompoundTag snapshot() {
+            return snapshot == null ? null : snapshot.copy();
+        }
+
+        public BlockPos lyingPos() {
+            return lyingPos;
+        }
+
+        public String lyingDim() {
+            return lyingDim;
+        }
+
+        public long lyingSince() {
+            return lyingSince;
+        }
+
+        /** Whether the copy lies on the ground as a lying spear (as far as the ledger knows). */
+        public boolean lying() {
+            return lyingPos != null;
+        }
+
+        /** The last {@link #TRANSFERS_KEPT} hand-overs, oldest first. */
+        public List<Transfer> transfers() {
+            return Collections.unmodifiableList(transfers);
+        }
+
+        /** The game time of the last hand-over, 0 for none. */
+        public long lastTransfer() {
+            return lastTransfer;
         }
 
         public UUID lastSeenHolder() {
@@ -207,8 +327,15 @@ public final class TitanSpearLedger extends SavedData {
             this.deliverAfter = deliverAfter;
         }
 
-        void setDeliverTo(UUID deliverTo) {
-            this.deliverTo = deliverTo;
+        void setHolder(UUID holder, String name) {
+            this.holder = holder == null ? owner : holder;
+            this.holderName = name == null ? "" : name;
+        }
+
+        void clearLying() {
+            this.lyingPos = null;
+            this.lyingDim = "";
+            this.lyingSince = 0L;
         }
 
         void seen(UUID holder, String name, long time) {
@@ -240,7 +367,9 @@ public final class TitanSpearLedger extends SavedData {
             m.put("claimedDay", claimedDay);
             m.put("state", state);
             m.put("deliverAfter", deliverAfter);
-            m.put("deliverTo", deliverTo);
+            m.put("holder", holder);
+            m.put("holderName", holderName);
+            m.put("pendingKind", pendingKind);
             m.put("lastSeenHolder", lastSeenHolder);
             m.put("lastSeenName", lastSeenName);
             m.put("lastSeenTime", lastSeenTime);
@@ -250,6 +379,14 @@ public final class TitanSpearLedger extends SavedData {
             m.put("cloneSeen", cloneSeen);
             m.put("level", level);
             m.put("unlocked", unlocked);
+            m.put("pendingLevels", pendingLevels);
+            m.put("levelAfter", levelAfter);
+            m.put("snapshot", snapshot);
+            m.put("lyingPos", lyingPos);
+            m.put("lyingDim", lyingDim);
+            m.put("lyingSince", lyingSince);
+            m.put("transfers", List.copyOf(transfers));
+            m.put("lastTransfer", lastTransfer);
             return m;
         }
 
@@ -265,7 +402,9 @@ public final class TitanSpearLedger extends SavedData {
             t.putLong("ClaimedDay", claimedDay);
             t.putString("State", state.name());
             t.putLong("DeliverAfter", deliverAfter);
-            t.putUUID("DeliverTo", deliverTo);
+            t.putUUID("Holder", holder);
+            t.putString("HolderName", holderName);
+            if (pendingKind != PendingKind.CLAIM) t.putString("PendingKind", pendingKind.name());
             if (lastSeenHolder != null) t.putUUID("LastSeen", lastSeenHolder);
             t.putString("LastSeenName", lastSeenName);
             t.putLong("LastSeenTime", lastSeenTime);
@@ -275,15 +414,42 @@ public final class TitanSpearLedger extends SavedData {
             if (cloneSeen) t.putBoolean("CloneSeen", true);
             t.putInt("Level", level);
             t.putInt("Unlocked", unlocked);
+            if (pendingLevels > 0) {
+                t.putInt("PendingLevels", pendingLevels);
+                t.putLong("LevelAfter", levelAfter);
+            }
+            if (snapshot != null) t.put("Snapshot", snapshot.copy());
+            if (lyingPos != null) {
+                t.putLong("LyingPos", lyingPos.asLong());
+                t.putString("LyingDim", lyingDim);
+                t.putLong("LyingSince", lyingSince);
+            }
+            if (!transfers.isEmpty()) {
+                ListTag list = new ListTag();
+                for (Transfer x : transfers) list.add(x.save());
+                t.put("Transfers", list);
+            }
+            if (lastTransfer != 0L) t.putLong("LastTransfer", lastTransfer);
             return t;
         }
 
+        /**
+         * Reads a copy back. A round-1 copy (no {@code Holder}) migrates: its holder is {@code DeliverTo}, else the owner; a
+         * PENDING one waits for its claim delivery; it has no snapshot and does not lie anywhere.
+         */
         static Copy load(CompoundTag t) {
             if (!t.hasUUID("Owner")) return null;
             UUID owner = t.getUUID("Owner");
-            Copy c = new Copy(t.getBoolean("Limited"), t.getInt("N"), t.getInt("Cap"), owner, t.getString("OwnerName"),
+            String ownerName = t.getString("OwnerName");
+            UUID holder = t.hasUUID("Holder") ? t.getUUID("Holder") : t.hasUUID("DeliverTo") ? t.getUUID("DeliverTo") : owner;
+            String holderName = t.contains("HolderName", Tag.TAG_STRING) ? t.getString("HolderName") : null;
+            if (holderName == null && !holder.equals(owner)) {
+                holderName = t.hasUUID("LastSeen") && holder.equals(t.getUUID("LastSeen")) ? t.getString("LastSeenName") : "";
+            }
+            Copy c = new Copy(t.getBoolean("Limited"), t.getInt("N"), t.getInt("Cap"), owner, ownerName,
                     t.getLong("ClaimedTime"), t.getLong("ClaimedDay"), t.getLong("Token"), State.parse(t.getString("State")),
-                    t.getLong("DeliverAfter"), t.hasUUID("DeliverTo") ? t.getUUID("DeliverTo") : owner);
+                    t.getLong("DeliverAfter"), holder, holderName);
+            c.pendingKind = PendingKind.parse(t.getString("PendingKind"));
             if (t.hasUUID("LastSeen")) c.lastSeenHolder = t.getUUID("LastSeen");
             c.lastSeenName = t.getString("LastSeenName");
             c.lastSeenTime = t.getLong("LastSeenTime");
@@ -295,6 +461,18 @@ public final class TitanSpearLedger extends SavedData {
                 c.level = Math.max(1, Math.min(Ability.MAX_LEVEL, t.getInt("Level")));
                 c.unlocked = t.contains("Unlocked", Tag.TAG_INT) ? t.getInt("Unlocked") & Ability.fullMask() : Ability.maskForLevel(c.level);
             }
+            c.pendingLevels = Math.max(0, Math.min(Ability.MAX_LEVEL, t.getInt("PendingLevels")));
+            c.levelAfter = t.getLong("LevelAfter");
+            if (t.contains("Snapshot", Tag.TAG_COMPOUND)) c.snapshot = t.getCompound("Snapshot").copy();
+            if (t.contains("LyingPos", Tag.TAG_LONG)) {
+                c.lyingPos = BlockPos.of(t.getLong("LyingPos"));
+                c.lyingDim = t.getString("LyingDim");
+                c.lyingSince = t.getLong("LyingSince");
+            }
+            ListTag list = t.getList("Transfers", Tag.TAG_COMPOUND);
+            for (int i = 0; i < list.size(); i++) c.transfers.add(Transfer.load(list.getCompound(i)));
+            while (c.transfers.size() > TRANSFERS_KEPT) c.transfers.remove(0);
+            c.lastTransfer = t.getLong("LastTransfer");
             return c;
         }
     }
@@ -352,14 +530,35 @@ public final class TitanSpearLedger extends SavedData {
         return true;
     }
 
-    /** Whether a player ever claimed a limited copy (one per player, plan 2.4). Free copies do not count here. */
+    /** {@link #holdsLimited}: the round-1 name. */
     public boolean hasLimitedCopy(UUID player) {
-        for (Copy c : copies.values()) if (c.limited && c.owner.equals(player)) return true;
+        return holdsLimited(player);
+    }
+
+    /**
+     * Whether a player holds a limited copy in any state (pending, delivered or lost): one per player (plan 2.4). Holding
+     * is what counts since round 2, not having claimed one: a copy handed over counts for its new holder.
+     */
+    public boolean holdsLimited(UUID player) {
+        for (Copy c : copies.values()) if (c.limited && c.holder.equals(player)) return true;
         return false;
+    }
+
+    /** The copies a player holds in one counter, in any state, in claim order. */
+    public List<Copy> heldBy(UUID player, boolean limited) {
+        List<Copy> out = new ArrayList<>();
+        for (Copy c : copies.values()) if (c.limited == limited && c.holder.equals(player)) out.add(c);
+        return out;
     }
 
     public boolean hasPending() {
         for (Copy c : copies.values()) if (c.state == State.PENDING) return true;
+        return false;
+    }
+
+    /** Whether the delivery pass has anything to do: a PENDING copy or a queued awakening. */
+    public boolean hasWork() {
+        for (Copy c : copies.values()) if (c.state == State.PENDING || c.pendingLevels > 0) return true;
         return false;
     }
 
@@ -370,7 +569,8 @@ public final class TitanSpearLedger extends SavedData {
      */
     public Copy claim(boolean limited, UUID owner, String ownerName, int cap, long gameTime, long day, long deliverAfter) {
         int n = limited ? limitedNext++ : freeNext++;
-        Copy c = new Copy(limited, n, limited ? cap : 0, owner, ownerName, gameTime, day, newToken(0L), State.PENDING, deliverAfter, owner);
+        Copy c = new Copy(limited, n, limited ? cap : 0, owner, ownerName, gameTime, day, newToken(0L), State.PENDING, deliverAfter, owner, ownerName);
+        c.pendingKind = PendingKind.CLAIM;
         copies.put(c.key(), c);
         setDirty();
         return c;
@@ -384,6 +584,7 @@ public final class TitanSpearLedger extends SavedData {
         Copy c = copy(limited, n);
         if (c == null) return 0L;
         c.token = newToken(c.token);
+        c.clearLying();                                                       // whatever lay on the ground is stale now
         setDirty();
         return c.token;
     }
@@ -399,6 +600,81 @@ public final class TitanSpearLedger extends SavedData {
     public void markLost(Copy c, BlockPos pos, String dim, long time) {
         c.state = State.LOST;
         c.lost(pos, dim, time);
+        c.clearLying();
+        setDirty();
+    }
+
+    /**
+     * Queues one Awakening level (a Titan's death, or the operator's {@code awaken}) to land at {@code levelAfter}. False, and
+     * nothing changes, when the copy is already at IV with what is pending.
+     */
+    public boolean queueLevel(Copy c, long levelAfter) {
+        if (c.effectiveLevel() >= Ability.MAX_LEVEL) return false;
+        c.pendingLevels++;
+        c.levelAfter = levelAfter;
+        setDirty();
+        return true;
+    }
+
+    /**
+     * Lands the pending levels: the level rises (at most IV), the new abilities unlock (earlier unlocks stay), nothing is
+     * pending any more. Returns how many levels it rose.
+     */
+    public int applyPending(Copy c) {
+        int before = c.level;
+        c.level = Math.min(Ability.MAX_LEVEL, c.level + c.pendingLevels);
+        c.unlocked = (c.unlocked | Ability.maskForLevel(c.level)) & Ability.fullMask();
+        c.pendingLevels = 0;
+        c.levelAfter = 0L;
+        setDirty();
+        return c.level - before;
+    }
+
+    /** The copy is bound to someone else now (a hand-over, a reissue). */
+    public void setHolder(Copy c, UUID holder, String name) {
+        c.setHolder(holder, name);
+        setDirty();
+    }
+
+    /**
+     * A PENDING copy waiting for {@code kind}: its claim delivery, or its return to the holder. The caller has rotated the token
+     * and saves at once.
+     */
+    public void setPending(Copy c, PendingKind kind, long deliverAfter) {
+        c.state = State.PENDING;
+        c.pendingKind = kind;
+        c.deliverAfter = deliverAfter;
+        setDirty();
+    }
+
+    /** The copy lies on the ground here (a lying spear, plan 2 section 8.1). A copy lying in the world is delivered, not lost. */
+    public void markLying(Copy c, BlockPos pos, String dim, long since) {
+        c.lyingPos = pos.immutable();
+        c.lyingDim = dim == null ? "" : dim;
+        c.lyingSince = since;
+        if (c.state != State.DELIVERED) c.state = State.DELIVERED;
+        setDirty();
+    }
+
+    /** The copy no longer lies anywhere (it was picked up, it flies home). */
+    public void clearLying(Copy c) {
+        if (c.lyingPos == null) return;
+        c.clearLying();
+        setDirty();
+    }
+
+    /** Keeps the last full stack (without its mark, state and power). Dirty only when it changed. */
+    public void setSnapshot(Copy c, CompoundTag snapshot) {
+        if (java.util.Objects.equals(c.snapshot, snapshot)) return;
+        c.snapshot = snapshot == null ? null : snapshot.copy();
+        setDirty();
+    }
+
+    /** Writes a hand-over down: the last {@link #TRANSFERS_KEPT} are kept, and its time is the copy's last transfer. */
+    public void addTransfer(Copy c, Transfer t) {
+        c.transfers.add(t);
+        while (c.transfers.size() > TRANSFERS_KEPT) c.transfers.remove(0);
+        c.lastTransfer = t.gameTime();
         setDirty();
     }
 

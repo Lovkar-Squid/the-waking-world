@@ -209,8 +209,8 @@ public final class TitanSpearClient {
         ThrownTitanSpear.State state = spear.state();
         int rt = spear.riftTick();
 
-        // the flight loop plays out and back, not while it hangs in the rift
-        if (state != ThrownTitanSpear.State.RIFT && (fx.loop == null || fx.loop.isStopped())) {
+        // the flight loop plays out and back, not while it hangs in the rift or lies on the ground
+        if (state != ThrownTitanSpear.State.RIFT && state != ThrownTitanSpear.State.LYING && (fx.loop == null || fx.loop.isStopped())) {
             fx.loop = new FlightLoop(spear);
             mc.getSoundManager().play(fx.loop);
         }
@@ -239,6 +239,9 @@ public final class TitanSpearClient {
             case FLYING, RETURNING -> trail(level, spear, rand, state == ThrownTitanSpear.State.RETURNING);
             case RIFT -> {
                 if (rt < ThrownTitanSpear.RIFT_TICKS) swirl(level, spear, fx, rt, rand);
+            }
+            case LYING -> {
+                // a spear on the ground is still: no trail and no swirl
             }
         }
     }
@@ -337,7 +340,7 @@ public final class TitanSpearClient {
         }
     }
 
-    /** The flight loop: follows the spear, ends when it is removed or opens its rift, pitch 0.9 + 0.3 * min(1, speed / 2.5). */
+    /** The flight loop: follows the spear, ends when it is removed, opens its rift or lies down, pitch 0.9 + 0.3 * min(1, speed / 2.5). */
     private static final class FlightLoop extends Bound {
         FlightLoop(ThrownTitanSpear spear) {
             super(WakingSounds.SPEAR_FLIGHT.get(), spear, 0.7F, 0.9F, true);
@@ -345,7 +348,7 @@ public final class TitanSpearClient {
 
         @Override
         public void tick() {
-            if (spear.isRemoved() || spear.state() == ThrownTitanSpear.State.RIFT) {
+            if (spear.isRemoved() || spear.state() == ThrownTitanSpear.State.RIFT || spear.state() == ThrownTitanSpear.State.LYING) {
                 this.stop();
                 return;
             }

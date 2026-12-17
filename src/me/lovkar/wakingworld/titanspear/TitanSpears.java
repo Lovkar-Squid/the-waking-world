@@ -6,20 +6,29 @@ import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.advancement.WakingTriggers;
 import me.lovkar.wakingworld.entity.ColossusEntity;
 import me.lovkar.wakingworld.entity.VoidGuard;
+import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.item.WakingItems;
+import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -38,6 +47,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * The Titan's Void Spear, server side: who earned it (the damage map), the once-only decision when a Titan
@@ -87,8 +97,18 @@ public final class TitanSpears {
     public static int wonFired;
     public static int wonLast;
 
+    /** Test seam: awakenings that landed (a copy rose at least one level at its holder). */
+    public static int awakenings;
+
+    /** A Q drop lies this many ticks before its holder can take it back by walking over it (a right-click takes it at once). */
+    public static final int TOSS_DELAY = 40;
+
     /** The claim ceremony (plan 3.5): a column of void falls for this many ticks, then the ring and the sound. */
     public static final int CEREMONY_TICKS = 20;
+    /** The awakening (plan 2 section 7.1): a shorter column in the accent of the highest new ability. */
+    public static final int AWAKEN_TICKS = 10;
+    /** The awakening sound's volume: the claim sound stands in for it until the awakening has its own. */
+    public static final float AWAKEN_VOLUME = 2.0f;
     /** The column starts this many blocks above the winner. */
     public static final double CEREMONY_HEIGHT = 12.0;
     /** The claim sound's volume (plan 4): 3.0 carries it about 48 blocks (16 x volume), so the claim is heard as an event. */
@@ -96,13 +116,24 @@ public final class TitanSpears {
     private static final int CEREMONY_VIOLET = 0xB266FF;
     private static final List<Ceremony> CEREMONY_RUNNING = new ArrayList<>();
 
-    /** One running claim ceremony: the winner and how many ticks it has run. */
+    /** Which ceremony runs: the claim of a new copy, or an awakening. */
+    private enum CeremonyKind {
+        CLAIM, AWAKEN
+    }
+
+    /** One running ceremony: for whom, which, how long its column falls, its colour, and how many ticks it has run. */
     private static final class Ceremony {
         private final ServerPlayer player;
+        private final CeremonyKind kind;
+        private final int ticks;
+        private final int colour;
         private int age;
 
-        private Ceremony(ServerPlayer player) {
+        private Ceremony(ServerPlayer player, CeremonyKind kind, int ticks, int colour) {
             this.player = player;
+            this.kind = kind;
+            this.ticks = ticks;
+            this.colour = colour;
         }
     }
 
@@ -201,7 +232,7 @@ public final class TitanSpears {
 
     // ---- the decision ----------------------------------------------------------------------------------
 
-    /** What one award did: the rules' result, and the copy it created (null when none). */
+    /** What one award did: the rules' result, and the copy it created or awakened (null when none). */
     public record Award(SpearRules.Result result, TitanSpearLedger.Copy copy) {
     }
 
@@ -228,8 +259,10 @@ public final class TitanSpears {
     }
 
     /**
-     * Awards one Titan's spear from a damage map, on the given ledger: picks the winner by the rules (plan 2.4),
-     * records the copy as PENDING with {@code deliverAfter} = now + {@link #DELIVER_DELAY}, saves, and says so in chat.
+     * Awards one Titan's spear from a damage map, on the given ledger: picks the winner by the rules (plan 2.4, 7.1),
+     * records a new copy as PENDING with {@code deliverAfter} = now + {@link #DELIVER_DELAY}, or queues one Awakening level
+     * on the winner's copy to land at the same time (never a claim: the count does not move), saves, and says so in chat.
+     * The copies a player holds are those of this scope's counter (limited ones on a limited server, free ones else).
      */
     public static Award award(ServerLevel level, TitanSpearLedger ledger, Map<UUID, Dealt> map, boolean limited) {
         MinecraftServer server = level.getServer();
@@ -239,17 +272,28 @@ public final class TitanSpears {
             entries.add(new SpearRules.Entry(e.getKey(), d.name, d.damage, d.firstHit));
         }
         int cap = WakingConfig.spearMaxCopies();
-        SpearRules.Result r = SpearRules.pick(entries, ledger::hasLimitedCopy, limited, ledger.count(), cap,
+        Function<UUID, List<SpearRules.Held>> held = id -> {
+            List<SpearRules.Held> out = new ArrayList<>();
+            for (TitanSpearLedger.Copy c : ledger.heldBy(id, limited)) out.add(new SpearRules.Held(c.n(), c.effectiveLevel()));
+            return out;
+        };
+        SpearRules.Result r = SpearRules.pick(entries, held, limited, ledger.count(), cap,
                 WakingConfig.spearPassDown(), WakingConfig.spearMinShare());
         ServerLevel home = server.overworld();
         long now = home.getGameTime();
         TitanSpearLedger.Copy copy = null;
-        if (r.hasWinner()) {
+        if (r.reason().upgrade()) {
+            copy = ledger.copy(limited, r.upgradeN());
+            if (copy != null && !ledger.queueLevel(copy, now + DELIVER_DELAY)) copy = null;
+        } else if (r.hasWinner()) {
             copy = ledger.claim(limited, r.winner().id(), r.winner().name(), cap, now, home.getDayTime() / 24000L, now + DELIVER_DELAY);
         }
         saveNow(server);
         announce(server, r, copy, ledger, cap);
-        if (copy != null) {
+        if (copy != null && r.reason().upgrade()) {
+            WakingWorld.LOGGER.info("titan spear {} ({}) of {} awakens to {} at game time {}: {}", copy.label(), limited ? "limited" : "free",
+                    copy.holderName(), SpearRules.roman(copy.effectiveLevel()), copy.levelAfter(), r.reason());
+        } else if (copy != null) {
             WakingWorld.LOGGER.info("titan spear {} ({}) claimed by {}: {}", copy.label(), limited ? "limited" : "free",
                     copy.ownerName(), r.reason());
         }
@@ -258,6 +302,12 @@ public final class TitanSpears {
 
     private static void announce(MinecraftServer server, SpearRules.Result r, TitanSpearLedger.Copy copy, TitanSpearLedger ledger, int cap) {
         switch (r.reason()) {
+            case TOP_UPGRADE -> {
+                // no line now: the awakening itself is announced when it lands
+            }
+            case PASSED_UPGRADE -> tell(server, List.of(r.top().id()), "chat.wakingworld.titan_spear.passed",
+                    Component.translatable("chat.wakingworld.titan_spear.passed", r.winner().name())
+                            .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
             case TOP, PASSED -> {
                 if (copy.limited()) {
                     broadcast(server, "chat.wakingworld.titan_spear.claimed",
@@ -310,7 +360,8 @@ public final class TitanSpears {
         }
     }
 
-    private static void note(String key) {
+    /** Remembers a chat line's key for the probes ({@link #CHAT_LOG}). */
+    static void note(String key) {
         CHAT_LOG.addLast(key);
         while (CHAT_LOG.size() > CHAT_LOG_MAX) CHAT_LOG.removeFirst();
     }
@@ -323,7 +374,7 @@ public final class TitanSpears {
         tickCeremonies();
         if (server.getTickCount() % DELIVERY_INTERVAL != 0) return;
         TitanSpearLedger ledger = TitanSpearLedger.get(server);
-        if (!ledger.hasPending()) return;
+        if (!ledger.hasWork()) return;
         for (ServerPlayer p : List.copyOf(server.getPlayerList().getPlayers())) deliver(server, p);
     }
 
@@ -336,10 +387,17 @@ public final class TitanSpears {
     }
 
     /**
-     * Gives a player every PENDING copy that is theirs and due. Only to a living, connected player who is not a
-     * spectator, in any dimension: a winner on the respawn screen waits (items given to a dead player are not
-     * carried over when they respawn). The copy becomes DELIVERED with a new token, and the ledger is saved in the
-     * same tick, so a crash can never deliver it twice. Returns how many were given.
+     * Gives a player every PENDING copy bound to them that is due, and lands their due awakenings. Only to a living,
+     * connected player who is not a spectator, in any dimension: a holder on the respawn screen waits (items given to a
+     * dead player are not carried over when they respawn). The copy becomes DELIVERED with a new token, and the ledger is
+     * saved in the same tick, so a crash can never deliver it twice.
+     * <ul>
+     *   <li>A claim (PENDING CLAIM): the round-1 delivery with its ceremony, {@code found_you} when late, and
+     *       {@code titan_spear_won} for the winner.</li>
+     *   <li>A return (PENDING RETURN: a death, wrong hands, a forgotten spear, a reissue): rebuilt from the copy's
+     *       snapshot, no ceremony and no advancement; the action bar says {@code returned}.</li>
+     * </ul>
+     * Hands full, the spear lies at their feet. Returns how many copies were given (awakenings do not count).
      */
     public static int deliver(MinecraftServer server, ServerPlayer player) {
         if (!player.isAlive() || player.hasDisconnected() || player.isSpectator()) return 0;
@@ -347,33 +405,107 @@ public final class TitanSpears {
         long now = server.overworld().getGameTime();
         int given = 0;
         for (TitanSpearLedger.Copy c : ledger.copies()) {
-            if (c.state() != TitanSpearLedger.State.PENDING || !player.getUUID().equals(c.deliverTo()) || now < c.deliverAfter()) continue;
-            boolean late = now - c.deliverAfter() > LATE_AFTER;
-            c.setState(TitanSpearLedger.State.DELIVERED);
-            ledger.rotate(c.limited(), c.n());
-            ledger.markSeen(c, player.getUUID(), player.getGameProfile().getName(), now);
-            ItemStack stack = makeStack(server, c);
-            if (!place(player, stack, -1)) {
-                dropProtected(player.serverLevel(), player.position(), stack, player.getUUID());
-                player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.full"), true);
+            if (!player.getUUID().equals(c.holder())) continue;
+            if (c.state() == TitanSpearLedger.State.PENDING && now >= c.deliverAfter()) {
+                boolean claim = c.pendingKind() == TitanSpearLedger.PendingKind.CLAIM;
+                boolean late = claim && now - c.deliverAfter() > LATE_AFTER;
+                c.setState(TitanSpearLedger.State.DELIVERED);
+                ledger.rotate(c.limited(), c.n());
+                ledger.markSeen(c, player.getUUID(), player.getGameProfile().getName(), now);
+                ItemStack stack = makeStack(server, c);
+                ledger.setSnapshot(c, snapshotOf(stack, server.registryAccess()));
+                saveNow(server);
+                if (!place(player, stack, -1)) {
+                    player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.full"), true);
+                    dropProtected(player.serverLevel(), player.position(), stack, player.getUUID());
+                }
+                if (claim) {
+                    if (late) {
+                        note("chat.wakingworld.titan_spear.found_you");
+                        player.sendSystemMessage(Component.translatable("chat.wakingworld.titan_spear.found_you", c.label())
+                                .withStyle(ChatFormatting.LIGHT_PURPLE));
+                    }
+                    WakingWorld.LOGGER.info("titan spear {} delivered to {}", c.label(), player.getGameProfile().getName());
+                    // the advancement is for the winner: a copy an operator reissued to somebody else is not "won"
+                    if (player.getUUID().equals(c.owner())) {
+                        WakingTriggers.TITAN_SPEAR_WON.get().trigger(player, c.n());
+                        wonFired++;
+                        wonLast = c.n();
+                    }
+                    startCeremony(player, CeremonyKind.CLAIM, CEREMONY_TICKS, CEREMONY_VIOLET);
+                } else {
+                    note("chat.wakingworld.titan_spear.returned");
+                    player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.returned", c.label())
+                            .withStyle(ChatFormatting.LIGHT_PURPLE), true);
+                    arrive(player, null);
+                    WakingWorld.LOGGER.info("titan spear {} returned to {}", c.label(), player.getGameProfile().getName());
+                }
+                given++;
             }
-            saveNow(server);
-            if (late) {
-                note("chat.wakingworld.titan_spear.found_you");
-                player.sendSystemMessage(Component.translatable("chat.wakingworld.titan_spear.found_you", c.label())
-                        .withStyle(ChatFormatting.LIGHT_PURPLE));
-            }
-            WakingWorld.LOGGER.info("titan spear {} delivered to {}", c.label(), player.getGameProfile().getName());
-            // the advancement is for the winner: a copy an operator reissued to somebody else is not "won"
-            if (player.getUUID().equals(c.owner())) {
-                WakingTriggers.TITAN_SPEAR_WON.get().trigger(player, c.n());
-                wonFired++;
-                wonLast = c.n();
-            }
-            startCeremony(player);
-            given++;
+            if (c.pendingLevels() > 0 && now >= c.levelAfter()) awaken(server, ledger, c, player);
         }
         return given;
+    }
+
+    /**
+     * An awakening lands at its holder (plan 2 section 7.1): the copy rises, its new abilities unlock, the ledger is saved,
+     * and a short column in the accent of the highest new ability falls on the holder, with a title for him and a line for
+     * the server. No claim ceremony and no advancement.
+     */
+    private static void awaken(MinecraftServer server, TitanSpearLedger ledger, TitanSpearLedger.Copy c, ServerPlayer player) {
+        int from = c.level();
+        int gained = ledger.applyPending(c);
+        saveNow(server);
+        if (gained <= 0) return;
+        int to = c.level();
+        Ability top = null;
+        List<Component> names = new ArrayList<>();
+        for (Ability a : Ability.values()) {
+            if (a.awakening() <= from || a.awakening() > to) continue;
+            names.add(Component.translatable(a.nameKey()));
+            if (top == null || a.awakening() >= top.awakening()) top = a;
+        }
+        int accent = top != null ? top.accent() : CEREMONY_VIOLET;
+        Component abilities = names.isEmpty() ? Component.literal("-") : joined(names);
+        startCeremony(player, CeremonyKind.AWAKEN, AWAKEN_TICKS, accent);
+        ServerLevel level = player.serverLevel();
+        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.AWAKEN, player.getId(), player.position(), new Vec3(to, accent, gained), level.random.nextLong()));
+        player.connection.send(new ClientboundSetTitlesAnimationPacket(10, 60, 20));
+        player.connection.send(new ClientboundSetTitleTextPacket(Component.translatable("title.wakingworld.titan_spear.awaken", SpearRules.roman(to))
+                .withStyle(ChatFormatting.LIGHT_PURPLE)));
+        player.connection.send(new ClientboundSetSubtitleTextPacket(Component.translatable("title.wakingworld.titan_spear.awaken.subtitle", abilities)
+                .withStyle(ChatFormatting.GRAY)));
+        String holder = c.holderName().isEmpty() ? player.getGameProfile().getName() : c.holderName();
+        broadcast(server, "chat.wakingworld.titan_spear.awakened",
+                Component.translatable("chat.wakingworld.titan_spear.awakened", holder, c.label(), SpearRules.roman(to), abilities)
+                        .withStyle(ChatFormatting.LIGHT_PURPLE));
+        awakenings++;
+        WakingWorld.LOGGER.info("titan spear {} awakened to {} at {}", c.label(), SpearRules.roman(to), player.getGameProfile().getName());
+    }
+
+    /** "a, b, c" of several components. */
+    private static Component joined(List<Component> parts) {
+        MutableComponent out = Component.empty();
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0) out.append(", ");
+            out.append(parts.get(i));
+        }
+        return out;
+    }
+
+    /**
+     * A spear arrives at its holder out of nowhere (a return, a recall from far away, wrong hands): the catch sound, the
+     * {@code ARRIVE} effect for the clients near him, and a puff of void he sees without it. {@code source}: where it came
+     * from in his dimension, or null.
+     */
+    public static void arrive(ServerPlayer holder, Vec3 source) {
+        ServerLevel level = holder.serverLevel();
+        double x = holder.getX(), y = holder.getY(), z = holder.getZ();
+        level.playSound(null, x, y, z, WakingSounds.SPEAR_CATCH.get(), SoundSource.PLAYERS, 0.9F, 1.0F);
+        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.ARRIVE, holder.getId(), holder.position(), source == null ? holder.position() : source,
+                level.random.nextLong()));
+        level.sendParticles(ParticleTypes.REVERSE_PORTAL, x, y + 1.0, z, 30, 0.4, 0.6, 0.4, 0.05);
+        level.sendParticles(WakingParticles.ring(CEREMONY_VIOLET, 1.0f), x, y + 0.1, z, 1, 0, 0, 0, 0);
     }
 
     // ---- the claim ceremony (plan 3.5) -----------------------------------------------------------------
@@ -384,17 +516,21 @@ public final class TitanSpears {
         LAST_SET.clear();
     }
 
-    /** Starts the ceremony for a player, unless one is already running for them (two copies at once make one). */
-    private static void startCeremony(ServerPlayer player) {
-        for (Ceremony c : CEREMONY_RUNNING) if (c.player == player) return;
-        CEREMONY_RUNNING.add(new Ceremony(player));
-        ceremonies++;
+    /**
+     * Starts a ceremony for a player, unless one of the same kind is already running for them (two copies at once make one).
+     * Only claim ceremonies count in {@link #ceremonies}.
+     */
+    private static void startCeremony(ServerPlayer player, CeremonyKind kind, int ticks, int colour) {
+        for (Ceremony c : CEREMONY_RUNNING) if (c.player == player && c.kind == kind) return;
+        CEREMONY_RUNNING.add(new Ceremony(player, kind, ticks, colour));
+        if (kind == CeremonyKind.CLAIM) ceremonies++;
     }
 
     /**
-     * Runs every ceremony one tick: for {@link #CEREMONY_TICKS} ticks 6 reverse-portal and 2 end-rod particles fall from
-     * {@link #CEREMONY_HEIGHT} blocks above the winner to their feet, then a violet ring, 40 embers and the claim sound.
-     * A winner who dies or leaves in the middle ends their ceremony.
+     * Runs every ceremony one tick: for its ticks ({@link #CEREMONY_TICKS} for a claim, {@link #AWAKEN_TICKS} for an
+     * awakening) particles fall from {@link #CEREMONY_HEIGHT} blocks above the player to their feet - reverse-portal and
+     * end-rod for a claim, embers in the ability's accent for an awakening - then a ring and 40 embers in its colour and the
+     * sound. A player who dies or leaves in the middle ends their ceremony.
      */
     private static void tickCeremonies() {
         if (CEREMONY_RUNNING.isEmpty()) return;
@@ -406,30 +542,63 @@ public final class TitanSpears {
                 continue;
             }
             ServerLevel level = p.serverLevel();
-            if (c.age < CEREMONY_TICKS) {
-                double fall = CEREMONY_TICKS > 1 ? c.age / (double) (CEREMONY_TICKS - 1) : 1.0;
+            if (c.age < c.ticks) {
+                double fall = c.ticks > 1 ? c.age / (double) (c.ticks - 1) : 1.0;
                 double y = p.getY() + CEREMONY_HEIGHT * (1.0 - fall);
-                level.sendParticles(ParticleTypes.REVERSE_PORTAL, p.getX(), y, p.getZ(), 6, 0.3, 0.4, 0.3, 0.02);
+                if (c.kind == CeremonyKind.CLAIM) {
+                    level.sendParticles(ParticleTypes.REVERSE_PORTAL, p.getX(), y, p.getZ(), 6, 0.3, 0.4, 0.3, 0.02);
+                } else {
+                    level.sendParticles(WakingParticles.ember(c.colour, 0.7f), p.getX(), y, p.getZ(), 8, 0.25, 0.5, 0.25, 0.02);
+                }
                 level.sendParticles(ParticleTypes.END_ROD, p.getX(), y, p.getZ(), 2, 0.2, 0.4, 0.2, 0.01);
                 c.age++;
                 continue;
             }
-            level.sendParticles(WakingParticles.ring(CEREMONY_VIOLET, 1.2f), p.getX(), p.getY() + 0.1, p.getZ(), 1, 0, 0, 0, 0);
-            level.sendParticles(WakingParticles.ember(CEREMONY_VIOLET, 0.8f), p.getX(), p.getY() + 0.5, p.getZ(), 40, 0.5, 0.6, 0.5, 0.08);
-            level.playSound(null, p.getX(), p.getY(), p.getZ(), WakingSounds.SPEAR_CLAIM.get(), SoundSource.PLAYERS, CLAIM_VOLUME, 1.0f);
-            ceremonyVolume = CLAIM_VOLUME;
-            ceremonySounds++;
+            level.sendParticles(WakingParticles.ring(c.colour, 1.2f), p.getX(), p.getY() + 0.1, p.getZ(), 1, 0, 0, 0, 0);
+            level.sendParticles(WakingParticles.ember(c.colour, 0.8f), p.getX(), p.getY() + 0.5, p.getZ(), 40, 0.5, 0.6, 0.5, 0.08);
+            if (c.kind == CeremonyKind.CLAIM) {
+                level.playSound(null, p.getX(), p.getY(), p.getZ(), WakingSounds.SPEAR_CLAIM.get(), SoundSource.PLAYERS, CLAIM_VOLUME, 1.0f);
+                ceremonyVolume = CLAIM_VOLUME;
+                ceremonySounds++;
+            } else {
+                // the awakening's own sound comes with its sound pass; the claim sound stands in, a little higher
+                level.playSound(null, p.getX(), p.getY(), p.getZ(), WakingSounds.SPEAR_CLAIM.get(), SoundSource.PLAYERS, AWAKEN_VOLUME, 1.2f);
+            }
             it.remove();
         }
     }
 
-    /** A stack of a copy as the ledger has it now: its mark with the current token, and its state. */
+    /**
+     * A stack of a copy as the ledger has it now: rebuilt from its snapshot when it has one (enchantments, name, the selected
+     * ability, cooldowns), else a plain spear; then its mark with the current token, its state and its power.
+     */
     public static ItemStack makeStack(MinecraftServer server, TitanSpearLedger.Copy c) {
-        ItemStack stack = new ItemStack(WakingItems.TITAN_SPEAR.get());
+        ItemStack stack = null;
+        CompoundTag snapshot = c.snapshot();
+        if (snapshot != null) {
+            stack = ItemStack.parse(server.registryAccess(), snapshot).filter(x -> x.is(WakingItems.TITAN_SPEAR.get())).orElse(null);
+            if (stack != null) stack.setCount(1);
+        }
+        if (stack == null) stack = new ItemStack(WakingItems.TITAN_SPEAR.get());
         stack.set(WakingComponents.TITAN_SPEAR_MARK.get(), c.mark());
         stack.set(WakingComponents.TITAN_SPEAR_STATE.get(), stateOf(stack, server));
         stack.set(WakingComponents.TITAN_SPEAR_POWER.get(), powerOf(stack, server));
         return stack;
+    }
+
+    /**
+     * The snapshot of a stack (plan 2 section 7): the whole stack without its mark, state and power - what the ledger gives
+     * back when it rebuilds the spear. Null for an empty stack.
+     */
+    public static CompoundTag snapshotOf(ItemStack stack, HolderLookup.Provider registries) {
+        if (stack == null || stack.isEmpty()) return null;
+        ItemStack plain = stack.copy();
+        plain.remove(WakingComponents.TITAN_SPEAR_MARK.get());
+        plain.remove(WakingComponents.TITAN_SPEAR_STATE.get());
+        plain.remove(WakingComponents.TITAN_SPEAR_POWER.get());
+        plain.setCount(1);
+        Tag tag = plain.save(registries);
+        return tag instanceof CompoundTag compound ? compound : null;
     }
 
     /**
@@ -461,16 +630,29 @@ public final class TitanSpears {
     }
 
     /**
+     * The copy a stack is a working copy of (plan 2 section 7): a marked spear of a copy the ledger knows, with its current
+     * token, and not hollow here. Null for anything else - an unmarked, stale or hollow stack stays a plain item.
+     */
+    public static TitanSpearLedger.Copy bound(ItemStack stack, MinecraftServer server) {
+        if (stack == null || stack.isEmpty() || !stack.is(WakingItems.TITAN_SPEAR.get())) return null;
+        SpearMark m = stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        if (m == null) return null;
+        TitanSpearLedger.Copy c = TitanSpearLedger.get(server).copy(m.limited(), m.n());
+        if (c == null || c.token() != m.token() || isHollow(stack, server)) return null;
+        return c;
+    }
+
+    /**
      * What the ledger says a stack's copy can do (plan 2 section 2.2): the copy's Awakening level and unlock mask. A
      * stack with no copy behind it - creative, the unlimited scope - is Awakening IV with all five abilities; on a
-     * limited server such a stack is hollow anyway and reads as a marked one at I. The holder is the ledger's
-     * business and stays empty until the ledger keeps one.
+     * limited server such a stack is hollow anyway and reads as a marked one at I. The holder is the ledger's: who
+     * the copy is bound to, with his name, for the tooltip and the client's checks.
      */
     public static SpearPower powerOf(ItemStack stack, MinecraftServer server) {
         SpearMark m = stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
         TitanSpearLedger.Copy c = m == null ? null : TitanSpearLedger.get(server).copy(m.limited(), m.n());
         if (c == null) return limited(server) ? SpearPower.MARKED : SpearPower.UNMARKED;
-        return new SpearPower(c.level(), c.unlocked(), java.util.Optional.empty(), "");
+        return new SpearPower(c.level(), c.unlocked(), java.util.Optional.of(c.holder()), c.holderName());
     }
 
     /**
@@ -557,6 +739,78 @@ public final class TitanSpears {
     }
 
     /**
+     * Queues one Awakening level on a copy to land at {@code levelAfter} (the operator's {@code awaken} passes now), saved at
+     * once; when it is due and the holder is here it lands at once. False when there is no such copy or it is already at IV
+     * with what is pending.
+     */
+    public static boolean queueAwakening(MinecraftServer server, boolean limited, int n, long levelAfter) {
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        TitanSpearLedger.Copy c = ledger.copy(limited, n);
+        if (c == null || !ledger.queueLevel(c, levelAfter)) return false;
+        saveNow(server);
+        WakingWorld.LOGGER.info("titan spear {} will awaken to {} at game time {}", c.label(), SpearRules.roman(c.effectiveLevel()), levelAfter);
+        ServerPlayer holder = playerOf(server, c.holder());
+        if (holder != null && levelAfter <= now(server)) deliver(server, holder);
+        return true;
+    }
+
+    // ---- the bound spear (plan 2 section 7, 8) ----------------------------------------------------------------
+
+    /**
+     * Sends a copy home to its holder (plan 2 section 7, "remint"): when {@code live} is a stack of the copy with its current
+     * token (a death, wrong hands, a lying spear's own stack) the snapshot is first taken from it, so an enchantment or a name
+     * given seconds before is kept; then a new token (every older stack and entity is stale from now on), PENDING RETURN due
+     * now, saved, and delivered at once when the holder can take it (else on his login or respawn). {@code live} may be
+     * null. The caller has already taken {@code live} out of its place; this never touches the old entity.
+     */
+    public static void remint(MinecraftServer server, TitanSpearLedger.Copy c, ItemStack live) {
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        if (live != null && !live.isEmpty()) {
+            SpearMark m = live.get(WakingComponents.TITAN_SPEAR_MARK.get());
+            if (m != null && m.limited() == c.limited() && m.n() == c.n() && m.token() == c.token()) {
+                ledger.setSnapshot(c, snapshotOf(live, server.registryAccess()));
+            }
+        }
+        ledger.rotate(c.limited(), c.n());
+        ledger.setPending(c, TitanSpearLedger.PendingKind.RETURN, now(server));
+        saveNow(server);
+        SpearBinding.forget(c.key());
+        WakingWorld.LOGGER.info("titan spear {} goes back to {}", c.label(), c.holderName().isEmpty() ? c.holder() : c.holderName());
+        ServerPlayer holder = playerOf(server, c.holder());
+        if (holder != null) deliver(server, holder);
+    }
+
+    /**
+     * The ledger half of laying a spear down: a new token written into this very stack, its snapshot, and where it lies -
+     * saved at once. Touches nothing in the world, so it may run while a chunk loads. Null (and nothing changes) for a
+     * stack that is not a working copy.
+     */
+    public static TitanSpearLedger.Copy bindLying(MinecraftServer server, ItemStack stack, BlockPos pos, String dim) {
+        TitanSpearLedger.Copy c = bound(stack, server);
+        if (c == null) return null;
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        long token = ledger.rotate(c.limited(), c.n());
+        SpearMark m = stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        stack.set(WakingComponents.TITAN_SPEAR_MARK.get(), m.withToken(token));
+        refreshState(stack, server);
+        ledger.setSnapshot(c, snapshotOf(stack, server.registryAccess()));
+        ledger.markLying(c, pos, dim, now(server));
+        saveNow(server);
+        return c;
+    }
+
+    /**
+     * Lays a working copy down as a lying spear (plan 2 section 8.1) on the safe ground near {@code at}: the ledger half
+     * ({@link #bindLying}), then the entity, which takes this very stack. Only its holder can take it, and not before
+     * {@code pickupDelay} ticks unless he right-clicks it. Null, and nothing happens, for a stack that is not a working copy.
+     */
+    public static ThrownTitanSpear layDown(ServerLevel level, Vec3 at, ItemStack stack, int pickupDelay) {
+        Vec3 ground = safeGround(level, at);
+        if (bindLying(level.getServer(), stack, BlockPos.containing(ground), level.dimension().location().toString()) == null) return null;
+        return ThrownTitanSpear.lying(level, ground, stack, pickupDelay);
+    }
+
+    /**
      * The copy behind a stack moves: if the stack carries the copy's current token, a new token is drawn, written
      * into this stack and saved at once. A stale or unmarked stack is left as it is - it never takes the current
      * token from the real one.
@@ -582,26 +836,39 @@ public final class TitanSpears {
     }
 
     /**
-     * The operator's fix for a lost copy, or for a rightful holder left with a stale stack after a crash (plan 2.8):
-     * a fresh stack with the same number and the original engraving, and a new token, which hollows every old stack.
-     * It goes to {@code target}, or (null) to the original owner: now when they can take it, else as PENDING.
-     * Returns the copy, or null when there is no such copy.
+     * Why a reissue to {@code target} (null: the holder) cannot be done, or null when it can: a limited copy never goes to a
+     * player who holds another limited copy (one per player).
+     */
+    public static String reissueRefusal(MinecraftServer server, boolean limited, int n, ServerPlayer target) {
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        TitanSpearLedger.Copy c = ledger.copy(limited, n);
+        if (c == null || target == null || !limited) return null;
+        for (TitanSpearLedger.Copy other : ledger.heldBy(target.getUUID(), true)) {
+            if (other != c) return target.getGameProfile().getName() + " already holds limited copy " + other.label() + ": one per player";
+        }
+        return null;
+    }
+
+    /**
+     * The operator's fix for a lost copy, or for a rightful holder left with a stale stack after a crash (plan 2.8): a fresh
+     * stack with the same number, the original engraving, its level, unlocks, pending awakening and snapshot, and a new token,
+     * which hollows every old stack. It is bound to {@code target}, or (null) stays with its holder, and comes as a return
+     * (no ceremony): now when they can take it, else as PENDING. Returns the copy, or null when there is no such copy or the
+     * target holds another limited copy ({@link #reissueRefusal}), in which case nothing changes.
      */
     public static TitanSpearLedger.Copy reissue(MinecraftServer server, boolean limited, int n, ServerPlayer target, String by) {
         TitanSpearLedger ledger = TitanSpearLedger.get(server);
         TitanSpearLedger.Copy c = ledger.copy(limited, n);
-        if (c == null) return null;
+        if (c == null || reissueRefusal(server, limited, n, target) != null) return null;
         ledger.rotate(limited, n);
-        UUID to = target != null ? target.getUUID() : c.owner();
-        c.setDeliverTo(to);
-        c.setState(TitanSpearLedger.State.PENDING);
-        c.setDeliverAfter(server.overworld().getGameTime());
+        if (target != null) ledger.setHolder(c, target.getUUID(), target.getGameProfile().getName());
+        ledger.setPending(c, TitanSpearLedger.PendingKind.RETURN, now(server));
         c.cloneSeen(false);
         ledger.setDirty();
         saveNow(server);
-        String toName = target != null ? target.getGameProfile().getName() : c.ownerName();
-        WakingWorld.LOGGER.info("titan spear {} reissued by {} to {}", c.label(), by, toName);
-        ServerPlayer p = target != null ? target : server.getPlayerList().getPlayer(to);
+        SpearBinding.forget(c.key());
+        WakingWorld.LOGGER.info("titan spear {} reissued by {} to {}", c.label(), by, c.holderName().isEmpty() ? c.holder() : c.holderName());
+        ServerPlayer p = target != null ? target : playerOf(server, c.holder());
         if (p != null) deliver(server, p);
         return c;
     }
@@ -633,10 +900,11 @@ public final class TitanSpears {
     }
 
     /**
-     * A thrown spear comes home (plan 2.3): the token is rotated on the way, and the very same stack goes into the
-     * remembered slot if that is empty, else into any free slot. Hands full, it drops at the player's feet through
-     * {@link #dropProtected}, with the action-bar line. A player who is dead or gone gets it at their feet too:
-     * nothing given to a dead player survives the respawn. True when it is in the inventory.
+     * A thrown spear comes home (plan 2.3), or a lying one is taken up: the token is rotated on the way (and the copy no
+     * longer lies anywhere), and the very same stack goes into the remembered slot if that is empty, else into any free
+     * slot. Hands full, it is laid at the player's feet through {@link #dropProtected}, with the action-bar line. A player
+     * who is dead or gone gets it at their feet too: nothing given to a dead player survives the respawn. True when it is
+     * in the inventory.
      */
     public static boolean giveBack(ServerPlayer player, ItemStack stack, int slot) {
         if (stack == null || stack.isEmpty()) return false;
@@ -663,11 +931,17 @@ public final class TitanSpears {
     }
 
     /**
-     * Drops a spear as a protected item (plan 2.9): it cannot burn, blow up or despawn, only {@code owner} may pick
-     * it up (null: anybody), and it lands on {@link #safeGround}. Over a column with no ground at all it floats in
-     * place, so it can never fall out of the world in a loop. The item entity takes the very same stack.
+     * Puts a spear down where nobody but its holder can take it. A working copy ({@link #bound}) becomes a lying spear
+     * ({@link #layDown}, plan 2 section 8.1). Anything else stays a protected item (plan 2.9): it cannot burn, blow up or
+     * despawn, only {@code owner} may pick it up (null: anybody), and it lands on {@link #safeGround}. Over a column with
+     * no ground at all either floats in place, so it can never fall out of the world in a loop. The entity takes the very
+     * same stack.
      */
-    public static ItemEntity dropProtected(ServerLevel level, Vec3 pos, ItemStack stack, UUID owner) {
+    public static Entity dropProtected(ServerLevel level, Vec3 pos, ItemStack stack, UUID owner) {
+        if (bound(stack, level.getServer()) != null) {
+            ThrownTitanSpear lying = layDown(level, pos, stack, 0);
+            if (lying != null) return lying;
+        }
         Vec3 at = safeGround(level, pos);
         ItemEntity item = new ItemEntity(level, at.x, at.y, at.z, stack, 0, 0, 0);
         item.setDeltaMovement(Vec3.ZERO);
