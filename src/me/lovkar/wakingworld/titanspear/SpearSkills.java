@@ -25,7 +25,6 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -101,8 +100,11 @@ public final class SpearSkills {
     public static void onServerTick(ServerTickEvent.Post event) {
         if (RUNNING.isEmpty()) return;
         long now = TitanSpears.now(event.getServer());
-        for (Iterator<Map.Entry<UUID, List<Skill>>> it = RUNNING.entrySet().iterator(); it.hasNext(); ) {
-            List<Skill> list = it.next().getValue();
+        // over a copy of the holders: a skill's hit can kill a player (PvP, or thorns on the holder himself), and his death
+        // clears his entry from RUNNING in the middle of this loop
+        for (UUID id : List.copyOf(RUNNING.keySet())) {
+            List<Skill> list = RUNNING.get(id);
+            if (list == null) continue;
             for (Skill s : List.copyOf(list)) {
                 try {
                     if (gone(s) || s.tick(now)) list.remove(s);
@@ -111,7 +113,7 @@ public final class SpearSkills {
                     list.remove(s);
                 }
             }
-            if (list.isEmpty()) it.remove();
+            if (list.isEmpty()) RUNNING.remove(id, list);
         }
     }
 
@@ -148,8 +150,8 @@ public final class SpearSkills {
 
     /**
      * Hurts a living entity through its main entity only, never through a part: a colossus' part would feed the core damage
-     * (plan 2.3), so its parent takes the blow; the Ender Dragon alone is hurt through its head, as its own {@code hurt} does
-     * nothing. Returns whether the hurt counted.
+     * (plan 2.3), so its parent takes the blow; the Ender Dragon alone is hurt through its head, as R1's burst does. Returns
+     * whether the hurt counted.
      */
     public static boolean hurt(LivingEntity target, DamageSource source, float amount) {
         if (target instanceof EnderDragon dragon) return dragon.hurt(dragon.head, source, amount);

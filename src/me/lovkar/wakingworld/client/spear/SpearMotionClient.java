@@ -56,7 +56,7 @@ public final class SpearMotionClient {
         tick = 0;
         fov = true;
         fovTick = 0;
-        SpearFallbackFx.dash(start, start.add(direction.scale(blocks)), me.getRandom().nextLong());
+        SpearFallbackFx.dash(start, start.add(direction.scale(blocks)), me.getRandom().nextLong(), true);
     }
 
     /** The server refused the use (or the holder mounted, died...): the predicted motion stops and the effect with it. */

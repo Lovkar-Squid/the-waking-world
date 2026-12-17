@@ -74,16 +74,21 @@ public final class SpearFallbackFx {
 
     /**
      * A dash from {@code start} to {@code end}: the rift tearing open at the start, a ribbon of teal embers with a white core
-     * along the path, and - 20 ticks later - the rift snapping shut with a ring and a flash.
+     * along the path, and - 20 ticks later - the rift snapping shut with a ring and a flash. {@code own}: the local player's
+     * predicted dash (the one an ABORT takes back), not another player's from the server's packet.
      */
-    public static void dash(Vec3 start, Vec3 end, long seed) {
+    public static void dash(Vec3 start, Vec3 end, long seed, boolean own) {
         if (density() <= 0.0F) return;
-        cancelDash();
-        dash = new DashFx(start, end, seed);
-        add(dash);
+        DashFx fx = new DashFx(start, end, seed);
+        if (own) {
+            // only the local player's predicted dash can be taken back by an ABORT; another player's dash never replaces it
+            cancelDash();
+            dash = fx;
+        }
+        add(fx);
     }
 
-    /** The server refused the dash: the snap that was waiting is not coming. */
+    /** The server refused the local player's dash: the snap that was waiting is not coming. */
     public static void cancelDash() {
         if (dash != null) LIVE.remove(dash);
         dash = null;
@@ -141,6 +146,9 @@ public final class SpearFallbackFx {
         private final int shard, targetId, hitTick;
         private final Vec3 tip, fan;
         private int age;
+        /** Where the target was last seen, and whether it has been removed since (the shard then fizzles there). */
+        private Vec3 lastAim;
+        private boolean lost;
 
         ShardFx(int shard, int targetId, int hitTick, Vec3 tip, Vec3 look) {
             this.shard = shard;
@@ -162,7 +170,7 @@ public final class SpearFallbackFx {
                     if (rand.nextFloat() < density()) level.addParticle(ParticleTypes.END_ROD, at.x, at.y, at.z, 0.0, 0.0, 0.0);
                 }
                 if (age == hitTick) {
-                    if (targetId >= 0) {
+                    if (targetId >= 0 && !lost) {
                         level.addParticle(WakingParticles.ring(LILAC, 0.5F), at.x, at.y, at.z, 0.0, 0.0, 0.0);
                         for (int i = 0; i < 4 * density(); i++) {
                             level.addParticle(ParticleTypes.END_ROD, at.x, at.y, at.z, (rand.nextDouble() - 0.5) * 0.2, (rand.nextDouble() - 0.5) * 0.2, (rand.nextDouble() - 0.5) * 0.2);
@@ -179,13 +187,22 @@ public final class SpearFallbackFx {
             return false;
         }
 
-        /** The shard's place at {@code u} of its flight: a quadratic curve from the tip, out along the fan, to the target's aim point (a straight 16 blocks when there is none). */
+        /**
+         * The shard's place at {@code u} of its flight: a quadratic curve from the tip, out along the fan, to the target's aim
+         * point (a straight 16 blocks when there is none). A target that is removed mid-flight leaves the shard flying to
+         * where it last was, to fizzle there, instead of jumping onto the straight line.
+         */
         private Vec3 position(ClientLevel level, double u) {
-            Entity target = targetId >= 0 ? level.getEntity(targetId) : null;
-            if (!(target instanceof LivingEntity living) || target.isRemoved()) {
+            Entity target = targetId >= 0 && !lost ? level.getEntity(targetId) : null;
+            if (target instanceof LivingEntity living && !target.isRemoved()) {
+                lastAim = SpearSkills.aimPoint(living, tip);
+            } else if (targetId >= 0) {
+                lost = true;
+            }
+            if (lastAim == null) {
                 return tip.add(fan.scale(SpearMotion.FIZZLE_RANGE * u));
             }
-            Vec3 aim = SpearSkills.aimPoint(living, tip);
+            Vec3 aim = lastAim;
             Vec3 control = tip.add(fan.scale(tip.distanceTo(aim) * 0.5));
             double v = 1.0 - u;
             return tip.scale(v * v).add(control.scale(2.0 * v * u)).add(aim.scale(u * u));

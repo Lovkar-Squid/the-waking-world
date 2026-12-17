@@ -76,7 +76,7 @@ public final class TitanSpearClient {
         if (mc.level == null || mc.player == null) return;
         switch (fx.kind()) {
             case SpearFx.DASH -> {
-                if (fx.entityId() != mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearFallbackFx.dash(fx.a(), fx.b(), fx.seed());
+                if (fx.entityId() != mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearFallbackFx.dash(fx.a(), fx.b(), fx.seed(), false);
             }
             case SpearFx.VOLLEY -> me.lovkar.wakingworld.client.spear.SpearFallbackFx.volley(fx);
             case SpearFx.ABORT -> me.lovkar.wakingworld.client.spear.SpearMotionClient.abort();

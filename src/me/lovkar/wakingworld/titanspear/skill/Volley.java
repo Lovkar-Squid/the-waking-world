@@ -181,9 +181,9 @@ public final class Volley {
             SpearTargets.Role role = SpearTargets.roleOf(target, player);
             if (SpearSkills.hurtKeepingImmunity(target, source, SpearMotion.SHARD_DAMAGE * SpearTargets.damageScale(target))) {
                 landed++;
-                if (role == SpearTargets.Role.BURST_ONLY) {
-                    target.setDeltaMovement(before);                             // hurt() pushed it; the bosses are only ever damaged
-                } else if (target.isAlive()) {
+                // knockback 0.15 (plan 4.3) in place of the 0.4 vanilla's hurt() gave; the bosses are only ever damaged
+                target.setDeltaMovement(before);
+                if (role != SpearTargets.Role.BURST_ONLY && target.isAlive()) {
                     Vec3 away = new Vec3(target.getX() - player.getX(), 0.0, target.getZ() - player.getZ());
                     if (away.lengthSqr() > 1.0E-6) SpearSkills.push(target, away.normalize().scale(SpearMotion.SHARD_KNOCKBACK));
                 }

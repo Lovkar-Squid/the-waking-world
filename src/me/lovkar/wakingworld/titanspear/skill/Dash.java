@@ -160,9 +160,9 @@ public final class Dash {
                 Vec3 centre = e.getBoundingBox().getCenter();
                 Vec3 before = e.getDeltaMovement();
                 if (SpearSkills.hurt(e, source, SpearMotion.DASH_DAMAGE * SpearTargets.damageScale(e))) {
-                    if (role == SpearTargets.Role.BURST_ONLY) {
-                        e.setDeltaMovement(before);                              // hurt() pushed it; the bosses are only ever damaged
-                    } else if (e.isAlive()) {
+                    // the plan's shove replaces the knockback hurt() gave (as the R1 burst and the snap do); the bosses are only ever damaged
+                    e.setDeltaMovement(before);
+                    if (role != SpearTargets.Role.BURST_ONLY && e.isAlive()) {
                         Vec3 side = SpearMotion.sideAway(plan.dir(), from, e.getBoundingBox().getCenter(), (e.getId() & 1) == 0 ? 1 : -1);
                         SpearSkills.push(e, new Vec3(side.x * SpearMotion.DASH_SIDEWAYS, SpearMotion.DASH_UP, side.z * SpearMotion.DASH_SIDEWAYS));
                     }
