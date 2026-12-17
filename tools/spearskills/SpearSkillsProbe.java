@@ -63,15 +63,18 @@ import java.util.UUID;
  * <ol start="0">
  *   <li>setup;</li>
  *   <li>a dash along a line: zombies at 3 and 6 blocks 20 -> 12, one 2.5 aside, a villager on the line and one far behind
- *       untouched, the cooldown and the lock on the same stack, the holder's velocity never set, the snap on tick 20 for 4
- *       within 2.5 blocks of the start (and a tug inward), the fall protection until tick 26;</li>
+ *       untouched, a hit mob shoved 0.4 sideways and 0.2 up instead of vanilla's knockback, the cooldown and the lock on the
+ *       same stack, the holder's velocity never set, the snap on tick 20 exactly for 4 within 2.5 blocks of the start (and a
+ *       tug inward), the fall protection until tick 26;</li>
  *   <li>the refusals: busy, a second release, fall-flying, locked, foreign;</li>
- *   <li>a wall at 5 blocks: the plan ends 4.7 out or less, the zombie behind the wall is untouched, a wall in the face is "no room";</li>
+ *   <li>a wall 5.0 blocks out: the plan ends 4.7 out or less (4.5, the last free step), the zombie behind the wall is untouched,
+ *       a wall in the face is "no room";</li>
  *   <li>a Titan on the path: its parts are met first, its cores keep their damage, it is hurt through its main entity, not moved;</li>
- *   <li>a volley at three zombies 5, 8 and 12 blocks away: 8, 8 and 4, nobody behind or behind a wall;</li>
+ *   <li>a volley at three zombies 5, 8 and 12 blocks away: 8, 8 and 4, knockback 0.15, nobody behind or behind a wall;</li>
  *   <li>a target dead before its shard lands is harmless; a volley with no target still costs the cooldown;</li>
  *   <li>a shard leaves the target's hurt-immunity as it found it;</li>
- *   <li>a logout mid-dash and a death mid-volley drop the state.</li>
+ *   <li>a logout mid-dash and a death mid-volley drop the state;</li>
+ *   <li>a player's death inside another player's skill tick (his entry leaves the running skills mid-loop) does not stop the server.</li>
  * </ol>
  * Prints CHECK lines, then RESULT, then stops the server.
  */
@@ -113,6 +116,9 @@ public class SpearSkillsProbe {
     private float titanHealth;
     private Vec3 titanAt;
     private ItemStack held;
+    private Zombie zKill, zOther;
+    private boolean bRanAtKill;
+    private long killedAt = -1;
 
     public SpearSkillsProbe(final IEventBus modBus) {
         add("setup", this::setup);
@@ -125,8 +131,10 @@ public class SpearSkillsProbe {
         add("volley: a dead target, no target", this::volleyOdd);
         add("shard and hurt-immunity", this::immunity);
         add("logout and death", this::cleanup);
+        add("a death inside a skill's tick", this::deathInTick);
         add("nothing left running", this::nothingLeft);
         NeoForge.EVENT_BUS.addListener(this::onTick);
+        NeoForge.EVENT_BUS.addListener(this::onDeath);
     }
 
     private void add(final String name, final Step step) {
@@ -235,6 +243,16 @@ public class SpearSkillsProbe {
                 ph = 1;
             }
             case 1 -> {
+                if (now < t0 + 1) return false;
+                // tick 1 covers 0.5 -> 2.1, which passes 1.1 from the zombie at 3: it is hit now, and its velocity is the plan's shove
+                // (0.4 sideways, 0.2 up on top of what it had) and no more: vanilla's 0.4 knockback away from the holder (+x) is undone
+                final Vec3 v = z3.getDeltaMovement();
+                check("1 dash: on tick 1 the zombie at 3 blocks is hit and shoved 0.4 sideways and 0.2 up, without vanilla's knockback along the path",
+                        run.hit().contains(z3.getUUID()) && Math.abs(Math.abs(v.z) - 0.4) < 0.05 && Math.abs(v.x) < 0.05 && v.y > 0.05 && v.y < 0.3,
+                        "hit " + run.hit().contains(z3.getUUID()) + ", velocity " + vec(v));
+                ph = 2;
+            }
+            case 2 -> {
                 if (now < t0 + 8) return false;
                 check("1 dash: the zombies on the line at 3 and 6 blocks went 20 -> 12, once each",
                         near(z3.getHealth(), 12F) && near(z6.getHealth(), 12F) && run.hit().contains(z3.getUUID()) && run.hit().contains(z6.getUUID()),
@@ -250,26 +268,32 @@ public class SpearSkillsProbe {
                         "z3 at z " + z3.getZ() + ", velocity " + vec(z3.getDeltaMovement()));
                 check("1 dash: still running; the holder's velocity is still not set", SpearSkills.running(a.getUUID(), "dash") == run && a.getDeltaMovement().equals(Vec3.ZERO),
                         "running " + SpearSkills.running(a.getUUID(), "dash"));
-                ph = 2;
-            }
-            case 2 -> {
-                if (now < t0 + 19) return false;
-                behindX = zBehind.getX();
-                check("1 dash: before tick 20 the zombie 1.8 blocks behind the start has taken nothing", near(zBehind.getHealth(), 20F), "health " + zBehind.getHealth());
                 ph = 3;
             }
             case 3 -> {
+                if (now < t0 + 19) return false;
+                behindX = zBehind.getX();
+                check("1 dash: on tick 19 the zombie 1.8 blocks behind the start (1.5 from it) has taken nothing", near(zBehind.getHealth(), 20F), "health " + zBehind.getHealth());
+                ph = 4;
+            }
+            case 4 -> {
+                if (now < t0 + 20) return false;
+                final Vec3 v = zBehind.getDeltaMovement();
+                check("1 snap: on tick 20 exactly the rift behind snaps shut: the zombie 1.5 from the start took 4 (20 -> 16) and is tugged 0.3 towards it (+x), not knocked away",
+                        near(zBehind.getHealth(), 16F) && v.x > 0.2 && v.x < 0.4, "health " + zBehind.getHealth() + ", velocity " + vec(v));
+                ph = 5;
+            }
+            case 5 -> {
                 if (now < t0 + 23) return false;
-                check("1 snap: on tick 20 the rift behind snaps shut: the zombie 1.8 blocks behind the start took 4 (20 -> 16), and was tugged towards the start (+x)",
-                        near(zBehind.getHealth(), 16F) && zBehind.getX() - behindX > 0.05, "health " + zBehind.getHealth() + ", moved x by " + round(zBehind.getX() - behindX));
+                check("1 snap: the tug moved the zombie towards the start (+x)", zBehind.getX() - behindX > 0.05, "moved x by " + round(zBehind.getX() - behindX));
                 check("1 snap: the zombie 5 blocks behind the start is outside the 2.5 blocks and untouched", near(zFar.getHealth(), 20F), "health " + zFar.getHealth());
                 check("1 snap: the zombies the dash hurt are not hurt again by it (3 and 6 blocks out, still 12)", near(z3.getHealth(), 12F) && near(z6.getHealth(), 12F),
                         "z3 " + z3.getHealth() + ", z6 " + z6.getHealth());
                 final LivingFallEvent fall = NeoForge.EVENT_BUS.post(new LivingFallEvent(a, 12F, 1F));
                 check("1 fall: while the dash runs (until tick 26) the holder's fall damage is cancelled", fall.isCanceled(), "cancelled " + fall.isCanceled() + " at tick " + (now - t0));
-                ph = 4;
+                ph = 6;
             }
-            case 4 -> {
+            case 6 -> {
                 if (now < t0 + 28) return false;
                 final LivingFallEvent fall = NeoForge.EVENT_BUS.post(new LivingFallEvent(a, 12F, 1F));
                 check("1 fall: after tick 26 the state is gone and a fall hurts as usual", !fall.isCanceled() && !SpearSkills.any(a.getUUID()),
@@ -333,7 +357,7 @@ public class SpearSkillsProbe {
         switch (ph) {
             case 0 -> {
                 for (int z = SZ - 3; z <= SZ + 3; z++) for (int y = FLOOR + 1; y <= FLOOR + 3; y++) wall(level, SX + 5, y, z);
-                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                stand(a, SX, SZ + 0.5, -90F);                                       // the wall's face is 5.0 blocks from the start
                 zFront = mob(level, EntityType.ZOMBIE, SX + 3.5, FLOOR + 1, SZ + 0.5);
                 zBack = mob(level, EntityType.ZOMBIE, SX + 6.5, FLOOR + 1, SZ + 0.5);
                 stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
@@ -341,8 +365,9 @@ public class SpearSkillsProbe {
                 fire(level, a, stackA, Ability.DASH);
                 run = (Dash.Run) SpearSkills.running(a.getUUID(), "dash");
                 final double length = run == null ? -1 : run.plan().length();
-                check("3 wall: a wall whose face is 5 blocks out ends the plan 4.7 blocks out or less (but not at once)", run != null && length <= 4.7 && length >= 3.5,
-                        "plan length " + round(length));
+                // the box (0.3 either side of the middle) may go 4.7, and the 0.25-block sweep stops at the last free step: 4.5
+                check("3 wall: a wall whose face is 5.0 blocks out ends the plan 4.7 blocks out or less, at the last free 0.25 step (4.5)",
+                        run != null && length <= 4.7 && length >= 4.45, "plan length " + round(length));
                 ph = 1;
             }
             case 1 -> {
@@ -421,6 +446,11 @@ public class SpearSkillsProbe {
                         "cores " + coresBefore + " -> " + coreSum() + ", moved " + round(titan.position().distanceTo(titanAt)) + ", velocity " + vec(dm));
                 SpearSkills.clear(a.getUUID());
                 titan.discard();
+                // the Titan's wake throws rubble that is still falling when the next step starts (a landing stone once took 1 off
+                // a volley's zombie): it goes, and the platform is laid again in case some landed on it or the wake dug into it
+                for (Entity en : level.getEntitiesOfClass(net.minecraft.world.entity.item.FallingBlockEntity.class,
+                        new AABB(SX - 48, FLOOR - 32, SZ - 48, SX + 96, FLOOR + 96, SZ + 96))) en.discard();
+                platform(level);
                 clearScrap();
                 return true;
             }
@@ -466,6 +496,14 @@ public class SpearSkillsProbe {
                 ph = 1;
             }
             case 1 -> {
+                if (now < t0 + Volley.lastPlan.shards().get(0).hitTick()) return false;
+                final Vec3 v = z5.getDeltaMovement();
+                check("5 volley: the first shard lands on its tick (-4) with knockback 0.15 away from the holder (+x), not vanilla's 0.4 and its hop",
+                        near(z5.getHealth(), 16F) && v.x > 0.1 && v.x < 0.2 && Math.abs(v.z) < 0.05 && v.y < 0.05,
+                        "tick " + (now - t0) + ", z5 " + z5.getHealth() + ", velocity " + vec(v));
+                ph = 2;
+            }
+            case 2 -> {
                 if (now < t0 + 17) return false;
                 check("5 volley: the shards dealt 8, 8 and 4 (two to the zombie at 5 blocks, two to the one at 8, one to the one at 12): 20 -> 12, 12, 16",
                         near(z5.getHealth(), 12F) && near(z8.getHealth(), 12F) && near(z12.getHealth(), 16F) && vrun.landed() == 5,
@@ -638,9 +676,70 @@ public class SpearSkillsProbe {
         return false;
     }
 
+    // ---- 9. a death inside a skill's tick ----------------------------------------------------------------------------
+
+    /**
+     * When the marked zombie dies, B dies with it, as far as the skills know: what a player's death in the middle of somebody
+     * else's skill tick does (A's shard killing B in PvP, or thorns killing a holder). His entry leaves the running skills
+     * while the server is ticking them; before the review fix that threw a ConcurrentModificationException out of the server
+     * tick, which stops the server.
+     */
+    private void onDeath(final LivingDeathEvent event) {
+        if (zKill == null || event.getEntity() != zKill || b == null) return;
+        bRanAtKill = SpearSkills.any(b.getUUID());
+        killedAt = now((ServerLevel) zKill.level());
+        SpearSkills.onDeath(new LivingDeathEvent(b, event.getSource()));
+    }
+
+    private boolean deathInTick(final ServerLevel level) throws Exception {
+        final long now = now(level);
+        switch (ph) {
+            case 0 -> {
+                // B dashes along an empty line far from A, so his dash is still running when A's volley ends
+                stand(b, SX + 0.5, SZ + 30.5, -90F);
+                stackB.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                fire(level, b, stackB, Ability.DASH);
+                // A's volley at two zombies: shards 0, 2, 4 to the near one (12 health: the last shard, the volley's last, kills it), 1 and 3 to the other
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                zKill = mob(level, EntityType.ZOMBIE, SX + 5.5, FLOOR + 1, SZ + 0.5);
+                zKill.setHealth(12F);
+                zOther = mob(level, EntityType.ZOMBIE, SX + 8.5, FLOOR + 1, SZ + 3.0);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.VOLLEY);
+                vrun = (Volley.Run) SpearSkills.running(a.getUUID(), "volley");
+                final Volley.Plan plan = Volley.lastPlan;
+                int last = 0;
+                for (Volley.Shard sh : plan.shards()) last = Math.max(last, sh.hitTick());
+                final Volley.Shard fifth = plan.shards().get(4);
+                check("9 setup: B's dash runs; A's volley gives shards 0, 2, 4 to the near zombie, and the fifth shard (its killing one) is the volley's last",
+                        SpearSkills.running(b.getUUID(), "dash") != null && vrun != null && zKill.getUUID().equals(fifth.target())
+                                && zKill.getUUID().equals(plan.shards().get(0).target()) && zKill.getUUID().equals(plan.shards().get(2).target()) && fifth.hitTick() == last,
+                        "b running " + SpearSkills.any(b.getUUID()) + ", fifth to " + fifth.target() + " on " + fifth.hitTick() + ", last " + last);
+                ph = 1;
+            }
+            case 1 -> {
+                if (now < t0 + 20) return false;
+                check("9 death in a tick: the last shard killed the near zombie on the volley's last tick, B's dash was running then and is gone now,"
+                                + " A's volley ended, and the server kept ticking",
+                        zKill.isDeadOrDying() && bRanAtKill && killedAt == t0 + Volley.lastPlan.shards().get(4).hitTick() && !SpearSkills.any(b.getUUID())
+                                && !SpearSkills.any(a.getUUID()) && vrun.landed() == 5,
+                        "dead " + zKill.isDeadOrDying() + ", b ran " + bRanAtKill + ", killed on " + (killedAt - t0) + ", b running " + SpearSkills.any(b.getUUID())
+                                + ", a running " + SpearSkills.any(a.getUUID()) + ", landed " + vrun.landed());
+                zKill = null;
+                b.getInventory().setItem(3, ItemStack.EMPTY);
+                clearScrap();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
     private boolean nothingLeft(final ServerLevel level) {
-        check("9 end: no skill is left running for anybody", SpearSkills.count() == 0, "running " + SpearSkills.count());
-        check("9 end: the pure numbers the probe relied on are the plan's", SpearMotion.DASH_RANGE == 8.0 && SpearMotion.SNAP_TICK == 20 && SpearMotion.NO_FALL_UNTIL == 26
+        check("10 end: no skill is left running for anybody", SpearSkills.count() == 0, "running " + SpearSkills.count());
+        check("10 end: the pure numbers the probe relied on are the plan's", SpearMotion.DASH_RANGE == 8.0 && SpearMotion.SNAP_TICK == 20 && SpearMotion.NO_FALL_UNTIL == 26
                 && SpearMotion.SHARD_DAMAGE == 4F && SpearMotion.DASH_DAMAGE == 8F, "ok");
         return true;
     }
