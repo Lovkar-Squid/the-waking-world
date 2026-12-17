@@ -495,6 +495,8 @@ public class TitanSpear {
         check("6 ceremony: 489 ticks on, A's ceremony has ended and sent the claim sound once; the free copy's delivery started another",
                 TitanSpears.ceremonySounds == 1 && TitanSpears.ceremonies == 2,
                 "started " + TitanSpears.ceremonies + ", sounds " + TitanSpears.ceremonySounds);
+        check("6 ceremony: the claim sound was sent at volume 3.0 (heard about 48 blocks away, plan 4)",
+                TitanSpears.ceremonyVolume == 3.0f, "volume " + TitanSpears.ceremonyVolume);
         check("6 unlimited: a delivered free copy turns HOLLOW_UNWON after one inventoryTick on this limited rig (I/5 stays OK)",
                 given == 2 && fs == SpearState.HOLLOW_UNWON && ls == SpearState.OK,
                 "given " + given + ", free copy " + fs + ", I/5 " + ls);

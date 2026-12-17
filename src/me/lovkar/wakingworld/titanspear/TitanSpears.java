@@ -74,6 +74,8 @@ public final class TitanSpears {
     public static int ceremonies;
     /** Test seam: claim ceremonies that finished and sent the {@code claim} sound. */
     public static int ceremonySounds;
+    /** Test seam: the volume the last claim sound was sent at. */
+    public static float ceremonyVolume;
 
     /** Test seam: how often {@code titan_spear_won} was fired, and for which copy number last. */
     public static int wonFired;
@@ -83,6 +85,8 @@ public final class TitanSpears {
     public static final int CEREMONY_TICKS = 20;
     /** The column starts this many blocks above the winner. */
     public static final double CEREMONY_HEIGHT = 12.0;
+    /** The claim sound's volume (plan 4): 3.0 carries it about 48 blocks (16 x volume), so the claim is heard as an event. */
+    public static final float CLAIM_VOLUME = 3.0f;
     private static final int CEREMONY_VIOLET = 0xB266FF;
     private static final List<Ceremony> CEREMONY_RUNNING = new ArrayList<>();
 
@@ -393,7 +397,8 @@ public final class TitanSpears {
             }
             level.sendParticles(WakingParticles.ring(CEREMONY_VIOLET, 1.2f), p.getX(), p.getY() + 0.1, p.getZ(), 1, 0, 0, 0, 0);
             level.sendParticles(WakingParticles.ember(CEREMONY_VIOLET, 0.8f), p.getX(), p.getY() + 0.5, p.getZ(), 40, 0.5, 0.6, 0.5, 0.08);
-            level.playSound(null, p.getX(), p.getY(), p.getZ(), WakingSounds.SPEAR_CLAIM.get(), SoundSource.PLAYERS, 1.5f, 1.0f);
+            level.playSound(null, p.getX(), p.getY(), p.getZ(), WakingSounds.SPEAR_CLAIM.get(), SoundSource.PLAYERS, CLAIM_VOLUME, 1.0f);
+            ceremonyVolume = CLAIM_VOLUME;
             ceremonySounds++;
             it.remove();
         }
