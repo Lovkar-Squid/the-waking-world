@@ -1,40 +1,79 @@
 package me.lovkar.wakingworld.client.spear;
 
+import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearMotion;
+import me.lovkar.wakingworld.titanspear.SpearSkills;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ComputeFovModifierEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
+import java.util.List;
+
 /**
- * The holder's own client moves him through a Void Dash (plan 2 section 2.4: predicted, like vanilla's Riptide). The server
- * never sets his velocity: it runs the same {@link SpearMotion} timeline for the hits and the fall protection, and sends an
- * ABORT when it refuses, which stops this. Only the local player is ever moved here.
+ * The holder's own client moves him through a Void Dash, a Void Chain's grapple or reel, and a Sky Slam (plan 2 section 2.4:
+ * predicted, like vanilla's Riptide). The server never sets his velocity: it runs the same {@link SpearMotion} timelines for the
+ * hits, the fall protection and the cleanup, and sends an ABORT when it refuses, which stops this. Only the local player is ever
+ * moved here, and only one of the three at a time.
  *
- * <p>Ticks 1-5 set the velocity to the plan's direction at 1.6 blocks a tick (less when a wall clipped the plan), tick 6 a short
- * coast; gravity and the player's own input are overridden for those ticks. The field of view widens by 10 % over the first
- * 3 ticks and comes back by tick 12, scaled by the player's own FOV-effects setting. The speed lines, the camera pitch and
- * the arm poses are the animation and FX chunks' (plan 2 W8, W9).</p>
+ * <p>The dash: ticks 1-5 set the velocity to the plan's direction at 1.6 blocks a tick (less when a wall clipped the plan), tick 6
+ * a short coast. The chain is moved only once the server's CHAIN_THROW packet says what the ray found (a block: a grapple; a
+ * heavy mob or a colossus' part: a reel to 3 blocks from its box); the motion then starts on the hook tick, counted from the
+ * release, at 1.2 blocks a tick for at most 24 ticks, and ends within 2 blocks of the hook, on sneak, or on the server's CHAIN_END.
+ * The slam is predicted from the release: up, hang, then straight down until he lands. Gravity and the player's own input are
+ * overridden for those ticks. The field of view widens by 10 % in a dash, by 6 % in a grapple, and dips 6 % at a slam's impact,
+ * scaled by the player's own FOV-effects setting. The speed lines, the camera pitch and the arm poses are the animation and FX
+ * chunks' (plan 2 W8, W9).</p>
  */
 public final class SpearMotionClient {
     private SpearMotionClient() {
     }
 
-    /** The widest the FOV gets, as a share of the normal one. */
+    /** The widest the FOV gets in a dash, as a share of the normal one, and the tick it is back to normal. */
     static final float FOV_KICK = 0.10F;
-    /** The FOV is back to normal this many ticks after the release. */
     static final int FOV_TICKS = 12;
+    /** The grapple widens the FOV by this much (up over 4 ticks, down over 6 after the end); the slam's impact narrows it by this, back over 8. */
+    static final float GRAPPLE_FOV = 0.06F, SLAM_FOV = 0.06F;
+    static final int GRAPPLE_FOV_UP = 4, GRAPPLE_FOV_DOWN = 6, SLAM_FOV_TICKS = 8;
+    /** A chain release the server never answered is forgotten after this many ticks. */
+    private static final int CHAIN_WAIT = 40;
 
-    private static boolean moving;
+    private enum Mode {
+        NONE, DASH, GRAPPLE, SLAM
+    }
+
+    private static Mode mode = Mode.NONE;
+
+    // the dash
     private static Vec3 dir = Vec3.ZERO;
     private static double length;
     /** Ticks since the release; the dash's tick 1 is the one the release itself ran in. */
     private static int tick;
     private static boolean fov;
     private static int fovTick;
+
+    // the chain: a release waiting for the server's answer, then the motion
+    private static boolean chainWaiting;
+    private static int sinceRelease;
+    /** Ticks to wait before the grapple's motion starts (-1: none planned). */
+    private static int grappleDelay = -1;
+    private static boolean reel;
+    private static Vec3 hook = Vec3.ZERO;
+    private static int reelTargetId = -1, reelBox;
+    private static int grappleTick;
+    private static int grappleFovTick = -1;
+    /** Ticks of the grapple's FOV still to ramp down after the end. */
+    private static int fovDown;
+
+    // the slam
+    private static int slamTick;
+    private static int slamFovTick = -1;
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(SpearMotionClient::onPlayerTick);
@@ -43,14 +82,30 @@ public final class SpearMotionClient {
 
     /** Whether the local player is in a dash now. */
     public static boolean dashing() {
-        return moving;
+        return mode == Mode.DASH;
     }
+
+    /** Whether the local player is grappling or being reeled by a chain now. */
+    public static boolean grappling() {
+        return mode == Mode.GRAPPLE;
+    }
+
+    /** Whether the local player is in a slam now. */
+    public static boolean slamming() {
+        return mode == Mode.SLAM;
+    }
+
+    private static boolean busy() {
+        return mode == Mode.GRAPPLE || mode == Mode.SLAM;
+    }
+
+    // ---- Void Dash ----------------------------------------------------------------------------------------------
 
     /** Starts the predicted dash of the local player (a hook call from the item's release; other players are not moved). */
     public static void startDash(Player player, Vec3 start, Vec3 direction, double blocks) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(player instanceof LocalPlayer me) || me != mc.player) return;
-        moving = true;
+        if (!(player instanceof LocalPlayer me) || me != mc.player || busy()) return;
+        mode = Mode.DASH;
         dir = direction;
         length = blocks;
         tick = 0;
@@ -59,41 +114,187 @@ public final class SpearMotionClient {
         SpearFallbackFx.dash(start, start.add(direction.scale(blocks)), me.getRandom().nextLong(), true);
     }
 
+    // ---- Void Chain ---------------------------------------------------------------------------------------------
+
+    /** The local player released a chain: the server's packet will say what the ray found, and the motion's clock counts from now. */
+    public static void chainReleased(Player player) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(player instanceof LocalPlayer me) || me != mc.player || busy()) return;
+        chainWaiting = true;
+        sinceRelease = 0;
+    }
+
+    /**
+     * The server's CHAIN_THROW for the local player: {@code ids} = [what it found (0 pull, 1 reel, 2 grapple, 3 miss), the target's
+     * id, the box that was hit], {@code ticks} = [the hook tick], {@code b} = the hook. A grapple or a reel is moved from the hook
+     * tick on (counted from the release, less the time the packet took); a pull or a miss does not move the holder.
+     */
+    public static void chainThrown(SpearFx fx) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || busy()) return;
+        int found = fx.ids().length > 0 ? fx.ids()[0] : 3;
+        boolean moves = found == 1 || found == 2;
+        if (!moves || fx.ticks().length < 1) {
+            chainWaiting = false;
+            grappleDelay = -1;
+            return;
+        }
+        reel = found == 1;
+        hook = fx.b();
+        reelTargetId = fx.ids().length > 1 ? fx.ids()[1] : -1;
+        reelBox = fx.ids().length > 2 ? fx.ids()[2] : 0;
+        int elapsed = chainWaiting ? sinceRelease : 0;
+        grappleDelay = Math.max(0, fx.ticks()[0] - elapsed);
+        chainWaiting = false;
+    }
+
+    /** The server let the chain go (or it ran out): the grapple ends with what is left of its speed, halved. */
+    public static void chainEnd() {
+        chainWaiting = false;
+        grappleDelay = -1;
+        if (mode == Mode.GRAPPLE) endGrapple();
+    }
+
+    /** Where the grapple or the reel is heading: the hook, or - for a reel to a mob - the middle of the box that was hit, where it is now. */
+    private static Vec3 grappleTarget(Minecraft mc) {
+        AABB box = reelBox(mc);
+        return box != null ? box.getCenter() : hook;
+    }
+
+    private static AABB reelBox(Minecraft mc) {
+        if (!reel || reelTargetId < 0 || mc.level == null) return null;
+        Entity found = mc.level.getEntity(reelTargetId);
+        if (!(found instanceof LivingEntity living) || !living.isAlive()) return null;
+        List<AABB> boxes = SpearSkills.hitBoxes(living);
+        return boxes.get(Math.min(Math.max(reelBox, 0), boxes.size() - 1));
+    }
+
+    private static void beginGrapple() {
+        mode = Mode.GRAPPLE;
+        grappleTick = 0;
+        grappleFovTick = 0;
+    }
+
+    private static void endGrapple() {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer me = mc.player;
+        if (me != null) me.setDeltaMovement(SpearMotion.grappleExit(me.getDeltaMovement(), hook.y > me.getEyeY()));
+        mode = Mode.NONE;
+        grappleDelay = -1;
+        grappleFovTick = -1;
+        fovDown = GRAPPLE_FOV_DOWN;
+    }
+
+    // ---- Sky Slam -----------------------------------------------------------------------------------------------
+
+    /** Starts the predicted slam of the local player (a hook call from the item's release; the server refuses with an ABORT). */
+    public static void startSlam(Player player) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(player instanceof LocalPlayer me) || me != mc.player || busy()) return;
+        mode = Mode.SLAM;
+        slamTick = 0;
+        fov = false;
+        SpearFallbackFx.slam(me.getId(), me.getRandom().nextLong(), true);
+    }
+
+    /** The server's SLAM_IMPACT: the slam is over where he stands, and the FOV dips. */
+    public static void slamImpact() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mode == Mode.SLAM && mc.player != null) mc.player.setDeltaMovement(Vec3.ZERO);
+        if (mode == Mode.SLAM) mode = Mode.NONE;
+        slamFovTick = 0;
+    }
+
+    // ---- stopping -----------------------------------------------------------------------------------------------
+
     /** The server refused the use (or the holder mounted, died...): the predicted motion stops and the effect with it. */
     public static void abort() {
         Minecraft mc = Minecraft.getInstance();
-        if (moving && mc.player != null) {
+        if (mode != Mode.NONE && mc.player != null) {
             Vec3 v = mc.player.getDeltaMovement();
             mc.player.setDeltaMovement(0.0, Math.min(v.y, 0.0), 0.0);
         }
-        moving = false;
+        mode = Mode.NONE;
         fov = false;
+        chainWaiting = false;
+        grappleDelay = -1;
         SpearFallbackFx.cancelDash();
+        SpearFallbackFx.cancelSlam();
     }
 
     private static void onPlayerTick(PlayerTickEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
         if (!(event.getEntity() instanceof LocalPlayer me) || me != mc.player) return;
         if (fov && ++fovTick > FOV_TICKS) fov = false;
-        if (!moving) return;
+        if (grappleFovTick >= 0) grappleFovTick++;
+        if (fovDown > 0 && mode != Mode.GRAPPLE) fovDown--;
+        if (slamFovTick >= 0 && ++slamFovTick > SLAM_FOV_TICKS) slamFovTick = -1;
+        if (chainWaiting && ++sinceRelease > CHAIN_WAIT) chainWaiting = false;
+        if (grappleDelay >= 0 && mode == Mode.NONE && grappleDelay-- == 0) {
+            grappleDelay = -1;
+            if (!me.isPassenger() && !me.isFallFlying() && me.isAlive()) beginGrapple();
+        }
+        if (mode == Mode.NONE) return;
         if (me.isPassenger() || me.isFallFlying() || !me.isAlive()) {
-            moving = false;
+            if (mode == Mode.GRAPPLE) endGrapple();
+            mode = Mode.NONE;
             return;
         }
-        tick++;
-        if (tick > SpearMotion.DASH_TICKS + 1) {
-            moving = false;
-            return;
+        switch (mode) {
+            case DASH -> {
+                tick++;
+                if (tick > SpearMotion.DASH_TICKS + 1) {
+                    mode = Mode.NONE;
+                    return;
+                }
+                me.setDeltaMovement(SpearMotion.dashVelocity(dir, tick, length));
+                me.fallDistance = 0.0F;
+            }
+            case GRAPPLE -> {
+                grappleTick++;
+                Vec3 eye = me.getEyePosition();
+                AABB box = reelBox(mc);
+                double near = reel ? (box != null ? SpearMotion.distanceToBox(box, eye) : eye.distanceTo(hook)) : eye.distanceTo(hook);
+                double stop = reel ? SpearMotion.REEL_DISTANCE : SpearMotion.GRAPPLE_END;
+                if (grappleTick > SpearMotion.GRAPPLE_TICKS || me.isShiftKeyDown() || near <= stop) {
+                    endGrapple();
+                    return;
+                }
+                me.setDeltaMovement(SpearMotion.grappleVelocity(eye, grappleTarget(mc)));
+                me.fallDistance = 0.0F;
+            }
+            case SLAM -> {
+                slamTick++;
+                // from the dive on, the first tick he is on the ground (or in water) is the landing: the server decides the impact
+                if (slamTick >= SpearMotion.SLAM_DIVE_START && (me.onGround() || me.isInWater() || me.isInLava() || slamTick > SpearMotion.SLAM_DIVE_END)) {
+                    me.setDeltaMovement(Vec3.ZERO);
+                    me.fallDistance = 0.0F;
+                    mode = Mode.NONE;
+                    return;
+                }
+                me.setDeltaMovement(SpearMotion.slamVelocity(slamTick, me.getDeltaMovement(), me.getLookAngle()));
+                me.fallDistance = 0.0F;
+            }
+            default -> {
+            }
         }
-        me.setDeltaMovement(SpearMotion.dashVelocity(dir, tick, length));
-        me.fallDistance = 0.0F;
     }
 
     private static void onFov(ComputeFovModifierEvent event) {
-        if (!fov || event.getPlayer() != Minecraft.getInstance().player) return;
-        float t = fovTick;
-        float kick = t <= 3.0F ? t / 3.0F : Math.max(0.0F, 1.0F - (t - 3.0F) / (FOV_TICKS - 3.0F));
+        if (event.getPlayer() != Minecraft.getInstance().player) return;
+        double kick = 0.0;
+        if (fov) {
+            float t = fovTick;
+            kick += FOV_KICK * (t <= 3.0F ? t / 3.0F : Math.max(0.0F, 1.0F - (t - 3.0F) / (FOV_TICKS - 3.0F)));
+        }
+        if (mode == Mode.GRAPPLE) {
+            kick += GRAPPLE_FOV * Math.min(1.0F, (grappleFovTick + 1) / (float) GRAPPLE_FOV_UP);
+        } else if (fovDown > 0) {
+            kick += GRAPPLE_FOV * fovDown / (float) GRAPPLE_FOV_DOWN;
+        }
+        if (slamFovTick >= 0) kick -= SLAM_FOV * Math.max(0.0F, 1.0F - slamFovTick / (float) SLAM_FOV_TICKS);
+        if (kick == 0.0) return;
         double scale = Minecraft.getInstance().options.fovEffectScale().get();
-        event.setNewFovModifier(event.getNewFovModifier() * (float) (1.0 + FOV_KICK * kick * scale));
+        event.setNewFovModifier(event.getNewFovModifier() * (float) (1.0 + kick * scale));
     }
 }
