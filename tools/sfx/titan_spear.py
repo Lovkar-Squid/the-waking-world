@@ -78,7 +78,7 @@ def convert(path, name):
     out = os.path.join(OUT, name + ".ogg")
     def encode(gain):
         run(["-y", "-i", path, "-vn", "-af", f"{prefix},volume={gain:.3f}dB", "-ar", str(RATE), "-ac", "1",
-             "-c:a", "libvorbis", "-q:a", "4", out])
+             "-c:a", "libvorbis", "-q:a", "4", "-fflags", "+bitexact", "-flags:a", "+bitexact", out])
         return peak_db(out)
 
     # Vorbis overshoots the peak it was given by a couple of dB, and the game clips at full scale: so the file
