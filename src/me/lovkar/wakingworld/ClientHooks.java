@@ -33,6 +33,14 @@ public interface ClientHooks {
     default void spearFx(me.lovkar.wakingworld.titanspear.SpearFx fx) {
     }
 
+    /**
+     * The holder's own client starts a Void Dash (plan 2 section 2.4: motion is predicted, like vanilla's Riptide): {@code start} is
+     * the middle of the body, {@code dir} the unit direction of the plan, {@code length} the blocks the world lets it go. The
+     * real work is in client/spear/SpearMotionClient.
+     */
+    default void spearDash(net.minecraft.world.entity.player.Player player, Vec3 start, Vec3 dir, double length) {
+    }
+
     /** A tremor right here, whatever the distance. */
     default void shake(float strength) {
     }

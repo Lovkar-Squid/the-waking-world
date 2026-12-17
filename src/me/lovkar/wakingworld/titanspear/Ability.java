@@ -11,9 +11,9 @@ public enum Ability {
     /** Awakening I. R1's throw, the rift and the way home. */
     RIFT("rift_throw", 10, 8, 0xB266FF, 1, true),
     /** Awakening I. */
-    DASH("void_dash", 6, 6, 0x5CE1E6, 1, false),
+    DASH("void_dash", 6, 6, 0x5CE1E6, 1, true),
     /** Awakening II. */
-    VOLLEY("shard_volley", 8, 7, 0xE6D4FF, 2, false),
+    VOLLEY("shard_volley", 8, 7, 0xE6D4FF, 2, true),
     /** Awakening III. */
     CHAIN("void_chain", 6, 8, 0x6B2FD8, 3, false),
     /** Awakening IV. White at the start of the leap, this violet at the impact. */
@@ -75,7 +75,7 @@ public enum Ability {
         return awakening;
     }
 
-    /** True when the item fires it. Only the Rift does until the other abilities are built; the rest answer "locked". */
+    /** True when the item fires it: the Rift, the Dash and the Volley are built; the Chain and the Slam still answer "locked". */
     public boolean fires() {
         return fires;
     }
