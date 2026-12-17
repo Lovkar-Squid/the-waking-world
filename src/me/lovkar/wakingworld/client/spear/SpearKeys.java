@@ -14,12 +14,16 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.player.Input;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.extensions.IKeyMappingExtension;
 import net.neoforged.neoforge.client.settings.IKeyConflictContext;
@@ -86,6 +90,7 @@ public final class SpearKeys {
         modBus.addListener(SpearKeys::registerKeys);
         NeoForge.EVENT_BUS.addListener(SpearKeys::onClientTick);
         NeoForge.EVENT_BUS.addListener(SpearKeys::onScroll);
+        NeoForge.EVENT_BUS.addListener(SpearKeys::onMovementInput);
     }
 
     private static void registerKeys(RegisterKeyMappingsEvent event) {
@@ -105,7 +110,9 @@ public final class SpearKeys {
 
     /** The ability the wheel, the hotbar and a tap take as current: the one just asked for, else the stack's component. */
     public static Ability displayed(ItemStack stack) {
-        return pending != null && stack.getItem() instanceof TitanSpearItem ? pending : TitanSpearItem.selected(stack);
+        LocalPlayer player = Minecraft.getInstance().player;
+        boolean inHand = player != null && stack == player.getMainHandItem();
+        return pending != null && inHand && stack.getItem() instanceof TitanSpearItem ? pending : TitanSpearItem.selected(stack);
     }
 
     /** Ticks left of an ability's cooldown on this stack, by the client's game clock (all dimensions share the overworld's time). */
@@ -277,6 +284,48 @@ public final class SpearKeys {
 
     static void play(SoundEvent sound, float pitch) {
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, pitch));
+    }
+
+    /**
+     * WASD, jump and sneak while the wheel is open. NeoForge's {@code KeyMapping.isDown()} also asks the key's conflict context,
+     * and the in-game context is inactive while any screen is open, so {@link KeyMapping#setAll()} alone leaves the player
+     * standing still: the movement input is filled here from the keyboard as it is, after vanilla's own (empty) read.
+     */
+    private static void onMovementInput(MovementInputUpdateEvent event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof SpearWheelScreen) || event.getEntity() != mc.player || mc.player == null) return;
+        Input in = event.getInput();
+        in.up = physicallyDown(mc.options.keyUp);
+        in.down = physicallyDown(mc.options.keyDown);
+        in.left = physicallyDown(mc.options.keyLeft);
+        in.right = physicallyDown(mc.options.keyRight);
+        in.jumping = physicallyDown(mc.options.keyJump);
+        in.shiftKeyDown = physicallyDown(mc.options.keyShift);
+        float forward = in.up == in.down ? 0.0F : in.up ? 1.0F : -1.0F;
+        float left = in.left == in.right ? 0.0F : in.left ? 1.0F : -1.0F;
+        if (mc.player.isMovingSlowly()) {
+            float slow = Mth.clamp((float) mc.player.getAttributeValue(Attributes.SNEAKING_SPEED), 0.0F, 1.0F);
+            forward *= slow;
+            left *= slow;
+        }
+        in.forwardImpulse = forward;
+        in.leftImpulse = left;
+    }
+
+    /** Whether a key mapping's key is physically down now, whatever screen is open (keyboard and the three common mouse buttons). */
+    static boolean physicallyDown(KeyMapping mapping) {
+        InputConstants.Key bound = ((IKeyMappingExtension) (Object) mapping).getKey();
+        long window = Minecraft.getInstance().getWindow().getWindow();
+        return switch (bound.getType()) {
+            case KEYSYM -> bound.getValue() != InputConstants.UNKNOWN.getValue() && InputConstants.isKeyDown(window, bound.getValue());
+            case MOUSE -> switch (bound.getValue()) {
+                case 0 -> Minecraft.getInstance().mouseHandler.isLeftPressed();
+                case 1 -> Minecraft.getInstance().mouseHandler.isRightPressed();
+                case 2 -> Minecraft.getInstance().mouseHandler.isMiddlePressed();
+                default -> false;
+            };
+            default -> false;
+        };
     }
 
     /** Whether the wheel key is physically down now (the wheel screen polls this every frame, so a release is never missed). */

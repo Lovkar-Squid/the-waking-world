@@ -64,7 +64,11 @@ public final class SpearDecorator {
         AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(ICONS[a.index()]);
         texture.setFilter(true, false);
         if (locked) g.setColor(0.55F, 0.55F, 0.6F, 0.6F);
+        // decorators run at z 0, behind the item (drawn at z 150): lift the glyph over it, as vanilla lifts the stack count
+        g.pose().pushPose();
+        g.pose().translate(0.0F, 0.0F, 200.0F);
         g.blit(ICONS[a.index()], x + 8, y + 8, 8, 8, 0.0F, 0.0F, 32, 32, 32, 32);
+        g.pose().popPose();
         g.setColor(1.0F, 1.0F, 1.0F, 1.0F);
         texture.setFilter(false, false);
         return false;

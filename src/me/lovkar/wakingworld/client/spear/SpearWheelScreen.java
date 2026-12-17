@@ -34,7 +34,8 @@ import java.util.Locale;
  *
  * <p>Release of the key selects the hovered slice (nothing hovered in the dead zone keeps the current power); a left click
  * selects too and closes; Esc or a right click closes without a change; a locked slice plays {@code wheel_locked}. WASD keeps
- * working: a screen opening releases every key, so each tick re-reads the keyboard with {@link KeyMapping#setAll()}. The key is
+ * working: a screen opening releases every key, so each tick re-reads the keyboard with {@link KeyMapping#setAll()}, and as
+ * NeoForge still reports movement keys up under any screen, {@code SpearKeys} fills the movement input itself. The key is
  * polled from the keyboard every frame, never through the key events a screen no longer gets.</p>
  *
  * <p>Everything about the look is in this file and in the pure {@link WheelMath}; the drawing is plain GUI geometry on vanilla's
