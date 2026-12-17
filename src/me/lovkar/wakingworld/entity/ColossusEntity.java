@@ -144,6 +144,8 @@ public class ColossusEntity extends Monster {
     private final Map<Integer, Long> shieldTold = new java.util.HashMap<>();
     /** Server: everyone who hurt it (advancements go to them when it falls). */
     private final Set<java.util.UUID> attackers = new HashSet<>();
+    /** Server: the damage map - how much each player did, in the order they first counted. The Titan's spear goes by it. */
+    private final Map<java.util.UUID, me.lovkar.wakingworld.titanspear.TitanSpears.Dealt> spearDamage = new java.util.LinkedHashMap<>();
 
     private static final ResourceLocation PHASE_SPEED = ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, "phase_speed");
     private static final ResourceLocation PHASE_DAMAGE = ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, "phase_damage");
@@ -525,6 +527,7 @@ public class ColossusEntity extends Monster {
         if (altarPos != null) tag.put("Altar", net.minecraft.nbt.NbtUtils.writeBlockPos(altarPos));
         waker().ifPresent(id -> tag.putUUID("Waker", id));
         tag.putBoolean("Bombarded", bombarded);
+        tag.put("SpearDamage", me.lovkar.wakingworld.titanspear.TitanSpears.saveDamage(spearDamage));
     }
 
     @Override
@@ -538,7 +541,13 @@ public class ColossusEntity extends Monster {
         altarPos = tag.contains("Altar") ? net.minecraft.nbt.NbtUtils.readBlockPos(tag, "Altar").orElse(null) : null;
         if (tag.hasUUID("Waker")) setWaker(tag.getUUID("Waker"));
         bombarded = tag.getBoolean("Bombarded");
+        me.lovkar.wakingworld.titanspear.TitanSpears.loadDamage(tag.getList("SpearDamage", net.minecraft.nbt.Tag.TAG_COMPOUND), spearDamage);
         refreshBossBar();
+    }
+
+    /** The damage map, read-only: who did how much to it (the Titan's spear goes by it). */
+    public Map<java.util.UUID, me.lovkar.wakingworld.titanspear.TitanSpears.Dealt> spearDamage() {
+        return java.util.Collections.unmodifiableMap(spearDamage);
     }
 
     /** The altar whose rite woke it (null: summoned some other way). The Titan's altar raises the gate home when it falls. */
@@ -1044,7 +1053,12 @@ public class ColossusEntity extends Monster {
                 }
             }
         }
+        float before = this.getHealth();
         super.actuallyHurt(source, amount);
+        // the damage map counts the health that really went: after armour and the floor, nothing for a blocked hit
+        if (this.level() instanceof ServerLevel server) {
+            me.lovkar.wakingworld.titanspear.TitanSpears.credit(spearDamage, server, source, Math.max(0F, before - this.getHealth()));
+        }
     }
 
     private void shielded(ServerLevel server, DamageSource source) {
@@ -1709,6 +1723,9 @@ public class ColossusEntity extends Monster {
         Vec3 at = part.getBoundingBox().getCenter();
         if (core >= 0 && !isCoreBroken(core)) {
             if (this.level() instanceof ServerLevel server) {
+                // and what went into a core that still beats: the cores carry most of a real fight, while the
+                // floor keeps the health from moving (counted besides the health that hit takes, if any)
+                me.lovkar.wakingworld.titanspear.TitanSpears.credit(spearDamage, server, source, Math.min(amount, coreHealth() - coreDamage[core]));
                 coreDamage[core] += amount;
                 float coreHp = this.getMaxHealth() * 0.08F;
                 float progress = Mth.clamp(coreDamage[core] / coreHp, 0f, 1f);
@@ -2770,6 +2787,8 @@ public class ColossusEntity extends Monster {
                     if (slayer == null) slayer = sp.getGameProfile().getName();
                 }
             }
+            // the Titan's Void Spear: who earned it, decided once per Titan on the ledger
+            if (isTitan()) me.lovkar.wakingworld.titanspear.TitanSpears.decide(server, this);
             me.lovkar.wakingworld.story.Chronicle.record(server, "slain", palette().kind, blockPosition(), slayer);
             // and killing one is far worse for the ground than waking it was
             me.lovkar.wakingworld.cataclysm.Unrest.stir(server, blockPosition(),

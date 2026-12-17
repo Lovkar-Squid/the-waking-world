@@ -176,6 +176,7 @@ public class WakingWorld {
         me.lovkar.wakingworld.worldgen.WakingStructures.register(modBus);
         WakingSounds.SOUNDS.register(modBus);
         me.lovkar.wakingworld.item.WakingItems.register(modBus);
+        me.lovkar.wakingworld.titanspear.WakingComponents.register(modBus);
         me.lovkar.wakingworld.advancement.WakingTriggers.register(modBus);
         me.lovkar.wakingworld.particle.WakingParticles.register(modBus);
         me.lovkar.wakingworld.ritual.WakingRitual.register(modBus);
@@ -219,6 +220,10 @@ public class WakingWorld {
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.cataclysm.BloodMoon::onChangeTarget);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.land.Lands::onLevelTick);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.story.Welcome::onJoin);
+        // the Titan's Void Spear: pending copies go to their winners when they can take them
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onServerTick);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onLogin);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onRespawn);
         if (FMLEnvironment.dist.isClient()) {
             container.registerConfig(ModConfig.Type.CLIENT, WakingConfig.CLIENT_SPEC);
             WakingWorldClient.init(modBus, container);

@@ -64,6 +64,12 @@ public final class WakingItems {
     );
     public static final DeferredItem<TitanKeyItem> TITAN_KEY = ITEMS.registerItem("titan_key", TitanKeyItem::new,
             new Item.Properties().rarity(Rarity.EPIC).stacksTo(1).fireResistant());
+    /**
+     * The Titan's Void Spear: only the Titan gives it, numbered and engraved (titanspear.TitanSpears). On purpose in
+     * no creative tab, and no recipe or loot names it - at most five may exist on a server.
+     */
+    public static final DeferredItem<TitanSpearItem> TITAN_SPEAR = ITEMS.registerItem("titan_spear", TitanSpearItem::new,
+            new Item.Properties().stacksTo(1).fireResistant().rarity(Rarity.EPIC));
     public static final DeferredItem<HourglassItem> HOURGLASS = ITEMS.registerItem("hourglass_of_restoration", HourglassItem::new,
             new Item.Properties().rarity(Rarity.EPIC).stacksTo(4).fireResistant());
     public static final DeferredItem<HeartOfTheEndItem> HEART_OF_THE_END = ITEMS.registerItem("heart_of_the_end", HeartOfTheEndItem::new,

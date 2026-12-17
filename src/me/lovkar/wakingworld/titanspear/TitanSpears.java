@@ -1,0 +1,502 @@
+package me.lovkar.wakingworld.titanspear;
+
+import me.lovkar.wakingworld.WakingConfig;
+import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.entity.ColossusEntity;
+import me.lovkar.wakingworld.entity.VoidGuard;
+import me.lovkar.wakingworld.item.WakingItems;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.feature.EndPodiumFeature;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * The Titan's Void Spear, server side: who earned it (the damage map), the once-only decision when a Titan
+ * dies, the delivery, the chat lines, and every move of a copy's stack (plan 2.3-2.8).
+ *
+ * <p>Every move of a copy goes through here so that a copy can never be duplicated: the hand-off for a throw
+ * ({@link #takeForThrow}), the way back ({@link #giveBack}, {@link #dropProtected}), and the void fallback
+ * ({@link #safeGround}). On every state change the copy's token is rotated in the ledger, the stack that moves
+ * takes the new one, and the ledger is saved at once ({@link #saveNow}); any other stack of the same copy is
+ * stale from then on.</p>
+ */
+public final class TitanSpears {
+    private TitanSpears() {
+    }
+
+    /** From the decision to the delivery: {@code DEATH_FINAL - 1 + 20} ticks, when the pillar of light rises. */
+    public static final int DELIVER_DELAY = 489;
+    /** A delivery this long after {@code deliverAfter} is a late one: the winner was away, and is told so. */
+    public static final int LATE_AFTER = 40;
+    /** The delivery pass runs this often (and on every login and respawn). */
+    public static final int DELIVERY_INTERVAL = 20;
+
+    /**
+     * Test seam: FakePlayers (machines of other mods) never earn a spear - one could top the map and its copy would
+     * wait for ever as PENDING while counting toward the cap. The probes set this to use FakePlayers as fighters.
+     */
+    public static boolean countFakePlayersForTest = false;
+
+    /** Test seam: the keys of the last chat lines this class sent (one per line, whoever saw it). Bounded. */
+    public static final Deque<String> CHAT_LOG = new ArrayDeque<>();
+    private static final int CHAT_LOG_MAX = 64;
+
+    // ---- the damage map ---------------------------------------------------------------------------------
+
+    /** One player's part in a fight with a colossus (plan 2.4): their name, the damage they did, their first hit. */
+    public static final class Dealt {
+        private String name;
+        private double damage;
+        private final long firstHit;
+
+        public Dealt(String name, double damage, long firstHit) {
+            this.name = name == null ? "" : name;
+            this.damage = damage;
+            this.firstHit = firstHit;
+        }
+
+        public String name() {
+            return name;
+        }
+
+        public double damage() {
+            return damage;
+        }
+
+        /** The game time of their first hit that counted (the tie-break). */
+        public long firstHit() {
+            return firstHit;
+        }
+
+        void add(double amount, String latestName) {
+            this.damage += amount;
+            if (latestName != null && !latestName.isEmpty()) this.name = latestName;
+        }
+    }
+
+    /**
+     * Credits damage to the player behind a hit, in a colossus' damage map. Arrows, a thrown spear, a rift's burst
+     * and the hammer's slam all count: whoever {@code source.getEntity()} is. Not counted: FakePlayers (unless the
+     * test seam says so), and under the limited scope creative and spectator players, so an operator trying the
+     * Titan out on a live server does not take I/5. Damage by tamed pets is not credited to their owner - a known
+     * small gap, and moot while a colossus is immune to every mob.
+     */
+    public static void credit(Map<UUID, Dealt> map, ServerLevel level, DamageSource source, float amount) {
+        if (!(amount > 0F) || !(source.getEntity() instanceof ServerPlayer player)) return;
+        if (player instanceof FakePlayer && !countFakePlayersForTest) return;
+        if ((player.isCreative() || player.isSpectator()) && limited(level.getServer())) return;
+        String name = player.getGameProfile().getName();
+        Dealt d = map.get(player.getUUID());
+        if (d == null) map.put(player.getUUID(), new Dealt(name, amount, level.getGameTime()));
+        else d.add(amount, name);
+    }
+
+    /** The damage map as the list {@code SpearDamage} in the colossus' NBT: Id, Name, Damage, First. */
+    public static ListTag saveDamage(Map<UUID, Dealt> map) {
+        ListTag list = new ListTag();
+        for (Map.Entry<UUID, Dealt> e : map.entrySet()) {
+            CompoundTag t = new CompoundTag();
+            t.putUUID("Id", e.getKey());
+            t.putString("Name", e.getValue().name);
+            t.putDouble("Damage", e.getValue().damage);
+            t.putLong("First", e.getValue().firstHit);
+            list.add(t);
+        }
+        return list;
+    }
+
+    /** Reads {@link #saveDamage}'s list back into {@code map}, in its order. */
+    public static void loadDamage(ListTag list, Map<UUID, Dealt> map) {
+        map.clear();
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag t = list.getCompound(i);
+            if (!t.hasUUID("Id")) continue;
+            map.put(t.getUUID("Id"), new Dealt(t.getString("Name"), t.getDouble("Damage"), t.getLong("First")));
+        }
+    }
+
+    // ---- scope -----------------------------------------------------------------------------------------
+
+    /** The limited scope (at most {@code spearMaxCopies}, one per player) or the unlimited one (plan 2.7). */
+    public static boolean limited(MinecraftServer server) {
+        return SpearRules.limited(server.isDedicatedServer(), WakingConfig.spearLimitOn());
+    }
+
+    // ---- the decision ----------------------------------------------------------------------------------
+
+    /** What one award did: the rules' result, and the copy it created (null when none). */
+    public record Award(SpearRules.Result result, TitanSpearLedger.Copy copy) {
+    }
+
+    /**
+     * A Titan has died (its {@code tickDeath} at {@code t == 1}): decides who gets a spear, once per Titan. The
+     * Titan's UUID goes into the ledger in the same save as the copy it gives, so neither a chunk unload nor a
+     * crash can lose the copy or decide twice.
+     */
+    public static void decide(ServerLevel level, ColossusEntity titan) {
+        if (!titan.isTitan() || !WakingConfig.spear()) return;
+        MinecraftServer server = level.getServer();
+        try {
+            TitanSpearLedger ledger = TitanSpearLedger.get(server);
+            if (!ledger.markDecided(titan.getUUID())) return;
+            award(level, ledger, titan.spearDamage(), limited(server));
+        } catch (RuntimeException e) {
+            WakingWorld.LOGGER.error("the Titan's spear could not be decided", e);
+        }
+    }
+
+    /** Awards one Titan's spear from a damage map, on the world's ledger. */
+    public static Award award(ServerLevel level, Map<UUID, Dealt> map, boolean limited) {
+        return award(level, TitanSpearLedger.get(level.getServer()), map, limited);
+    }
+
+    /**
+     * Awards one Titan's spear from a damage map, on the given ledger: picks the winner by the rules (plan 2.4),
+     * records the copy as PENDING with {@code deliverAfter} = now + {@link #DELIVER_DELAY}, saves, and says so in chat.
+     */
+    public static Award award(ServerLevel level, TitanSpearLedger ledger, Map<UUID, Dealt> map, boolean limited) {
+        MinecraftServer server = level.getServer();
+        List<SpearRules.Entry> entries = new ArrayList<>(map.size());
+        for (Map.Entry<UUID, Dealt> e : map.entrySet()) {
+            Dealt d = e.getValue();
+            entries.add(new SpearRules.Entry(e.getKey(), d.name, d.damage, d.firstHit));
+        }
+        int cap = WakingConfig.spearMaxCopies();
+        SpearRules.Result r = SpearRules.pick(entries, ledger::hasLimitedCopy, limited, ledger.count(), cap,
+                WakingConfig.spearPassDown(), WakingConfig.spearMinShare());
+        ServerLevel home = server.overworld();
+        long now = home.getGameTime();
+        TitanSpearLedger.Copy copy = null;
+        if (r.hasWinner()) {
+            copy = ledger.claim(limited, r.winner().id(), r.winner().name(), cap, now, home.getDayTime() / 24000L, now + DELIVER_DELAY);
+        }
+        saveNow(server);
+        announce(server, r, copy, ledger, cap);
+        if (copy != null) {
+            WakingWorld.LOGGER.info("titan spear {} ({}) claimed by {}: {}", copy.label(), limited ? "limited" : "free",
+                    copy.ownerName(), r.reason());
+        }
+        return new Award(r, copy);
+    }
+
+    private static void announce(MinecraftServer server, SpearRules.Result r, TitanSpearLedger.Copy copy, TitanSpearLedger ledger, int cap) {
+        switch (r.reason()) {
+            case TOP, PASSED -> {
+                if (copy.limited()) {
+                    broadcast(server, "chat.wakingworld.titan_spear.claimed",
+                            Component.translatable("chat.wakingworld.titan_spear.claimed", copy.ownerName(), SpearRules.roman(copy.n()), cap)
+                                    .withStyle(ChatFormatting.LIGHT_PURPLE));
+                } else {
+                    broadcast(server, "chat.wakingworld.titan_spear.claimed_free",
+                            Component.translatable("chat.wakingworld.titan_spear.claimed_free", copy.ownerName(), SpearRules.roman(copy.n()))
+                                    .withStyle(ChatFormatting.LIGHT_PURPLE));
+                }
+                if (r.reason() == SpearRules.Reason.PASSED) {
+                    tell(server, List.of(r.top().id()), "chat.wakingworld.titan_spear.passed",
+                            Component.translatable("chat.wakingworld.titan_spear.passed", copy.ownerName())
+                                    .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+                }
+                if (copy.limited() && ledger.count() >= cap) {
+                    broadcast(server, "chat.wakingworld.titan_spear.last",
+                            Component.translatable("chat.wakingworld.titan_spear.last", cap).withStyle(ChatFormatting.DARK_PURPLE));
+                }
+            }
+            case ALL_CLAIMED -> tell(server, ids(r), "chat.wakingworld.titan_spear.all_claimed",
+                    Component.translatable("chat.wakingworld.titan_spear.all_claimed", cap).withStyle(ChatFormatting.GRAY));
+            case NOBODY -> {
+                // nobody did any damage at all (a /kill, mobs): no line
+                if (!r.ranking().isEmpty()) {
+                    tell(server, ids(r), "chat.wakingworld.titan_spear.nobody",
+                            Component.translatable("chat.wakingworld.titan_spear.nobody").withStyle(ChatFormatting.GRAY));
+                }
+            }
+        }
+    }
+
+    private static List<UUID> ids(SpearRules.Result r) {
+        List<UUID> out = new ArrayList<>();
+        for (SpearRules.Entry e : r.ranking()) out.add(e.id());
+        return out;
+    }
+
+    private static void broadcast(MinecraftServer server, String key, Component line) {
+        note(key);
+        server.getPlayerList().broadcastSystemMessage(line, false);
+    }
+
+    /** A line to each of these players who is online. */
+    private static void tell(MinecraftServer server, List<UUID> who, String key, Component line) {
+        note(key);
+        for (UUID id : who) {
+            ServerPlayer p = server.getPlayerList().getPlayer(id);
+            if (p != null) p.sendSystemMessage(line);
+        }
+    }
+
+    private static void note(String key) {
+        CHAT_LOG.addLast(key);
+        while (CHAT_LOG.size() > CHAT_LOG_MAX) CHAT_LOG.removeFirst();
+    }
+
+    // ---- delivery --------------------------------------------------------------------------------------
+
+    /** Every {@link #DELIVERY_INTERVAL} ticks: pending copies whose time has come go to their online winners. */
+    public static void onServerTick(ServerTickEvent.Post event) {
+        MinecraftServer server = event.getServer();
+        if (server.getTickCount() % DELIVERY_INTERVAL != 0) return;
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        if (!ledger.hasPending()) return;
+        for (ServerPlayer p : List.copyOf(server.getPlayerList().getPlayers())) deliver(server, p);
+    }
+
+    public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p) deliver(p.server, p);
+    }
+
+    public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p) deliver(p.server, p);
+    }
+
+    /**
+     * Gives a player every PENDING copy that is theirs and due. Only to a living, connected player who is not a
+     * spectator, in any dimension: a winner on the respawn screen waits (items given to a dead player are not
+     * carried over when they respawn). The copy becomes DELIVERED with a new token, and the ledger is saved in the
+     * same tick, so a crash can never deliver it twice. Returns how many were given.
+     */
+    public static int deliver(MinecraftServer server, ServerPlayer player) {
+        if (!player.isAlive() || player.hasDisconnected() || player.isSpectator()) return 0;
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        long now = server.overworld().getGameTime();
+        int given = 0;
+        for (TitanSpearLedger.Copy c : ledger.copies()) {
+            if (c.state() != TitanSpearLedger.State.PENDING || !player.getUUID().equals(c.deliverTo()) || now < c.deliverAfter()) continue;
+            boolean late = now - c.deliverAfter() > LATE_AFTER;
+            c.setState(TitanSpearLedger.State.DELIVERED);
+            ledger.rotate(c.limited(), c.n());
+            ledger.markSeen(c, player.getUUID(), player.getGameProfile().getName(), now);
+            ItemStack stack = makeStack(server, c);
+            if (!player.getInventory().add(stack) && !stack.isEmpty()) {
+                dropProtected(player.serverLevel(), player.position(), stack, player.getUUID());
+                player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.full"), true);
+            }
+            saveNow(server);
+            if (late) {
+                note("chat.wakingworld.titan_spear.found_you");
+                player.sendSystemMessage(Component.translatable("chat.wakingworld.titan_spear.found_you", c.label())
+                        .withStyle(ChatFormatting.LIGHT_PURPLE));
+            }
+            WakingWorld.LOGGER.info("titan spear {} delivered to {}", c.label(), player.getGameProfile().getName());
+            given++;
+        }
+        return given;
+    }
+
+    /** A stack of a copy as the ledger has it now: its mark with the current token, and its state. */
+    public static ItemStack makeStack(MinecraftServer server, TitanSpearLedger.Copy c) {
+        ItemStack stack = new ItemStack(WakingItems.TITAN_SPEAR.get());
+        stack.set(WakingComponents.TITAN_SPEAR_MARK.get(), c.mark());
+        stack.set(WakingComponents.TITAN_SPEAR_STATE.get(), stateOf(stack, server));
+        return stack;
+    }
+
+    /** The ledger to disk now (only changed data is written, and the ledger file is small). */
+    public static void saveNow(MinecraftServer server) {
+        server.overworld().getDataStorage().save();
+    }
+
+    // ---- hollow or not ---------------------------------------------------------------------------------
+
+    /**
+     * What a stack is here (plan 2.6). Unlimited scope: always OK. Limited scope: HOLLOW_UNWON without a mark, for
+     * a free copy, or for a number the ledger never issued; HOLLOW_STALE when its token is not the ledger's current
+     * one; else OK.
+     */
+    public static SpearState stateOf(ItemStack stack, MinecraftServer server) {
+        if (!limited(server)) return SpearState.OK;
+        SpearMark m = stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        if (m == null || !m.limited()) return SpearState.HOLLOW_UNWON;
+        TitanSpearLedger.Copy c = TitanSpearLedger.get(server).copy(true, m.n());
+        if (c == null) return SpearState.HOLLOW_UNWON;
+        return c.token() == m.token() ? SpearState.OK : SpearState.HOLLOW_STALE;
+    }
+
+    public static boolean isHollow(ItemStack stack, MinecraftServer server) {
+        return stateOf(stack, server).hollow();
+    }
+
+    /** Writes the stack's state component when it changed (no component counts as OK). */
+    public static void refreshState(ItemStack stack, MinecraftServer server) {
+        SpearState now = stateOf(stack, server);
+        if (stack.getOrDefault(WakingComponents.TITAN_SPEAR_STATE.get(), SpearState.OK) != now) {
+            stack.set(WakingComponents.TITAN_SPEAR_STATE.get(), now);
+        }
+    }
+
+    /**
+     * The copy behind a stack moves: if the stack carries the copy's current token, a new token is drawn, written
+     * into this stack and saved at once. A stale or unmarked stack is left as it is - it never takes the current
+     * token from the real one.
+     */
+    private static void rotateWith(MinecraftServer server, ItemStack stack, ServerPlayer holder) {
+        SpearMark m = stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        TitanSpearLedger.Copy c = m == null ? null : ledger.copy(m.limited(), m.n());
+        if (c != null && c.token() == m.token()) {
+            long token = ledger.rotate(m.limited(), m.n());
+            stack.set(WakingComponents.TITAN_SPEAR_MARK.get(), m.withToken(token));
+            if (holder != null) ledger.markSeen(c, holder.getUUID(), holder.getGameProfile().getName(), server.overworld().getGameTime());
+            saveNow(server);
+        }
+        refreshState(stack, server);
+    }
+
+    // ---- reissue ---------------------------------------------------------------------------------------
+
+    /** {@link #reissue(MinecraftServer, boolean, int, ServerPlayer, String)} with no named operator. */
+    public static TitanSpearLedger.Copy reissue(MinecraftServer server, boolean limited, int n, ServerPlayer target) {
+        return reissue(server, limited, n, target, "the server");
+    }
+
+    /**
+     * The operator's fix for a lost copy, or for a rightful holder left with a stale stack after a crash (plan 2.8):
+     * a fresh stack with the same number and the original engraving, and a new token, which hollows every old stack.
+     * It goes to {@code target}, or (null) to the original owner: now when they can take it, else as PENDING.
+     * Returns the copy, or null when there is no such copy.
+     */
+    public static TitanSpearLedger.Copy reissue(MinecraftServer server, boolean limited, int n, ServerPlayer target, String by) {
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        TitanSpearLedger.Copy c = ledger.copy(limited, n);
+        if (c == null) return null;
+        ledger.rotate(limited, n);
+        UUID to = target != null ? target.getUUID() : c.owner();
+        c.setDeliverTo(to);
+        c.setState(TitanSpearLedger.State.PENDING);
+        c.setDeliverAfter(server.overworld().getGameTime());
+        ledger.setDirty();
+        saveNow(server);
+        String toName = target != null ? target.getGameProfile().getName() : c.ownerName();
+        WakingWorld.LOGGER.info("titan spear {} reissued by {} to {}", c.label(), by, toName);
+        ServerPlayer p = target != null ? target : server.getPlayerList().getPlayer(to);
+        if (p != null) deliver(server, p);
+        return c;
+    }
+
+    // ---- the hand-off (plan 2.3) -----------------------------------------------------------------------
+
+    /** The inventory slot behind a hand: the selected hotbar slot, or the offhand. */
+    public static int slotOf(ServerPlayer player, InteractionHand hand) {
+        return hand == InteractionHand.MAIN_HAND ? player.getInventory().selected : Inventory.SLOT_OFFHAND;
+    }
+
+    /** {@link #takeForThrow(ServerPlayer, InteractionHand, ItemStack)} for whatever spear is in that hand now. */
+    public static ItemStack takeForThrow(ServerPlayer player, InteractionHand hand) {
+        return takeForThrow(player, hand, player.getItemInHand(hand));
+    }
+
+    /**
+     * Takes a spear out of a hand for a throw, so a throw can never duplicate it (in creative too). Finds
+     * {@code expected} by identity in that hand: returns null if the hand is empty, holds another object, or holds
+     * no spear. Else the slot is emptied first, the copy's token is rotated and written into the stack, and the very
+     * same object is returned - never a copy - for the thrown entity to carry. Remember {@link #slotOf} before.
+     */
+    public static ItemStack takeForThrow(ServerPlayer player, InteractionHand hand, ItemStack expected) {
+        ItemStack held = player.getItemInHand(hand);
+        if (held.isEmpty() || held != expected || !held.is(WakingItems.TITAN_SPEAR.get())) return null;
+        player.setItemInHand(hand, ItemStack.EMPTY);
+        rotateWith(player.server, held, player);
+        return held;
+    }
+
+    /**
+     * A thrown spear comes home (plan 2.3): the token is rotated on the way, and the very same stack goes into the
+     * remembered slot if that is empty, else into any free slot. Hands full, it drops at the player's feet through
+     * {@link #dropProtected}, with the action-bar line. A player who is dead or gone gets it at their feet too:
+     * nothing given to a dead player survives the respawn. True when it is in the inventory.
+     */
+    public static boolean giveBack(ServerPlayer player, ItemStack stack, int slot) {
+        if (stack == null || stack.isEmpty()) return false;
+        rotateWith(player.server, stack, player);
+        if (player.isAlive() && !player.hasDisconnected()) {
+            Inventory inv = player.getInventory();
+            boolean slotOk = (slot >= 0 && slot < inv.items.size()) || slot == Inventory.SLOT_OFFHAND;
+            if (slotOk && inv.getItem(slot).isEmpty()) {
+                inv.setItem(slot, stack);
+                return true;
+            }
+            int free = inv.getFreeSlot();
+            if (free >= 0) {
+                inv.setItem(free, stack);
+                return true;
+            }
+            player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.full"), true);
+        }
+        dropProtected(player.serverLevel(), player.position(), stack, player.getUUID());
+        return false;
+    }
+
+    /**
+     * Drops a spear as a protected item (plan 2.9): it cannot burn, blow up or despawn, only {@code owner} may pick
+     * it up (null: anybody), and it lands on {@link #safeGround}. Over a column with no ground at all it floats in
+     * place, so it can never fall out of the world in a loop. The item entity takes the very same stack.
+     */
+    public static ItemEntity dropProtected(ServerLevel level, Vec3 pos, ItemStack stack, UUID owner) {
+        Vec3 at = safeGround(level, pos);
+        ItemEntity item = new ItemEntity(level, at.x, at.y, at.z, stack, 0, 0, 0);
+        item.setDeltaMovement(Vec3.ZERO);
+        item.setDefaultPickUpDelay();
+        item.setInvulnerable(true);
+        item.setUnlimitedLifetime();
+        if (owner != null) item.setTarget(owner);
+        if (!solidColumn(level, at.x, at.z) || at.y < level.getMinBuildHeight()) item.setNoGravity(true);
+        level.addFreshEntity(item);
+        return item;
+    }
+
+    /**
+     * The one void fallback used everywhere (plan 2.3): where a spear may safely lie near {@code pos}.
+     * <ol>
+     *   <li>In the world with ground somewhere under it: the point itself.</li>
+     *   <li>Else the nearest ground within 48 blocks ({@link VoidGuard#nearestGround}) - for a point under the world
+     *       floor that is the surface of its own column.</li>
+     *   <li>Else in the End the exit portal island (it always exists; the End's spawn point is over the void until
+     *       somebody has come through a portal), elsewhere the world spawn, on top of the ground there.</li>
+     *   <li>If even that column has no solid block, that point anyway: the caller makes the item float.</li>
+     * </ol>
+     */
+    public static Vec3 safeGround(ServerLevel level, Vec3 pos) {
+        if (pos.y >= level.getMinBuildHeight() && solidColumn(level, pos.x, pos.z)) return pos;
+        Vec3 near = VoidGuard.nearestGround(level, pos, 48, null);
+        if (near != null) return near;
+        BlockPos column = level.dimension() == Level.END ? EndPodiumFeature.getLocation(BlockPos.ZERO) : level.getSharedSpawnPos();
+        BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, column);
+        return new Vec3(top.getX() + 0.5, Math.max(top.getY(), level.getMinBuildHeight()) + 1, top.getZ() + 0.5);
+    }
+
+    /** True when the column holds ground to land on. */
+    private static boolean solidColumn(ServerLevel level, double x, double z) {
+        return VoidGuard.groundUnder(level, x, z);
+    }
+}

@@ -24,6 +24,13 @@ public final class WakingConfig {
     private static final ModConfigSpec.ConfigValue<String> VOICE_MODEL;
     private static final ModConfigSpec.BooleanValue DRAGON_EGG_INDESTRUCTIBLE;
     private static final ModConfigSpec.BooleanValue DRAGON_EGG_EVERY_DRAGON;
+    private static final ModConfigSpec.BooleanValue SPEAR;
+    private static final ModConfigSpec.IntValue SPEAR_MAX_COPIES;
+    private static final ModConfigSpec.ConfigValue<String> SPEAR_LIMIT_ON;
+    private static final ModConfigSpec.BooleanValue SPEAR_PASS_DOWN;
+    private static final ModConfigSpec.DoubleValue SPEAR_MIN_SHARE;
+    private static final ModConfigSpec.IntValue SPEAR_COOLDOWN;
+    private static final ModConfigSpec.BooleanValue SPEAR_RIFT_HITS_PLAYERS;
     private static final ModConfigSpec.BooleanValue TITAN_NEEDS_SIGIL;
     private static final ModConfigSpec.BooleanValue TITAN_NEEDS_EGG;
     private static final ModConfigSpec.IntValue RITE_EMBERS;
@@ -189,6 +196,23 @@ public final class WakingConfig {
                 "and one that falls into the void is set back on the island it fell from.").define("dragonEggIndestructible", true);
         DRAGON_EGG_EVERY_DRAGON = b.comment("On: every Ender Dragon that dies leaves an egg on the podium if none lies there, not only the first (vanilla) - so a lost egg can be replaced.")
                 .define("dragonEggEveryDragon", true);
+        SPEAR = b.comment("The Titan's Void Spear: each Titan that falls gives one to the player who did the most damage to it.",
+                "Off: no Titan gives one; the copies already won keep working.").define("spear", true);
+        SPEAR_MAX_COPIES = b.comment("How many spears may ever be won where the limit applies (see spearLimitOn). Each is numbered (I/5 ...),",
+                "one per player, and a lost copy does not give its number back.").defineInRange("spearMaxCopies", 5, 1, 100);
+        SPEAR_LIMIT_ON = b.comment("Where spearMaxCopies applies. dedicated: on a dedicated server; singleplayer and LAN worlds give one for",
+                        "every Titan. always: everywhere, LAN too. never: nowhere.")
+                // an ArrayList, not List.of: a config missing this key is corrected by asking the list about null
+                .defineInList("spearLimitOn", "dedicated", new java.util.ArrayList<>(java.util.Arrays.asList("dedicated", "always", "never")));
+        SPEAR_PASS_DOWN = b.comment("A top player who already carries a spear passes this one to the next player who did at least",
+                "spearMinShare of the damage. Off: only the top player can win it, and a fight whose top player has one gives none.")
+                .define("spearPassDown", true);
+        SPEAR_MIN_SHARE = b.comment("The share of all the players' damage needed to win a passed-down spear (0.1 = a tenth).")
+                .defineInRange("spearMinShare", 0.10, 0.0, 1.0);
+        SPEAR_COOLDOWN = b.comment("Seconds before the spear can be thrown again after a throw.")
+                .defineInRange("spearCooldown", 8, 2, 60);
+        SPEAR_RIFT_HITS_PLAYERS = b.comment("The spear's void rift pulls and its burst hurts other players too (only with PvP on).")
+                .define("spearRiftHitsPlayers", false);
         b.pop();
         b.push("cataclysms");
         METEOR_SHOWERS = b.comment("The Falling Sky: on a rare night the stars come down around whoever is out in the open.",
@@ -750,6 +774,37 @@ public final class WakingConfig {
 
     public static boolean dragonEggEveryDragon() {
         return loaded() ? DRAGON_EGG_EVERY_DRAGON.get() : true;
+    }
+
+    /** The Titan gives spears at all (false with no config loaded, like every switch). */
+    public static boolean spear() {
+        return loaded() && SPEAR.get();
+    }
+
+    public static int spearMaxCopies() {
+        return loaded() ? SPEAR_MAX_COPIES.get() : 5;
+    }
+
+    /** dedicated, always or never: where spearMaxCopies applies (titanspear.SpearRules.limited). */
+    public static String spearLimitOn() {
+        return loaded() ? SPEAR_LIMIT_ON.get() : "dedicated";
+    }
+
+    public static boolean spearPassDown() {
+        return loaded() ? SPEAR_PASS_DOWN.get() : true;
+    }
+
+    public static double spearMinShare() {
+        return loaded() ? SPEAR_MIN_SHARE.get() : 0.10;
+    }
+
+    /** Seconds of item cooldown after a throw. */
+    public static int spearCooldown() {
+        return loaded() ? SPEAR_COOLDOWN.get() : 8;
+    }
+
+    public static boolean spearRiftHitsPlayers() {
+        return loaded() ? SPEAR_RIFT_HITS_PLAYERS.get() : false;
     }
 
     public static int collapseBlocks() {

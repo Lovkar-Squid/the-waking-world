@@ -37,7 +37,104 @@ public class HeadlessCheck {
         checkPoseTransform(body);
         checkPosedBody(body);
         checkShelter();
+        checkSpearRules();
         System.out.println("OK");
+    }
+
+    /**
+     * The Titan's Void Spear without a game (titanspear.SpearRules): the Roman numerals on the copies, where the cap
+     * applies (plan 2.7), and who wins (plan 2.4). The probe tools/titanspear covers the same on a server.
+     */
+    private static void checkSpearRules() {
+        // numerals: every number 1-3999 goes out and comes back through a parser of our own, and no two look alike
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int n = 1; n <= 3999; n++) {
+            String r = me.lovkar.wakingworld.titanspear.SpearRules.roman(n);
+            if (parseRoman(r) != n) throw new IllegalStateException("roman(" + n + ") = " + r + " reads back as " + parseRoman(r));
+            if (!seen.add(r)) throw new IllegalStateException("roman(" + n + ") = " + r + " twice");
+        }
+        String[] fixed = {"I", "II", "III", "IV", "V", "IX", "XIV", "XL", "XCIX", "CDXLIV", "MCMXCIX", "MMMCMXCIX"};
+        int[] fixedN = {1, 2, 3, 4, 5, 9, 14, 40, 99, 444, 1999, 3999};
+        for (int i = 0; i < fixed.length; i++) {
+            String r = me.lovkar.wakingworld.titanspear.SpearRules.roman(fixedN[i]);
+            if (!fixed[i].equals(r)) throw new IllegalStateException("roman(" + fixedN[i] + ") = " + r + ", not " + fixed[i]);
+        }
+        System.out.println("spear rules: roman 1-3999 round trip, roman(4) = " + me.lovkar.wakingworld.titanspear.SpearRules.roman(4));
+
+        // where the cap applies: the table in plan 2.7
+        String[] limitOn = {"dedicated", "dedicated", "always", "always", "never", "never"};
+        boolean[] dedicated = {true, false, true, false, true, false};
+        boolean[] want = {true, false, true, true, false, false};
+        for (int i = 0; i < limitOn.length; i++) {
+            boolean got = me.lovkar.wakingworld.titanspear.SpearRules.limited(dedicated[i], limitOn[i]);
+            if (got != want[i]) {
+                throw new IllegalStateException("limited(" + (dedicated[i] ? "dedicated" : "integrated") + ", " + limitOn[i] + ") = " + got);
+            }
+        }
+        System.out.println("spear rules: limited table dedicated/integrated x dedicated/always/never OK");
+
+        // who wins
+        java.util.UUID a = new java.util.UUID(0, 1), b = new java.util.UUID(0, 2), c = new java.util.UUID(0, 3);
+        java.util.Set<java.util.UUID> none = java.util.Set.of();
+        spearCase("top wins", java.util.List.of(spear(a, 30, 5), spear(b, 50, 9), spear(c, 20, 1)), none, true, 0, 5, true, 0.10,
+                "TOP", b);
+        spearCase("tie goes to the earlier first hit", java.util.List.of(spear(a, 40, 9), spear(b, 40, 3)), none, true, 0, 5, true, 0.10,
+                "TOP", b);
+        spearCase("top has one: passes to #2 at a 10% share", java.util.List.of(spear(a, 90, 1), spear(b, 10, 2)), java.util.Set.of(a),
+                true, 1, 5, true, 0.10, "PASSED", b);
+        spearCase("top has one: #2 at 5% is not enough", java.util.List.of(spear(a, 95, 1), spear(b, 5, 2)), java.util.Set.of(a),
+                true, 1, 5, true, 0.10, "NOBODY", null);
+        spearCase("top has one: passes over #2 who has one too, to #3", java.util.List.of(spear(a, 60, 1), spear(b, 25, 2), spear(c, 15, 3)),
+                java.util.Set.of(a, b), true, 2, 5, true, 0.10, "PASSED", c);
+        spearCase("top has one, pass-down off", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)), java.util.Set.of(a),
+                true, 1, 5, false, 0.10, "NOBODY", null);
+        spearCase("cap reached", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)), none, true, 5, 5, true, 0.10,
+                "ALL_CLAIMED", null);
+        spearCase("unlimited: top wins although top has one", java.util.List.of(spear(a, 70, 1), spear(b, 30, 2)), java.util.Set.of(a),
+                false, 5, 5, true, 0.10, "TOP", a);
+        spearCase("no damage at all", java.util.List.of(), none, true, 0, 5, true, 0.10, "NOBODY", null);
+        spearCase("no damage, but a player in the map with 0", java.util.List.of(spear(a, 0, 1)), none, true, 0, 5, true, 0.10,
+                "NOBODY", null);
+    }
+
+    private static me.lovkar.wakingworld.titanspear.SpearRules.Entry spear(java.util.UUID id, double damage, long first) {
+        return new me.lovkar.wakingworld.titanspear.SpearRules.Entry(id, "p" + id.getLeastSignificantBits(), damage, first);
+    }
+
+    private static void spearCase(String name, java.util.List<me.lovkar.wakingworld.titanspear.SpearRules.Entry> entries,
+                                  java.util.Set<java.util.UUID> hasCopy, boolean limited, int claimed, int cap, boolean passDown,
+                                  double minShare, String wantReason, java.util.UUID wantWinner) {
+        me.lovkar.wakingworld.titanspear.SpearRules.Result r = me.lovkar.wakingworld.titanspear.SpearRules.pick(
+                entries, hasCopy::contains, limited, claimed, cap, passDown, minShare);
+        java.util.UUID winner = r.winner() == null ? null : r.winner().id();
+        boolean ok = r.reason().name().equals(wantReason) && java.util.Objects.equals(winner, wantWinner);
+        String got = r.reason() + (r.winner() == null ? "" : " " + r.winner().name());
+        System.out.println("spear rules: pick " + name + ": " + got + (ok ? "" : " (wanted " + wantReason + ")"));
+        if (!ok) throw new IllegalStateException("spear rules: pick " + name + " gave " + got + ", wanted " + wantReason + " " + wantWinner);
+    }
+
+    /** Reads a Roman numeral (the test's own parser, independent of SpearRules). */
+    private static int parseRoman(String s) {
+        int total = 0;
+        for (int i = 0; i < s.length(); i++) {
+            int v = romanValue(s.charAt(i));
+            int next = i + 1 < s.length() ? romanValue(s.charAt(i + 1)) : 0;
+            total += v < next ? -v : v;
+        }
+        return total;
+    }
+
+    private static int romanValue(char ch) {
+        return switch (ch) {
+            case 'I' -> 1;
+            case 'V' -> 5;
+            case 'X' -> 10;
+            case 'L' -> 50;
+            case 'C' -> 100;
+            case 'D' -> 500;
+            case 'M' -> 1000;
+            default -> throw new IllegalStateException("not a Roman numeral: " + ch);
+        };
     }
 
     /**
