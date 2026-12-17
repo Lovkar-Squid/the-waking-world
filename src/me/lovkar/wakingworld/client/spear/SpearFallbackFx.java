@@ -367,9 +367,12 @@ public final class SpearFallbackFx {
             RandomSource shape = RandomSource.create(seed + age);
             float d = density();
             if (age <= SpearMotion.SLAM_LIFT_END) {
+                // our white embers are the column; a vanilla end rod is only an accent (plan 2 section 6.1)
                 for (int i = 0; i < Math.round(3 * d); i++) {
                     double a = shape.nextDouble() * Math.PI * 2.0;
-                    level.addParticle(ParticleTypes.END_ROD, p.x + Math.cos(a) * 0.7, p.y + shape.nextDouble() * 1.6, p.z + Math.sin(a) * 0.7, 0.0, 0.12, 0.0);
+                    double x = p.x + Math.cos(a) * 0.7, y = p.y + shape.nextDouble() * 1.6, z = p.z + Math.sin(a) * 0.7;
+                    if (i == 2) level.addParticle(ParticleTypes.END_ROD, x, y, z, 0.0, 0.12, 0.0);
+                    else level.addParticle(WakingParticles.ember(WHITE, 0.35F), x, y, z, 0.0, 0.12, 0.0);
                 }
             } else if (age <= SpearMotion.SLAM_HANG_END) {
                 Vec3 tip = p.add(0.0, e.getBbHeight() + 0.6, 0.0);

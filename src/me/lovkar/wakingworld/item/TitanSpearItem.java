@@ -346,8 +346,10 @@ public class TitanSpearItem extends Item implements IItemExtension {
     /** The chain flies at once; what the ray found decides the cooldown: the full one, or 2 seconds for a miss (plan 2.1). */
     private void releaseChain(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
         Chain.Run run = Chain.start(server, player);
+        int full = Ability.CHAIN.cooldownTicks();
+        // a miss is never dearer than a hit, even with spearChainCooldown set below 2 seconds
         spend(server, inHand(player, hand, stack), Ability.CHAIN,
-                run.state() == Chain.State.MISS ? Ability.CHAIN_MISS_COOLDOWN_TICKS : Ability.CHAIN.cooldownTicks());
+                run.state() == Chain.State.MISS ? Math.min(Ability.CHAIN_MISS_COOLDOWN_TICKS, full) : full);
     }
 
     /** The slam (the refusals, ground included, are in {@link #refusal}); the holder's own client does the leaping. */

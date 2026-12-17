@@ -49,6 +49,12 @@ public final class SpearMotionClient {
     }
 
     private static Mode mode = Mode.NONE;
+    /**
+     * The player object the motion was started for. A respawn, a change of dimension or a new world gives the client a new
+     * {@link LocalPlayer}; the server has dropped the skill by then, so what was running here (or waiting for the chain's packet)
+     * is forgotten rather than carried on in another place.
+     */
+    private static LocalPlayer owner;
 
     // the dash
     private static Vec3 dir = Vec3.ZERO;
@@ -106,6 +112,7 @@ public final class SpearMotionClient {
         Minecraft mc = Minecraft.getInstance();
         if (!(player instanceof LocalPlayer me) || me != mc.player || busy()) return;
         mode = Mode.DASH;
+        owner = me;
         dir = direction;
         length = blocks;
         tick = 0;
@@ -122,6 +129,7 @@ public final class SpearMotionClient {
         if (!(player instanceof LocalPlayer me) || me != mc.player || busy()) return;
         chainWaiting = true;
         sinceRelease = 0;
+        owner = me;
     }
 
     /**
@@ -146,6 +154,7 @@ public final class SpearMotionClient {
         int elapsed = chainWaiting ? sinceRelease : 0;
         grappleDelay = Math.max(0, fx.ticks()[0] - elapsed);
         chainWaiting = false;
+        owner = mc.player;
     }
 
     /** The server let the chain go (or it ran out): the grapple ends with what is left of its speed, halved. */
@@ -192,6 +201,7 @@ public final class SpearMotionClient {
         Minecraft mc = Minecraft.getInstance();
         if (!(player instanceof LocalPlayer me) || me != mc.player || busy()) return;
         mode = Mode.SLAM;
+        owner = me;
         slamTick = 0;
         fov = false;
         SpearFallbackFx.slam(me.getId(), me.getRandom().nextLong(), true);
@@ -225,6 +235,14 @@ public final class SpearMotionClient {
     private static void onPlayerTick(PlayerTickEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
         if (!(event.getEntity() instanceof LocalPlayer me) || me != mc.player) return;
+        if (owner != null && owner != me) {
+            // a new player object (respawn, another dimension, another world): nothing of the old one's motion carries over
+            owner = null;
+            mode = Mode.NONE;
+            chainWaiting = false;
+            grappleDelay = -1;
+            grappleFovTick = -1;
+        }
         if (fov && ++fovTick > FOV_TICKS) fov = false;
         if (grappleFovTick >= 0) grappleFovTick++;
         if (fovDown > 0 && mode != Mode.GRAPPLE) fovDown--;
