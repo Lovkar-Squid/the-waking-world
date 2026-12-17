@@ -15,7 +15,10 @@ import me.lovkar.wakingworld.titanspear.TitanSpears;
 import me.lovkar.wakingworld.titanspear.SpearMotion;
 import me.lovkar.wakingworld.titanspear.SpearSkills;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
+import me.lovkar.wakingworld.titanspear.skill.Chain;
 import me.lovkar.wakingworld.titanspear.skill.Dash;
+import me.lovkar.wakingworld.titanspear.skill.Skill;
+import me.lovkar.wakingworld.titanspear.skill.Slam;
 import me.lovkar.wakingworld.titanspear.skill.Volley;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.Holder;
@@ -189,14 +192,30 @@ public class TitanSpearItem extends Item implements IItemExtension {
         SpearPower power = level instanceof ServerLevel server ? TitanSpears.powerOf(stack, server.getServer()) : mirror(stack);
         if (power.holder().isPresent() && !power.holder().get().equals(player.getUUID())) return "chat.wakingworld.titan_spear.foreign";
         if (!power.has(ability) || !ability.fires()) return "chat.wakingworld.titan_spear.locked";
-        // the dash is a lunge on the ground or in the air; a saddle or an elytra would only fight it (plan 2 section 4.2)
-        if (ability == Ability.DASH && (player.isPassenger() || player.isFallFlying())) return "chat.wakingworld.titan_spear.riding";
+        // the dash, the chain and the slam move the holder; a saddle or an elytra would only fight them (plan 2 sections 4.2, 4.4, 4.5)
+        if (movesHolder(ability) && (player.isPassenger() || player.isFallFlying())) return "chat.wakingworld.titan_spear.riding";
+        if (ability == Ability.SLAM && player.getAbilities().flying) return "chat.wakingworld.titan_spear.riding";
         long now = level instanceof ServerLevel server ? TitanSpears.now(server.getServer()) : level.getGameTime();
-        return switch (stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).check(ability, now)) {
+        String cooling = switch (stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).check(ability, now)) {
             case BUSY -> "chat.wakingworld.titan_spear.busy";
             case COOLING -> "chat.wakingworld.titan_spear.cooling";
             case OK -> null;
         };
+        if (cooling != null) return cooling;
+        // mid-ability: a grapple or a slam still going on on the server holds back the next moving ability (its fall-protection tail does not)
+        if (movesHolder(ability) && level instanceof ServerLevel) {
+            for (Skill running : SpearSkills.of(player.getUUID())) if (running.moving()) return "chat.wakingworld.titan_spear.busy";
+        }
+        // the slam needs something to land on: ground (or water) within 40 blocks below, and neither water nor lava round the feet
+        if (ability == Ability.SLAM && (Slam.inWater(level, player) || Slam.inLava(level, player) || !Slam.groundBelow(level, player))) {
+            return "chat.wakingworld.titan_spear.no_ground";
+        }
+        return null;
+    }
+
+    /** The abilities that move the holder: the dash, the chain (a grapple or a reel) and the slam. */
+    public static boolean movesHolder(Ability ability) {
+        return ability == Ability.DASH || ability == Ability.CHAIN || ability == Ability.SLAM;
     }
 
     /** The ability a use in this hand fires: the selected one in the main hand; an off-hand spear only throws. */
@@ -237,6 +256,7 @@ public class TitanSpearItem extends Item implements IItemExtension {
             case "chat.wakingworld.titan_spear.busy" -> Component.translatable("chat.wakingworld.titan_spear.busy");
             case "chat.wakingworld.titan_spear.riding" -> Component.translatable("chat.wakingworld.titan_spear.riding");
             case "chat.wakingworld.titan_spear.no_room" -> Component.translatable("chat.wakingworld.titan_spear.no_room");
+            case "chat.wakingworld.titan_spear.no_ground" -> Component.translatable("chat.wakingworld.titan_spear.no_ground");
             default -> Component.translatable("chat.wakingworld.titan_spear.cooling");
         };
         player.displayClientMessage(line, true);
@@ -261,18 +281,20 @@ public class TitanSpearItem extends Item implements IItemExtension {
         if (getUseDuration(stack, entity) - timeLeft < ability.minCharge()) return;
         if (hollow(stack)) {
             refuseHollow(level, player);
-            if (ability == Ability.DASH) SpearSkills.abort(player);
+            if (movesHolder(ability)) SpearSkills.abort(player);
             return;
         }
         String refused = refusal(level, player, stack, ability);
         if (refused != null) {
             refuse(player, refused);
-            if (ability == Ability.DASH) SpearSkills.abort(player);
+            if (movesHolder(ability)) SpearSkills.abort(player);
             return;
         }
         switch (ability) {
             case DASH -> releaseDash(server, player, hand, stack);
             case VOLLEY -> releaseVolley(server, player, hand, stack);
+            case CHAIN -> releaseChain(server, player, hand, stack);
+            case SLAM -> releaseSlam(server, player, hand, stack);
             default -> releaseThrow(server, player, hand, stack, ability);
         }
     }
@@ -298,8 +320,12 @@ public class TitanSpearItem extends Item implements IItemExtension {
 
     /** Writes the ability's cooldown and the global lock onto the stack that fired it. */
     private static void spend(ServerLevel server, ItemStack onStack, Ability ability) {
+        spend(server, onStack, ability, ability.cooldownTicks());
+    }
+
+    private static void spend(ServerLevel server, ItemStack onStack, Ability ability, int cooldownTicks) {
         onStack.set(WakingComponents.TITAN_SPEAR_READY.get(), onStack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE)
-                .used(ability, TitanSpears.now(server.getServer()), ability.cooldownTicks()));
+                .used(ability, TitanSpears.now(server.getServer()), cooldownTicks));
     }
 
     private void releaseDash(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
@@ -317,18 +343,41 @@ public class TitanSpearItem extends Item implements IItemExtension {
         Volley.start(server, player);
     }
 
+    /** The chain flies at once; what the ray found decides the cooldown: the full one, or 2 seconds for a miss (plan 2.1). */
+    private void releaseChain(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        Chain.Run run = Chain.start(server, player);
+        spend(server, inHand(player, hand, stack), Ability.CHAIN,
+                run.state() == Chain.State.MISS ? Ability.CHAIN_MISS_COOLDOWN_TICKS : Ability.CHAIN.cooldownTicks());
+    }
+
+    /** The slam (the refusals, ground included, are in {@link #refusal}); the holder's own client does the leaping. */
+    private void releaseSlam(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        spend(server, inHand(player, hand, stack), Ability.SLAM);
+        Slam.start(server, player);
+    }
+
     /**
-     * Client side of a release: only the Dash does anything here. The holder's own client moves him (the server never sets his
-     * velocity), so it runs the same plan from the same synced components; if the server then refuses, it sends an ABORT.
+     * Client side of a release: only the abilities that move the holder do anything here. The holder's own client moves him (the
+     * server never sets his velocity), so it runs the same plan from the same synced components; if the server then refuses, it
+     * sends an ABORT. The Dash and the Slam start at once; the Chain only notes the release, and is moved when the server's packet
+     * says what the ray found.
      */
     private void clientRelease(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
         if (!(entity instanceof Player player) || hollow(stack)) return;
         Ability ability = abilityIn(player.getUsedItemHand(), stack);
-        if (ability != Ability.DASH || getUseDuration(stack, entity) - timeLeft < ability.minCharge()) return;
+        if (!movesHolder(ability) || getUseDuration(stack, entity) - timeLeft < ability.minCharge()) return;
         if (refusal(level, player, stack, ability) != null) return;
-        Dash.Plan plan = Dash.plan(level, player);
-        if (plan.length() < SpearMotion.MIN_DASH) return;
-        WakingWorld.hooks.spearDash(player, plan.start(), plan.dir(), plan.length());
+        switch (ability) {
+            case DASH -> {
+                Dash.Plan plan = Dash.plan(level, player);
+                if (plan.length() < SpearMotion.MIN_DASH) return;
+                WakingWorld.hooks.spearDash(player, plan.start(), plan.dir(), plan.length());
+            }
+            case CHAIN -> WakingWorld.hooks.spearChainReleased(player);
+            case SLAM -> WakingWorld.hooks.spearSlam(player);
+            default -> {
+            }
+        }
     }
 
     /**

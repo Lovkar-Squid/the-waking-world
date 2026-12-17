@@ -15,9 +15,9 @@ public enum Ability {
     /** Awakening II. */
     VOLLEY("shard_volley", 8, 7, 0xE6D4FF, 2, true),
     /** Awakening III. */
-    CHAIN("void_chain", 6, 8, 0x6B2FD8, 3, false),
+    CHAIN("void_chain", 6, 8, 0x6B2FD8, 3, true),
     /** Awakening IV. White at the start of the leap, this violet at the impact. */
-    SLAM("sky_slam", 12, 12, 0xB266FF, 4, false);
+    SLAM("sky_slam", 12, 12, 0xB266FF, 4, true);
 
     /** How many abilities there are: the length of {@link SpearReady#readyAt()} and of the unlock mask. */
     public static final int COUNT = 5;
@@ -75,7 +75,7 @@ public enum Ability {
         return awakening;
     }
 
-    /** True when the item fires it: the Rift, the Dash and the Volley are built; the Chain and the Slam still answer "locked". */
+    /** True when the item fires it: all five are built (a spear that has not awakened one still answers "locked", from the ledger). */
     public boolean fires() {
         return fires;
     }
