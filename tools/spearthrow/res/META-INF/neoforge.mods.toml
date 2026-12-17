@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="wwspearthrow"
+version="1.0.0"
+displayName="Waking World Titan's Void Spear test (throw, rift and return)"
+description="Headless test: does the thrown spear fly, hit, open its rift, pull, burst and come home with the right numbers, and does it survive an owner who is gone, a save in every state and the void?"
+[[dependencies.wwspearthrow]]
+modId="wakingworld"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="SERVER"

@@ -1,7 +1,9 @@
 package me.lovkar.wakingworld.item;
 
+import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.SpearGuard;
 import me.lovkar.wakingworld.titanspear.SpearMark;
@@ -14,8 +16,11 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlotGroup;
@@ -27,6 +32,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
@@ -42,7 +48,8 @@ import java.util.List;
 /**
  * The Titan's Void Spear: the Titan's prize, numbered and engraved with its winner's name (plan 2.6). In the
  * hand it is a melee weapon with reach and a wide sweep (plan 2.2), and it cannot be destroyed (plan 2.9): no
- * durability, no fire or lava or void for its item entity, no shulker box. The throw and the rift come later.
+ * durability, no fire or lava or void for its item entity, no shulker box. Held right-click it is thrown
+ * ({@link ThrownTitanSpear}, plan 2.3): a trident's wind-up, then the rift and the way home.
  *
  * <p>It names {@link IItemExtension} itself: this mod compiles against the unpatched Minecraft jar, where
  * {@code Item} does not yet carry NeoForge's hooks (at run time it does, and this adds nothing).</p>
@@ -57,6 +64,11 @@ public class TitanSpearItem extends Item implements IItemExtension {
             net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, "titan_spear_reach");
     public static final net.minecraft.resources.ResourceLocation SWEEP_ID =
             net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, "titan_spear_sweep");
+
+    /** A release with fewer ticks held than this does nothing, as for a trident. */
+    public static final int MIN_CHARGE = 10;
+    /** Held this long at most, as a trident (the player is released long before). */
+    public static final int USE_DURATION = 72000;
 
     /** Test seams: how many hits and sweeps the hit effect ran for (server side). */
     public static int effectHits, effectSweeps;
@@ -130,6 +142,66 @@ public class TitanSpearItem extends Item implements IItemExtension {
         } else {
             level.playSound(null, tx, ty, tz, WakingSounds.SPEAR_HIT.get(), SoundSource.PLAYERS, 0.9F, 0.9F + level.random.nextFloat() * 0.2F);
         }
+    }
+
+    // ---- the throw (plan 2.3) -------------------------------------------------------------------------------
+
+    /** The vanilla raised-arm pose, in first and third person. */
+    @Override
+    public UseAnim getUseAnimation(ItemStack stack) {
+        return UseAnim.SPEAR;
+    }
+
+    @Override
+    public int getUseDuration(ItemStack stack, LivingEntity entity) {
+        return USE_DURATION;
+    }
+
+    /**
+     * Starts the wind-up, unless the spear is on cooldown or hollow. A hollow copy is judged only from the synced state
+     * component, so the client never plays the wind-up for a throw the server will refuse; the server tells the
+     * player why. A cooldown has no line: the item's own overlay shows it.
+     */
+    @Override
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (hollow(stack)) {
+            refuseHollow(level, player);
+            return InteractionResultHolder.fail(stack);
+        }
+        if (player.getCooldowns().isOnCooldown(this)) return InteractionResultHolder.fail(stack);
+        player.startUsingItem(hand);
+        return InteractionResultHolder.consume(stack);
+    }
+
+    private static void refuseHollow(Level level, Player player) {
+        if (!level.isClientSide) player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.hollow"), true);
+    }
+
+    /**
+     * The release: after {@link #MIN_CHARGE} ticks held the stack leaves the inventory (in creative too, through
+     * {@link TitanSpears#takeForThrow}, so a throw can never duplicate it), flies out at 2.5 blocks a tick, and the item
+     * goes on cooldown for {@code spearCooldown} seconds.
+     */
+    @Override
+    public void releaseUsing(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
+        if (!(level instanceof ServerLevel server) || !(entity instanceof ServerPlayer player)) return;
+        if (getUseDuration(stack, entity) - timeLeft < MIN_CHARGE) return;
+        if (hollow(stack)) {
+            refuseHollow(level, player);
+            return;
+        }
+        if (player.getCooldowns().isOnCooldown(this)) return;
+        InteractionHand hand = player.getUsedItemHand();
+        int slot = TitanSpears.slotOf(player, hand);
+        ItemStack taken = TitanSpears.takeForThrow(player, hand, stack);
+        if (taken == null) return;
+        ThrownTitanSpear spear = new ThrownTitanSpear(server, player, taken, slot);
+        spear.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0F, ThrownTitanSpear.SPEED, 0.0F);
+        server.addFreshEntity(spear);
+        server.playSound(null, player.getX(), player.getY(), player.getZ(), WakingSounds.SPEAR_THROW.get(), SoundSource.PLAYERS, 1.0F,
+                0.95F + server.random.nextFloat() * 0.1F);
+        player.getCooldowns().addCooldown(this, WakingConfig.spearCooldown() * 20);
     }
 
     // ---- enchanting (plan 2.2) ----------------------------------------------------------------------------

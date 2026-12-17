@@ -926,6 +926,8 @@
   "entity.wakingworld.dark_mage.ward.held": "The ward holds. %s of its stones are not like the others.",
   "entity.wakingworld.dark_mage.ward.keystone": "%s to go.",
   "entity.wakingworld.dark_mage.called": "%s calls the tower's own up out of the floor.",
+  "death.attack.wakingworld.void_rift": "%1$s was torn apart by a void rift",
+  "death.attack.wakingworld.void_rift.player": "%1$s was torn apart by %2$s's void rift",
   "item.wakingworld.signal_horn": "Signal Horn",
   "item.wakingworld.signal_horn.tooltip": "Blow it and the nearest kingdom with engines throws at what you are looking at.",
   "item.wakingworld.signal_horn.tooltip.2": "They must have built catapults, be in reach, and not be angry with you.",

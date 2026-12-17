@@ -1,0 +1,14 @@
+[features]
+	colossi = true
+	titan = true
+	# no cataclysm may start on its own in the middle of the test
+	cataclysms = false
+[titan]
+	# the defaults (plan 2.11), written out so the probe tests exactly these
+	spear = true
+	spearMaxCopies = 5
+	spearLimitOn = "dedicated"
+	spearPassDown = true
+	spearMinShare = 0.1
+	spearCooldown = 8
+	spearRiftHitsPlayers = false

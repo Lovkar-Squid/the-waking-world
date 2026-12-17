@@ -211,6 +211,8 @@ public final class WakingWorldClient {
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(WakingWorld.COLOSSUS.get(), ColossusRenderer::new);
         event.registerEntityRenderer(WakingWorld.THROWN_MASS.get(), ThrownMassRenderer::new);
+        // a placeholder until the spear gets its own look (C4): nothing is drawn, nothing crashes
+        event.registerEntityRenderer(WakingWorld.TITAN_SPEAR.get(), net.minecraft.client.renderer.entity.NoopRenderer::new);
         event.registerEntityRenderer(WakingWorld.METEOR.get(), MeteorRenderer::new);
         event.registerEntityRenderer(WakingWorld.TORNADO.get(), TornadoRenderer::new);
         event.registerEntityRenderer(WakingWorld.RUBBLE.get(), net.minecraft.client.renderer.entity.FallingBlockRenderer::new);

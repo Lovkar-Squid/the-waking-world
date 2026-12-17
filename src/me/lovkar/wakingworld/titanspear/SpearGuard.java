@@ -1,6 +1,7 @@
 package me.lovkar.wakingworld.titanspear;
 
 import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.item.WakingItems;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -91,19 +92,28 @@ public final class SpearGuard {
     // ---- a copy that is gone -----------------------------------------------------------------------------
 
     /**
-     * An item entity with the current copy's stack leaves the world for good (killed, discarded by a command or
-     * another mod): the copy is LOST, with where and when, and the operator is told in the log. A chunk unloading, a
-     * dimension change, a pickup and every hand-off (which empty the stack first) never count. The thrown spear of
-     * the throw chunk is handled the same way when it joins.
+     * An item entity, or a thrown spear, with the current copy's stack leaves the world for good (killed, discarded by
+     * a command or another mod): the copy is LOST, with where and when, and the operator is told in the log. A chunk
+     * unloading, a dimension change, a pickup and every hand-off (which empty the stack first) never count.
      */
     public static void onLeave(EntityLeaveLevelEvent event) {
-        if (!(event.getLevel() instanceof ServerLevel level) || !(event.getEntity() instanceof ItemEntity item)) return;
-        ItemStack stack = item.getItem();
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        ItemStack stack;
+        Entity.RemovalReason why;
+        if (event.getEntity() instanceof ItemEntity item) {
+            stack = item.getItem();
+            why = item.getRemovalReason();
+        } else if (event.getEntity() instanceof ThrownTitanSpear thrown) {
+            // the thrown spear sets its own stack to EMPTY before every hand-off, so only a removal from outside counts
+            stack = thrown.getStack();
+            why = thrown.getRemovalReason();
+        } else {
+            return;
+        }
         if (!isSpear(stack)) return;
-        Entity.RemovalReason why = item.getRemovalReason();
         if (why == null || why == Entity.RemovalReason.UNLOADED_TO_CHUNK || why == Entity.RemovalReason.UNLOADED_WITH_PLAYER
                 || why == Entity.RemovalReason.CHANGED_DIMENSION) return;
-        lose(level, stack, item.blockPosition(), why);
+        lose(level, stack, event.getEntity().blockPosition(), why);
     }
 
     /** Writes a copy down as LOST when this stack is its current one. Shared with the thrown spear. */
