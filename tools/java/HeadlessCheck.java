@@ -41,6 +41,7 @@ public class HeadlessCheck {
         checkSpearRules();
         checkSpearAbilities();
         checkSpearMotion();
+        checkSpearChainSlam();
         System.out.println("OK");
     }
 
@@ -343,6 +344,74 @@ public class HeadlessCheck {
             throw new IllegalStateException("angleDegrees or turnedAboutY is off");
         }
         System.out.println("spear motion: volley assignment for k = 0..5, waves 0/4/8, landing ticks, fan OK");
+    }
+
+    /**
+     * Void Chain and Sky Slam without a game (titanspear.SpearMotion, plan 2 sections 4.4 and 4.5): the hook tick, the pull's
+     * speed and its caps, the grapple's speed and exit, the slam's timeline, the damage at the box distance, the fall bonus and the
+     * knockback.
+     */
+    private static void checkSpearChainSlam() {
+        int[] hooks = {1, 1, 1, 2, 4, 5, 8};
+        double[] dist = {0.0, 1.0, 2.5, 2.6, 10.0, 12.0, 20.0};
+        for (int i = 0; i < dist.length; i++) {
+            int got = me.lovkar.wakingworld.titanspear.SpearMotion.chainHookTick(dist[i]);
+            if (got != hooks[i]) throw new IllegalStateException("chain hook tick for " + dist[i] + " is " + got + ", wanted " + hooks[i]);
+        }
+        var zero = net.minecraft.world.phys.Vec3.ZERO;
+        // a pull from 10 blocks away: the cap of 1.1; from 1.2 away: half the distance; knockback resistance takes its share; up is capped
+        var far = me.lovkar.wakingworld.titanspear.SpearMotion.pullVelocity(zero, new net.minecraft.world.phys.Vec3(10, 0, 0), 0.0);
+        var near = me.lovkar.wakingworld.titanspear.SpearMotion.pullVelocity(zero, new net.minecraft.world.phys.Vec3(1.2, 0, 0), 0.0);
+        var heavy = me.lovkar.wakingworld.titanspear.SpearMotion.pullVelocity(zero, new net.minecraft.world.phys.Vec3(10, 0, 0), 0.5);
+        var up = me.lovkar.wakingworld.titanspear.SpearMotion.pullVelocity(zero, new net.minecraft.world.phys.Vec3(0, 10, 0), 0.0);
+        if (Math.abs(far.x - 1.1) > 1.0E-9 || Math.abs(near.x - 0.6) > 1.0E-9 || Math.abs(heavy.x - 0.55) > 1.0E-9 || Math.abs(up.y - 0.6) > 1.0E-9
+                || me.lovkar.wakingworld.titanspear.SpearMotion.pullVelocity(zero, zero, 0.0).lengthSqr() != 0.0) {
+            throw new IllegalStateException("pull velocity is off: " + far + " " + near + " " + heavy + " " + up);
+        }
+        var point = me.lovkar.wakingworld.titanspear.SpearMotion.pullPoint(new net.minecraft.world.phys.Vec3(5, 70, 5), new net.minecraft.world.phys.Vec3(15, 72, 5));
+        if (Math.abs(point.x - 7.0) > 1.0E-9 || point.y != 70.0 || Math.abs(point.z - 5.0) > 1.0E-9) throw new IllegalStateException("pull point is " + point);
+        // the grapple goes 1.2 a tick and never past the hook; its exit is half the speed, with a hop when the hook is above the eyes
+        var g = me.lovkar.wakingworld.titanspear.SpearMotion.grappleVelocity(zero, new net.minecraft.world.phys.Vec3(0, 6, 8));
+        var g2 = me.lovkar.wakingworld.titanspear.SpearMotion.grappleVelocity(zero, new net.minecraft.world.phys.Vec3(0.5, 0, 0));
+        var exitUp = me.lovkar.wakingworld.titanspear.SpearMotion.grappleExit(new net.minecraft.world.phys.Vec3(0, 1.2, 0), true);
+        var exitFlat = me.lovkar.wakingworld.titanspear.SpearMotion.grappleExit(new net.minecraft.world.phys.Vec3(1.2, 0, 0), false);
+        if (Math.abs(g.length() - 1.2) > 1.0E-9 || Math.abs(g2.x - 0.5) > 1.0E-9 || Math.abs(exitUp.y - 0.85) > 1.0E-9 || Math.abs(exitFlat.x - 0.6) > 1.0E-9 || exitFlat.y != 0.0) {
+            throw new IllegalStateException("grapple velocity or exit is off: " + g + " " + g2 + " " + exitUp + " " + exitFlat);
+        }
+        // the slam: up 0.55 and the horizontal x 0.6 for 12 ticks, still with x 0.5 for 4, then straight down 2.2 with the look at 0.4
+        var cur = new net.minecraft.world.phys.Vec3(1.0, -0.4, 0.5);
+        var lift = me.lovkar.wakingworld.titanspear.SpearMotion.slamVelocity(1, cur, zero);
+        var lift12 = me.lovkar.wakingworld.titanspear.SpearMotion.slamVelocity(12, cur, zero);
+        var hang = me.lovkar.wakingworld.titanspear.SpearMotion.slamVelocity(13, cur, zero);
+        var hang16 = me.lovkar.wakingworld.titanspear.SpearMotion.slamVelocity(16, cur, zero);
+        var dive = me.lovkar.wakingworld.titanspear.SpearMotion.slamVelocity(17, cur, new net.minecraft.world.phys.Vec3(0.0, -0.9, 0.3));
+        var plunge = me.lovkar.wakingworld.titanspear.SpearMotion.slamVelocity(30, cur, new net.minecraft.world.phys.Vec3(0.0, -1.0, 0.0));
+        if (Math.abs(lift.x - 0.6) > 1.0E-9 || lift.y != 0.55 || Math.abs(lift.z - 0.3) > 1.0E-9 || lift12.y != 0.55 || hang.y != 0.0 || Math.abs(hang.x - 0.5) > 1.0E-9
+                || hang16.y != 0.0 || dive.y != -2.2 || Math.abs(dive.x) > 1.0E-9 || Math.abs(dive.z - 0.4) > 1.0E-9 || plunge.y != -2.2 || plunge.x != 0.0 || plunge.z != 0.0) {
+            throw new IllegalStateException("slam velocity is off: " + lift + " " + hang + " " + dive + " " + plunge);
+        }
+        // the damage 14 - 7 x d/6 (plus the bonus), nothing changes beyond 6 (the caller stops there), the knockback 1.1 x (1 - 0.5 x d/6)
+        double[] ds = {0.0, 3.0, 5.5, 6.0};
+        float[] want = {14.0F, 10.5F, 7.5833F, 7.0F};
+        for (int i = 0; i < ds.length; i++) {
+            float got = me.lovkar.wakingworld.titanspear.SpearMotion.slamDamage(ds[i], 0);
+            if (Math.abs(got - want[i]) > 0.001F) throw new IllegalStateException("slam damage at " + ds[i] + " is " + got + ", wanted " + want[i]);
+        }
+        if (me.lovkar.wakingworld.titanspear.SpearMotion.slamDamage(0.0, 3) != 17.0F
+                || Math.abs(me.lovkar.wakingworld.titanspear.SpearMotion.slamKnockback(0.0) - 1.1) > 1.0E-9
+                || Math.abs(me.lovkar.wakingworld.titanspear.SpearMotion.slamKnockback(6.0) - 0.55) > 1.0E-9
+                || me.lovkar.wakingworld.titanspear.SpearMotion.slamRadius(false) != 6.0 || me.lovkar.wakingworld.titanspear.SpearMotion.slamRadius(true) != 3.0) {
+            throw new IllegalStateException("slam bonus damage, knockback or radius is off");
+        }
+        // the fall bonus: nothing up to 6 blocks, 1 per 2 blocks beyond, at most 6
+        double[] heights = {0.0, 6.0, 7.9, 8.0, 10.0, 13.9, 18.0, 100.0};
+        int[] bonus = {0, 0, 0, 1, 2, 3, 6, 6};
+        for (int i = 0; i < heights.length; i++) {
+            int got = me.lovkar.wakingworld.titanspear.SpearMotion.slamBonus(heights[i], 0.0);
+            if (got != bonus[i]) throw new IllegalStateException("slam bonus for a leap of " + heights[i] + " is " + got + ", wanted " + bonus[i]);
+        }
+        if (me.lovkar.wakingworld.titanspear.SpearMotion.slamBonus(5.0, 20.0) != 0) throw new IllegalStateException("a slam bonus from a rise is not 0");
+        System.out.println("spear motion: chain hook tick, pull and grapple speeds, slam timeline, damage 14/10.5/7.6, bonus and knockback OK");
     }
 
     private static me.lovkar.wakingworld.titanspear.SpearRules.Entry spear(java.util.UUID id, double damage, long first) {
