@@ -63,6 +63,13 @@ great one want the runes of every land, and then the Titan rises - twice the siz
 with its own music and its own boss bar. Beat it for the **Heart of the End** (two hearts more per
 Heart, five times), and the **Titan's Gate** opens on the arena's rim to carry you home.
 
+**The Titan's Void Spear.** The player who does the most damage to the Titan wins a spear of black
+obsidian with violet veins: 4.5 blocks of reach, a sweep that cuts the mobs beside the target, and a
+throw - hold right-click and let go, and where it lands a void rift pulls monsters in for two and a
+half seconds, bursts, and the spear flies home. On a dedicated server there are at most five, ever,
+numbered I/5 to V/5 and engraved with the winner's name, one per player; it cannot burn, despawn or
+wear out. In singleplayer every win gives one.
+
 **The Hourglass of Restoration.** Craft it from a Heart and turn the whole battlefield back to how it
 was - every block, every tree, exactly.
 
@@ -84,7 +91,14 @@ Everything is in NeoForge's config screen (Mods -> The Waking World -> Config) o
   and collapse limits, the death mound; `[letters]` `geminiLetters`, `geminiApiKey`, `geminiModel`,
   `letterLanguage`, `voicedLetters`, `voiceModel`; `[rites]` the cost of every offering type and the
   toggles for the Titan's Sigil, Egg and lesser altars; `[titan]` whether the Dragon Egg is
-  indestructible and whether every dragon leaves one; `[cataclysms]` each cataclysm on or off, how
+  indestructible and whether every dragon leaves one, and the Titan's Void Spear: `spear` (on; off, no
+  Titan gives one and the copies already won keep working), `spearMaxCopies` (5, from 1 to 100: the
+  copies ever won where the limit applies), `spearLimitOn` (`dedicated`, `always` or `never`: where
+  that limit applies; singleplayer and LAN worlds have none by default), `spearPassDown` (on: a top
+  player who already has one passes it to the next player), `spearMinShare` (0.10, from 0.0 to 1.0: the
+  share of the damage needed to win a passed-down spear), `spearCooldown` (8, from 2 to 60: seconds
+  between throws) and `spearRiftHitsPlayers` (off: the rift and its burst spare other players);
+  `[cataclysms]` each cataclysm on or off, how
   often and how big, `meteorSafeRadius` and `earthquakeSafeRadius` round the world spawn and the
   beds, and `spawnShelterRadius` (default 64, 0 = off): within that many blocks of the world spawn
   no world event of the mod happens at all - no cataclysm reaches in, tornadoes turn away at its
@@ -167,8 +181,9 @@ Without shaders everything still works - the giants' cores and runes glow on the
 nearest finished fight's land back, as the Hourglass does), `target <entity>`, `letter` / `letter gemini`
 (write a letter for where you stand, with the templates or with Gemini), `cine <shrine|rite|fight|kingdom|titan|all|stop> [renderDistance]`
 (the trailer camera: loads the stage in the background, takes you through a scene as a spectator at that
-render distance - 16 unless told otherwise - and brings you back), and a few worldgen
-debugging tools (`snapshot`, `diff`, `dump`, `terrain`, `kingdomscan`).
+render distance - 16 unless told otherwise - and brings you back), `titanspear count|list|reissue [free] <n> [player]`
+(how many Titan's Void Spears are claimed, who holds which, and a fresh stack of a lost one, which makes every
+older stack of that number hollow), and a few worldgen debugging tools (`snapshot`, `diff`, `dump`, `terrain`, `kingdomscan`).
 
 ## Supporters
 
