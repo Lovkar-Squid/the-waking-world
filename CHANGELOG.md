@@ -52,6 +52,10 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
 - A rift's death message now names the thrower ("... was torn apart by Name's void rift"); a rift whose thrower is
   gone says "a void rift". Against another player (with PvP and `spearRiftHitsPlayers`) the spear's damage is scaled
   by `spearPvpScale` (0.7).
+- A thrown spear now flies through what the rift already left alone (villagers and traders, golems, the kingdom's
+  people, passive animals, armour stands, anything in `wakingworld:spear_safe`, and players unless PvP and
+  `spearRiftHitsPlayers` are both on), as it already flew through its thrower and his pets; its direct hit lands on
+  the next thing behind them.
 
 Checked headless (`tools/titanspear`, `tools/spearguard`, `tools/spearthrow`) on a dedicated test server:
 the Titan's death gave copy I/5 to the top player once, delivered 489 ticks later; five copies were

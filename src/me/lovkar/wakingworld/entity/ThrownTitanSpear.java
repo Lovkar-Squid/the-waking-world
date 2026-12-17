@@ -269,7 +269,10 @@ public class ThrownTitanSpear extends ThrowableProjectile {
             if (target instanceof PartEntity<?> part && part.getParent() == owner) return false;
         }
         // the thrower's own tamed pets
-        return !(target instanceof OwnableEntity pet && ownerId != null && ownerId.equals(pet.getOwnerUUID()));
+        if (target instanceof OwnableEntity pet && ownerId != null && ownerId.equals(pet.getOwnerUUID())) return false;
+        // whatever no spear ability may hit (plan 2 section 2.3: villagers, passive animals, spear_safe, players without PvP
+        // and spearRiftHitsPlayers...) the spear flies through, as it does through its thrower and his pets
+        return !SpearTargets.spared(target, owner);
     }
 
     // ---- the tick ---------------------------------------------------------------------------------------------

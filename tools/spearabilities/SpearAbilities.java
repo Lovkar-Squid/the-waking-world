@@ -34,6 +34,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
@@ -67,6 +68,8 @@ import java.util.UUID;
  *       the other abilities answer "locked", an off-hand spear only throws; the burst's death line names the thrower, and a
  *       husk in this probe's own {@code spear_safe} tag is left alone;</li>
  *   <li>an ownerless burst uses {@code void_rift_wild};</li>
+ *   <li>the direct hit flies through what no ability may hit (a husk in the probe's {@code spear_safe} tag, a villager) and
+ *       lands on the zombie behind them;</li>
  *   <li>after 160 ticks the same stack can be used again.</li>
  * </ol>
  * The FakePlayer facts of the plan's common rules apply. Prints CHECK lines, then RESULT, then stops the server.
@@ -115,6 +118,12 @@ public class SpearAbilities {
     private float husk2Before;
     private int lastRt2 = -1;
 
+    // the direct hit through the spared
+    private ThrownTitanSpear through;
+    private Husk safeHusk;
+    private Villager villager;
+    private Zombie behind;
+
     // the frame
     private ItemStack held;
     /** The game time of the last accepted change, the clock the 4-tick gap is kept in. */
@@ -129,6 +138,7 @@ public class SpearAbilities {
         add("commands", this::commands);
         add("owned throw and burst", this::ownedBurst);
         add("ownerless burst", this::wildBurst);
+        add("direct hit", this::directHit);
         add("cooldown over", this::cooldownOver);
         NeoForge.EVENT_BUS.addListener(this::onTick);
     }
@@ -612,6 +622,55 @@ public class SpearAbilities {
                     clearScrap();
                     return true;
                 }
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // ---- 4b. the direct hit flies through what no ability may hit ----------------------------------------------------
+
+    private boolean directHit(final ServerLevel level) throws Exception {
+        switch (ph) {
+            case 0 -> {
+                final double z0 = SZ + 32.5;
+                // in one line along +x: a husk in this probe's spear_safe tag, a villager, then a zombie
+                safeHusk = mob(level, EntityType.HUSK, SX + 5.5, FLOOR + 1, z0);
+                villager = mob(level, EntityType.VILLAGER, SX + 8.5, FLOOR + 1, z0);
+                behind = mob(level, EntityType.ZOMBIE, SX + 12.5, FLOOR + 1, z0);
+                behind.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100);
+                behind.setHealth(100F);
+                check("4b spared: the husk in spear_safe, the villager and a player while spearRiftHitsPlayers is off are spared; the zombie is not",
+                        SpearTargets.spared(safeHusk, a) && SpearTargets.spared(villager, a) && SpearTargets.spared(b, a) && !SpearTargets.spared(behind, a),
+                        "husk " + SpearTargets.spared(safeHusk, a) + ", villager " + SpearTargets.spared(villager, a) + ", player " + SpearTargets.spared(b, a)
+                                + ", zombie " + SpearTargets.spared(behind, a));
+                // thrown by A along +x at the height of a thrower's eye
+                through = new ThrownTitanSpear(level, a, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0);
+                through.moveTo(SX + 0.5, FLOOR + 2.5, z0, -90F, 0F);
+                through.setDeltaMovement(ThrownTitanSpear.SPEED, 0, 0);
+                level.addFreshEntity(through);
+                scrap.add(through);
+                ph = 1;
+            }
+            case 1 -> {
+                if (through.isRemoved()) throw new IllegalStateException("the spear vanished in flight");
+                if (through.state() == ThrownTitanSpear.State.FLYING) {
+                    if (n() > 60) throw new IllegalStateException("no hit: still flying");
+                    return false;
+                }
+                final Vec3 c = through.centre();
+                final float lost = behind.getMaxHealth() - behind.getHealth();
+                check("4b direct hit: the spear flew through the husk in spear_safe and the villager, both untouched, and hit the zombie behind them for 9; the rift opened at the zombie",
+                        safeHusk.getHealth() == safeHusk.getMaxHealth() && villager.getHealth() == villager.getMaxHealth()
+                                && Math.abs(lost - ThrownTitanSpear.HIT_DAMAGE) < 0.5 && Math.abs(c.x - behind.getX()) < 1.0,
+                        "husk " + round(safeHusk.getHealth()) + "/" + round(safeHusk.getMaxHealth()) + ", villager " + round(villager.getHealth()) + "/"
+                                + round(villager.getMaxHealth()) + ", zombie lost " + round(lost) + ", rift x " + round(c.x) + " (zombie at " + round(behind.getX())
+                                + ", husk at " + round(safeHusk.getX()) + ")");
+                through.setStack(ItemStack.EMPTY);
+                through.discard();
+                clearScrap();
+                return true;
             }
             default -> {
             }

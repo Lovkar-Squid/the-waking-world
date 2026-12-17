@@ -80,6 +80,17 @@ public final class SpearTargets {
         return Role.NONE;
     }
 
+    /**
+     * True when a hit on this entity must not land: it is (or is a part of) a living entity whose {@link #roleOf role} is
+     * {@link Role#NONE}. The thrown spear's direct hit flies through such an entity, so the "never hit" list holds for the
+     * whole Rift Throw and not only for its pull and burst. Anything that is not alive (a boat, an end crystal) is not on the
+     * list and may still be hit, as in round 1.
+     */
+    public static boolean spared(Entity hit, Entity holder) {
+        LivingEntity living = livingOf(hit);
+        return living != null && roleOf(living, holder) == Role.NONE;
+    }
+
     /** The factor on an ability's damage for this target: {@code spearPvpScale} (0.7) against a player, 1 against anything else. */
     public static float damageScale(Entity target) {
         return target instanceof Player ? (float) WakingConfig.spearPvpScale() : 1.0F;
