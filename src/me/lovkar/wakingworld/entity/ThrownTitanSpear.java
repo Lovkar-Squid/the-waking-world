@@ -289,6 +289,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     public void tick() {
         // not super.tick(): a ThrowableProjectile would fly and hit by itself; only the entity's own bookkeeping runs
         this.baseTick();
+        if (this.isRemoved()) return;                                            // the void took it in baseTick: dropped already, nothing more runs
         if (!(this.level() instanceof ServerLevel level)) {
             clientTick();
             return;
@@ -392,7 +393,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
             return Role.BURST_ONLY;                                              // they take the burst and are never moved
         }
         // "never" wins over "targets the thrower", so it comes before the candidates
-        if (e instanceof AbstractVillager || e instanceof AbstractGolem || e instanceof ArmorStand
+        // a shulker is an AbstractGolem too, but a hostile one: only the friendly golems are left alone
+        if (e instanceof AbstractVillager || (e instanceof AbstractGolem && !(e instanceof Enemy)) || e instanceof ArmorStand
                 || e instanceof GuardEntity || e instanceof KingEntity || e instanceof TownsfolkEntity) return Role.NONE;
         if (e instanceof TamableAnimal tame && tame.isTame()) return Role.NONE;
         if (e instanceof OwnableEntity pet && pet.getOwnerUUID() != null) return Role.NONE;
@@ -448,8 +450,11 @@ public class ThrownTitanSpear extends ThrowableProjectile {
             double d = distanceToBox(e.getBoundingBox(), centre);
             if (d > BURST_RADIUS) continue;
             float damage = (float) (BURST_DAMAGE * Math.max(0.5, 1.0 - 0.5 * d / BURST_RADIUS));
+            Vec3 before = e.getDeltaMovement();
             if (e instanceof EnderDragon dragon) dragon.hurt(dragon.head, source, damage);
             else e.hurt(source, damage);
+            // the bosses take the burst but are never moved: undo the knockback vanilla's hurt() gave them
+            if (role == Role.BURST_ONLY) e.setDeltaMovement(before);
             boolean push = role == Role.PULL && e.isAlive();
             if (push) {
                 // outward from the centre, flat; vertical +0.45
@@ -545,8 +550,13 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         ItemStack stack = held;
         this.setStack(ItemStack.EMPTY);
         if (!stack.isEmpty()) TitanSpears.dropProtected(level, at, stack, ownerId);
-        if (tell && this.getOwner() instanceof ServerPlayer sp && !sp.hasDisconnected() && !sp.isRemoved()) {
-            sp.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.left_behind"), true);
+        if (tell) {
+            // getOwner() sees only this level: an owner online in another dimension, after a load, is found by the player list
+            ServerPlayer sp = this.getOwner() instanceof ServerPlayer p ? p
+                    : ownerId == null ? null : level.getServer().getPlayerList().getPlayer(ownerId);
+            if (sp != null && !sp.hasDisconnected() && !sp.isRemoved()) {
+                sp.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.left_behind"), true);
+            }
         }
         this.discard();
     }

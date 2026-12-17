@@ -15,6 +15,7 @@ import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -39,6 +40,7 @@ import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemCooldowns;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -155,6 +157,7 @@ public class SpearThrow {
         add("owner dies", this::sceneDies);
         add("owner left without a trace after a load", this::sceneReload);
         add("owner too far", this::sceneTooFar);
+        add("owner in another dimension", this::sceneOtherDimension);
         add("long way home", this::sceneLongReturn);
         add("creative", this::sceneCreative);
         add("killed in flight", this::sceneKilled);
@@ -274,15 +277,23 @@ public class SpearThrow {
         final DamageSource plain = new DamageSource(level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(ThrownTitanSpear.VOID_RIFT));
         dummy.setLastHurtByMob(a);                                               // vanilla picks the .player line for a victim with a kill credit and no attacker in the source
         final String key2 = plain.getLocalizedDeathMessage(dummy).getContents() instanceof TranslatableContents t ? t.getKey() : "?";
+        // a thrower with a renamed item in the main hand: vanilla picks the .item line
+        final ItemStack named = new ItemStack(Items.STICK);
+        named.set(DataComponents.CUSTOM_NAME, Component.literal("Named stick"));
+        a.setItemInHand(InteractionHand.MAIN_HAND, named);
+        final String key3 = rift.getLocalizedDeathMessage(dummy).getContents() instanceof TranslatableContents t ? t.getKey() : "?";
+        a.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         String lang = "";
         try (var in = WakingWorld.class.getResourceAsStream("/assets/wakingworld/lang/en_us.json")) {
             if (in != null) lang = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
-        check("0 damage type: wakingworld:void_rift is registered, not in the is_projectile tag, and has its two death lines",
+        check("0 damage type: wakingworld:void_rift is registered, not in the is_projectile tag, and has its death lines (plain, .player and .item)",
                 !rift.is(DamageTypeTags.IS_PROJECTILE) && !rift.is(DamageTypes.TRIDENT) && "death.attack.wakingworld.void_rift".equals(key)
-                        && "death.attack.wakingworld.void_rift.player".equals(key2) && lang.contains("\"death.attack.wakingworld.void_rift\"")
-                        && lang.contains("\"death.attack.wakingworld.void_rift.player\""),
-                "keys (with an attacker) " + key + " / (kill credit only) " + key2 + ", projectile " + rift.is(DamageTypeTags.IS_PROJECTILE) + ", lang lines " + lang.contains("death.attack.wakingworld.void_rift"));
+                        && "death.attack.wakingworld.void_rift.player".equals(key2) && "death.attack.wakingworld.void_rift.item".equals(key3)
+                        && lang.contains("\"death.attack.wakingworld.void_rift\"") && lang.contains("\"death.attack.wakingworld.void_rift.player\"")
+                        && lang.contains("\"death.attack.wakingworld.void_rift.item\""),
+                "keys (with an attacker) " + key + " / (kill credit only) " + key2 + " / (attacker with a named item) " + key3 + ", projectile "
+                        + rift.is(DamageTypeTags.IS_PROJECTILE) + ", lang .item line " + lang.contains("\"death.attack.wakingworld.void_rift.item\""));
         dummy.discard();
 
         // a release at 9 ticks held throws nothing
@@ -350,6 +361,7 @@ public class SpearThrow {
         expect(bad, "slime", role(level, EntityType.SLIME), ThrownTitanSpear.Role.PULL);
         expect(bad, "phantom", role(level, EntityType.PHANTOM), ThrownTitanSpear.Role.PULL);
         expect(bad, "enderman", role(level, EntityType.ENDERMAN), ThrownTitanSpear.Role.PULL);
+        expect(bad, "shulker (a golem by class, but hostile)", role(level, EntityType.SHULKER), ThrownTitanSpear.Role.PULL);
         expect(bad, "villager", role(level, EntityType.VILLAGER), ThrownTitanSpear.Role.NONE);
         expect(bad, "wandering trader", role(level, EntityType.WANDERING_TRADER), ThrownTitanSpear.Role.NONE);
         expect(bad, "iron golem", role(level, EntityType.IRON_GOLEM), ThrownTitanSpear.Role.NONE);
@@ -379,9 +391,9 @@ public class SpearThrow {
         expect(bad, "ender dragon", role(level, EntityType.ENDER_DRAGON), ThrownTitanSpear.Role.BURST_ONLY);
         final Zombie self = EntityType.ZOMBIE.create(level);
         expect(bad, "the thrower itself", ThrownTitanSpear.roleOf(self, self), ThrownTitanSpear.Role.NONE);
-        check("4 who: zombies, creepers, slimes, phantoms, endermen and mobs that target the thrower are pulled; villagers, golems, armour stands, "
+        check("4 who: zombies, creepers, slimes, phantoms, endermen, shulkers and mobs that target the thrower are pulled; villagers, golems, armour stands, "
                         + "tamed pets and the kingdom's people are left alone (also when they target the thrower); the mage, colossi, the Wither and the Dragon are only burst",
-                bad.isEmpty(), bad.isEmpty() ? "all 25 as expected" : "wrong: " + bad);
+                bad.isEmpty(), bad.isEmpty() ? "all " + roleCases + " as expected" : "wrong: " + bad + " of " + roleCases);
         // the entity itself
         final ThrownTitanSpear probe = new ThrownTitanSpear(level, a, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0);
         check("12 closed doors: canUsePortal(true) is false, no pick-block copy, fire immune, not pickable",
@@ -394,7 +406,10 @@ public class SpearThrow {
         return ThrownTitanSpear.roleOf(e0, null);
     }
 
-    private static void expect(final List<String> bad, final String what, final ThrownTitanSpear.Role got, final ThrownTitanSpear.Role want) {
+    private int roleCases;
+
+    private void expect(final List<String> bad, final String what, final ThrownTitanSpear.Role got, final ThrownTitanSpear.Role want) {
+        roleCases++;
         if (got != want) bad.add(what + " " + got + " (wanted " + want + ")");
     }
 
@@ -577,7 +592,7 @@ public class SpearThrow {
                     }
                     if (s1.age() == 3) {
                         // the quadratic Bezier from the start: after 3 ticks the spear is already off the hover point and arcs up first
-                        check("6 return: the spear flies without physics and hits nothing (noPhysics, nothing near it was hurt)", s1.noPhysics,
+                        check("6 return: the spear flies home without physics (noPhysics), through blocks", s1.noPhysics,
                                 "noPhysics " + s1.noPhysics + ", at " + vec(s1.position()));
                     }
                 }
@@ -879,6 +894,51 @@ public class SpearThrow {
         return false;
     }
 
+    // ---- the owner is in another dimension when the way home starts -------------------------------------------------
+
+    private ItemStack stackX;
+    private ThrownTitanSpear sx;
+    private Vec3 centreX;
+
+    /** The End's thrower owns a spear that flies in the overworld: no way home crosses dimensions, so it drops at the centre. */
+    private boolean sceneOtherDimension(final ServerLevel level) throws Exception {
+        final MinecraftServer server = level.getServer();
+        switch (ph) {
+            case 0 -> {
+                h.getInventory().clearContent();
+                stackX = TitanSpears.makeStack(server, c4);
+                sx = new ThrownTitanSpear(level, h, stackX, 0);
+                sx.moveTo(SX + 0.5, FLOOR + 2.5, SZ + 19.5, 0F, 0F);
+                sx.shoot(1.0, -0.2, 0.0, ThrownTitanSpear.SPEED, 0.0F);
+                level.addFreshEntity(sx);
+                centreX = null;
+                ph = 1;
+            }
+            case 1 -> {
+                if (!sx.isRemoved()) {
+                    if (centreX == null && sx.state() == ThrownTitanSpear.State.RIFT) centreX = sx.centre();
+                    if (n() > 200) throw new IllegalStateException("the spear never left: state " + sx.state());
+                    return false;
+                }
+                final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, BIG, i -> isCopy(i.getItem(), c4));
+                final ItemEntity drop = drops.size() == 1 ? drops.get(0) : null;
+                check("7 owner elsewhere: an owner in another dimension when the way home starts: the spear dropped, protected, at the rift centre, in nobody's inventory, not lost",
+                        centreX != null && drop != null && drop.getItem() == stackX && drop.isInvulnerable() && drop.position().distanceTo(centreX) < 1.0
+                                && h.getInventory().getItem(0).isEmpty() && h.level() != level && c4.state() != TitanSpearLedger.State.LOST,
+                        "drops " + drops.size() + ", " + (drop == null || centreX == null ? "-" : round(drop.position().distanceTo(centreX))) + " from the centre, owner in "
+                                + h.level().dimension().location() + ", copy " + c4.state());
+                if (drop != null) {
+                    drop.setItem(ItemStack.EMPTY);
+                    drop.discard();
+                }
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
     // ---- a long way home (T near its top) ------------------------------------------------------------------------------------
 
     private boolean sceneLongReturn(final ServerLevel level) throws Exception {
@@ -997,6 +1057,8 @@ public class SpearThrow {
                     final TitanSpears.Dealt dealt = titan.spearDamage().get(a.getUUID());
                     titanCredit49 = dealt == null ? 0 : dealt.damage();
                     titan.invulnerableTime = 0;
+                    // knockback resistance 0: vanilla's hurt() would push it now, so "not moved" tests the rift, not the attribute
+                    titan.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(0.0);
                     ph = 4;
                 }
             }
@@ -1006,10 +1068,12 @@ public class SpearThrow {
                 final TitanSpears.Dealt dealt = titan.spearDamage().get(a.getUUID());
                 final double credit = dealt == null ? 0 : dealt.damage();
                 final boolean hit = st.burstLog().stream().anyMatch(b -> b.type() == WakingWorld.COLOSSUS.get());
-                check("5 burst: a Titan within 5 blocks of the rift (to its box) loses health, is not moved, and the burst is credited to the thrower",
-                        dBox <= 5.0 && hit && titan.getHealth() < titanHealth49 && titan.position().distanceTo(titanAt49) < 0.05 && credit > titanCredit49,
+                final Vec3 dm = titan.getDeltaMovement();
+                final double push = Math.sqrt(dm.x * dm.x + dm.z * dm.z);
+                check("5 burst: a Titan (knockback resistance set to 0) within 5 blocks of the rift (to its box) loses health, is not moved or pushed, and the burst is credited to the thrower",
+                        dBox <= 5.0 && hit && titan.getHealth() < titanHealth49 && titan.position().distanceTo(titanAt49) < 0.05 && push < 0.05 && credit > titanCredit49,
                         "d " + round(dBox) + ", burst hit it " + hit + ", health " + round(titanHealth49) + " -> " + round(titan.getHealth()) + ", moved "
-                                + round(titan.position().distanceTo(titanAt49)) + ", credit " + round(titanCredit49) + " -> " + round(credit));
+                                + round(titan.position().distanceTo(titanAt49)) + ", horizontal speed " + round(push) + ", credit " + round(titanCredit49) + " -> " + round(credit));
                 recall(st, a, stack1, 3);
                 titan.discard();
                 return true;
