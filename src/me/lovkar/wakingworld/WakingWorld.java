@@ -85,6 +85,15 @@ public class WakingWorld {
                     .fireImmune()
                     .build("thrown_mass"));
 
+    /** The Titan's Void Spear in the air: flight, rift and the way home (plan 2.3). */
+    public static final DeferredHolder<EntityType<?>, EntityType<me.lovkar.wakingworld.entity.ThrownTitanSpear>> TITAN_SPEAR = ENTITIES.register("titan_spear",
+            () -> EntityType.Builder.<me.lovkar.wakingworld.entity.ThrownTitanSpear>of(me.lovkar.wakingworld.entity.ThrownTitanSpear::new, MobCategory.MISC)
+                    .sized(0.5F, 0.5F)
+                    .clientTrackingRange(8)
+                    .updateInterval(1)
+                    .fireImmune()
+                    .build("titan_spear"));
+
     /** The vaults' keeper: a stone-bodied undead (see StoneThrallEntity). */
     public static final DeferredHolder<EntityType<?>, EntityType<me.lovkar.wakingworld.entity.StoneThrallEntity>> STONE_THRALL = ENTITIES.register("stone_thrall",
             () -> EntityType.Builder.<me.lovkar.wakingworld.entity.StoneThrallEntity>of(me.lovkar.wakingworld.entity.StoneThrallEntity::new, MobCategory.MONSTER)
