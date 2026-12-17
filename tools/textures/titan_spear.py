@@ -204,12 +204,13 @@ def paint_atlas():
     t = Tile(1, 1); t.set(0, 0, VIOLET)
     put("shard", t)
 
-    # --- haft: a forged twist (two columns, the light one stepping down every other row)
+    # --- haft: a lit column and a shaded one on every face, and a groove that winds round it (a step of 1.5 rows a face)
     t = Tile(8, 19)
     for face in range(4):
         for y in range(19):
-            for c in range(2):
-                t.set(face * 2 + c, y, SHAFT_L if (c + y // 2 + face) % 2 == 0 else SHAFT_D)
+            groove = (y + (face * 3) // 2) % 6 == 0
+            t.set(face * 2, y, SHAFT_D if groove else SHAFT_L)
+            t.set(face * 2 + 1, y, SHAFT_D)
     put("shaft", t)
     t = Tile(2, 2); t.fill(SHAFT_D)
     put("shaft_cap", t)
@@ -378,7 +379,8 @@ def check(atlas, sprite_im, grain_counts, sprite_grain):
                         break
     # grain 18-22 % of the plain fill, wherever it was laid
     for (n, total) in grain_counts + [(sprite_grain[1], sprite_grain[0])]:
-        if total >= 4 and not (0.18 <= n / total <= 0.22 or abs(n - total * GRAIN_SHARE) < 1.0):
+        # literal bounds, not GRAIN_SHARE: a tile too small to hit 18-22 % exactly may be half a cell off
+        if not (0.18 <= n / total <= 0.22 or abs(n - total * 0.20) <= 0.5):
             problems.append("grain %d of %d is outside 18-22 %%" % (n, total))
     # every region: inside the atlas, no two overlap, and something is painted in it
     boxes = list(REGIONS.items())

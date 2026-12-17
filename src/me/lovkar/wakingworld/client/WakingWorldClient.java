@@ -59,6 +59,11 @@ public final class WakingWorldClient {
                 (c, parent) -> new net.neoforged.neoforge.client.gui.ConfigurationScreen(c, parent));
         WakingWorld.hooks = new ClientHooks() {
             @Override
+            public void spearFlight(net.minecraft.world.entity.Entity spear) {
+                if (spear instanceof me.lovkar.wakingworld.entity.ThrownTitanSpear flying) TitanSpearClient.tick(flying);
+            }
+
+            @Override
             public void shakeAt(Vec3 at, float strength, double range) {
                 ScreenShake.impact(at, strength, range);
             }
@@ -166,6 +171,7 @@ public final class WakingWorldClient {
         modBus.addListener(WakingWorldClient::registerLayers);
         modBus.addListener(WakingWorldClient::registerParticles);
         modBus.addListener(WakingWorldClient::registerReloadListeners);
+        TitanSpearClient.register(modBus);
         NeoForge.EVENT_BUS.addListener(WakingWorldClient::localPlayerTickStart);
         NeoForge.EVENT_BUS.addListener(WakingWorldClient::localPlayerTickEnd);
         NeoForge.EVENT_BUS.addListener(ScreenShake::clientTick);
@@ -211,8 +217,7 @@ public final class WakingWorldClient {
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(WakingWorld.COLOSSUS.get(), ColossusRenderer::new);
         event.registerEntityRenderer(WakingWorld.THROWN_MASS.get(), ThrownMassRenderer::new);
-        // a placeholder until the spear gets its own look (C4): nothing is drawn, nothing crashes
-        event.registerEntityRenderer(WakingWorld.TITAN_SPEAR.get(), net.minecraft.client.renderer.entity.NoopRenderer::new);
+        event.registerEntityRenderer(WakingWorld.TITAN_SPEAR.get(), ThrownTitanSpearRenderer::new);
         event.registerEntityRenderer(WakingWorld.METEOR.get(), MeteorRenderer::new);
         event.registerEntityRenderer(WakingWorld.TORNADO.get(), TornadoRenderer::new);
         event.registerEntityRenderer(WakingWorld.RUBBLE.get(), net.minecraft.client.renderer.entity.FallingBlockRenderer::new);
