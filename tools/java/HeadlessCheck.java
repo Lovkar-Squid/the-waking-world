@@ -350,11 +350,6 @@ public class HeadlessCheck {
     }
 
     /**
-     * Void Chain and Sky Slam without a game (titanspear.SpearMotion, plan 2 sections 4.4 and 4.5): the hook tick, the pull's
-     * speed and its caps, the grapple's speed and exit, the slam's timeline, the damage at the box distance, the fall bonus and the
-     * knockback.
-     */
-    /**
      * The hand-over's suggested price without a game (titanspear.SpearPrice, plan 2 section 9.3): the plan's own examples, the rounding to
      * 50, the clamp to 0..100,000, a free copy's missing copy factor and the cap on the enchantment factor.
      */
@@ -393,6 +388,11 @@ public class HeadlessCheck {
         System.out.println("spear price: 800 / 1000 / 1350 / 2500 / 3500 as planned, round50, clamp, free copy, cap 1, valid() 0..100000");
     }
 
+    /**
+     * Void Chain and Sky Slam without a game (titanspear.SpearMotion, plan 2 sections 4.4 and 4.5): the hook tick, the pull's
+     * speed and its caps, the grapple's speed and exit, the slam's timeline, the damage at the box distance, the fall bonus and the
+     * knockback.
+     */
     private static void checkSpearChainSlam() {
         int[] hooks = {1, 1, 1, 2, 4, 5, 8};
         double[] dist = {0.0, 1.0, 2.5, 2.6, 10.0, 12.0, 20.0};

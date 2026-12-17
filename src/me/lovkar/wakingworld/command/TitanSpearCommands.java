@@ -5,7 +5,6 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import me.lovkar.wakingworld.WakingConfig;
-import me.lovkar.wakingworld.compat.HubInk;
 import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearRite;
 import me.lovkar.wakingworld.titanspear.SpearRules;
@@ -87,17 +86,7 @@ public final class TitanSpearCommands {
     private static int offer(CommandContext<CommandSourceStack> c, Long price) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer giver = c.getSource().getPlayerOrException();
         ServerPlayer target = EntityArgument.getPlayer(c, "player");
-        long asked = 0L;
-        if (price != null) {
-            asked = price;
-        } else if (HubInk.available()) {
-            for (TitanSpearLedger.Copy copy : TitanSpearLedger.get(giver.server).copies()) {
-                if (copy.holder().equals(giver.getUUID())) {
-                    asked = SpearRite.suggest(copy, giver.getMainHandItem());
-                    break;
-                }
-            }
-        }
+        long asked = price != null ? price : SpearRite.suggestFor(giver);
         return SpearRite.offer(giver, target.getUUID(), asked).ok() ? 1 : 0;
     }
 

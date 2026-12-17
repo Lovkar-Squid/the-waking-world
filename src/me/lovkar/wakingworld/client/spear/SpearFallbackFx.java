@@ -41,6 +41,8 @@ public final class SpearFallbackFx {
     private static final int VIOLET = Ability.CHAIN.accent();
     private static final int TITAN = Ability.SLAM.accent();
     private static final int WHITE = 0xFFFFFF;
+    /** A broken rite's ash: a dim grey violet. */
+    private static final int DUSK = 0x4A3F5C;
 
     private interface Fx {
         /** Advances one client tick; true when it is over. */
@@ -476,7 +478,7 @@ public final class SpearFallbackFx {
 
     /**
      * The rite is over (RITE_END: {@code a} = the receiver, {@code ticks[0]} = 1 when it was sealed, 0 when it broke): the thread goes
-     * out; a sealed one ends in a flash, a ring and a burst of sparks at the receiver, a broken one in a little smoke.
+     * out; a sealed one ends in a flash, a ring and a burst of sparks at the receiver, a broken one in a little grey ash (all our own sprites).
      */
     public static void riteEnd(SpearFx fx) {
         RiteFx rite = RITES.remove(fx.entityId());
@@ -517,7 +519,7 @@ public final class SpearFallbackFx {
             double u = (age % 30) / 30.0;
             for (int k = 0; k < 3; k++) {
                 Vec3 at = from.lerp(to, Math.max(0.0, u - k * 0.03));
-                level.addParticle(k == 0 ? ParticleTypes.END_ROD : WakingParticles.ember(WHITE, 0.25F), at.x, at.y, at.z, 0.0, 0.0, 0.0);
+                level.addParticle(WakingParticles.ember(WHITE, k == 0 ? 0.5F : 0.25F), at.x, at.y, at.z, 0.0, 0.0, 0.0);
             }
             age++;
             return false;
@@ -540,16 +542,16 @@ public final class SpearFallbackFx {
             float d = density();
             RandomSource shape = RandomSource.create(seed);
             if (sealed) {
-                level.addParticle(ParticleTypes.FLASH, at.x, at.y + 1.0, at.z, 0.0, 0.0, 0.0);
+                level.addParticle(WakingParticles.ember(WHITE, 1.6F), at.x, at.y + 1.0, at.z, 0.0, 0.0, 0.0);
                 level.addParticle(WakingParticles.ring(VIOLET, 1.4F), at.x, at.y + 0.05, at.z, 0.0, 0.0, 0.0);
                 for (int i = 0; i < Math.round(24 * d); i++) {
                     double a = shape.nextDouble() * Math.PI * 2.0, s = 0.05 + shape.nextDouble() * 0.2;
-                    level.addParticle(i % 2 == 0 ? ParticleTypes.END_ROD : WakingParticles.ember(LILAC, 0.35F), at.x, at.y + 1.0, at.z,
+                    level.addParticle(WakingParticles.ember(i % 2 == 0 ? WHITE : LILAC, 0.35F), at.x, at.y + 1.0, at.z,
                             Math.cos(a) * s, 0.02 + shape.nextDouble() * 0.1, Math.sin(a) * s);
                 }
             } else {
                 for (int i = 0; i < Math.round(8 * d); i++) {
-                    level.addParticle(ParticleTypes.SMOKE, at.x + (shape.nextDouble() - 0.5) * 0.6, at.y + 0.9 + shape.nextDouble() * 0.5, at.z + (shape.nextDouble() - 0.5) * 0.6,
+                    level.addParticle(WakingParticles.ember(DUSK, 0.3F), at.x + (shape.nextDouble() - 0.5) * 0.6, at.y + 0.9 + shape.nextDouble() * 0.5, at.z + (shape.nextDouble() - 0.5) * 0.6,
                             0.0, 0.02, 0.0);
                 }
             }

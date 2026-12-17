@@ -7,6 +7,7 @@ import me.lovkar.wakingworld.WakingWorld;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 /**
  * Ink, the currency of Lovkar Hub (modid {@code lovkar_hub}), by reflection, as {@link HubZone} reads its zone: the mod does not
@@ -60,11 +61,16 @@ public final class HubInk {
     private static volatile boolean broken;
     private static Method active, pay, balance;
 
-    /** Whether Ink exists here: the hub is loaded, active, and has the calls this class needs. */
+    /**
+     * Whether Ink exists here: a dedicated server (never singleplayer or a LAN world, plan 2 section 9.4) with the hub loaded,
+     * active, and with the calls this class needs.
+     */
     public static boolean available() {
         Boolean forced = availableForTest;
         if (forced != null) return forced;
         try {
+            MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+            if (server == null || !server.isDedicatedServer()) return false;
             ModList mods = ModList.get();
             if (mods == null || !mods.isLoaded(MODID)) return false;
             if (!resolve()) return false;

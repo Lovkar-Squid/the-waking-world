@@ -6,9 +6,7 @@ import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.compat.HubInk;
 import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.network.WakingNet;
-import me.lovkar.wakingworld.particle.WakingParticles;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -301,6 +299,30 @@ public final class SpearRite {
         return null;
     }
 
+    /**
+     * The working copy in the giver's main hand if he is its holder (the one the screen showed him), else null: then an offer takes
+     * the first copy he holds.
+     */
+    private static TitanSpearLedger.Copy inHand(ServerPlayer giver) {
+        TitanSpearLedger.Copy c = TitanSpears.bound(giver.getMainHandItem(), giver.server);
+        return c != null && giver.getUUID().equals(c.holder()) ? c : null;
+    }
+
+    /** What {@code /spear offer} without a price asks: the game's suggestion for the copy an offer would take, 0 without Ink. */
+    public static long suggestFor(ServerPlayer giver) {
+        if (!HubInk.available()) return 0L;
+        TitanSpearLedger.Copy copy = inHand(giver);
+        if (copy == null) {
+            for (TitanSpearLedger.Copy c : TitanSpearLedger.get(giver.server).copies()) {
+                if (c.holder().equals(giver.getUUID()) && findStack(giver, c, c.token()) != null) {
+                    copy = c;
+                    break;
+                }
+            }
+        }
+        return copy == null ? 0L : suggest(copy, findStack(giver, copy, copy.token()));
+    }
+
     // ---- 1. the right-click ----------------------------------------------------------------------------------------
 
     /**
@@ -339,7 +361,7 @@ public final class SpearRite {
         if (receiver == null) return new Outcome(deny(giver, ABSENT, null), null);
         if (!SpearPrice.valid(price)) return new Outcome(deny(giver, PRICE, receiver), null);
         TitanSpearLedger.Copy[] copy = new TitanSpearLedger.Copy[1];
-        String why = checkOffer(server, giver, receiver, now, null, copy);
+        String why = checkOffer(server, giver, receiver, now, inHand(giver), copy);
         if (why != null) return new Outcome(deny(giver, why, receiver), null);
         if (price > 0 && !HubInk.available()) return new Outcome(deny(giver, NO_INK, receiver), null);
         long id = newId(server);
@@ -509,7 +531,7 @@ public final class SpearRite {
      * Returns whether the spear moved.
      */
     public static boolean commit(MinecraftServer server, Offer o, long now) {
-        OFFERS.remove(o.id);
+        if (OFFERS.remove(o.id) != o) return false;                             // not open (any more): it has committed or broken already
         ServerPlayer giver = TitanSpears.playerOf(server, o.giver);
         ServerPlayer receiver = TitanSpears.playerOf(server, o.receiver);
         String why = check(server, giver, receiver, o.limited, o.n, o.token, true, now);
@@ -549,8 +571,6 @@ public final class SpearRite {
         log(o, "committed");
         ServerLevel level = receiver.serverLevel();
         level.playSound(null, receiver.getX(), receiver.getY(), receiver.getZ(), WakingSounds.SPEAR_RITE_SEAL.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
-        level.sendParticles(ParticleTypes.END_ROD, receiver.getX(), receiver.getY() + 1.0, receiver.getZ(), 24, 0.4, 0.7, 0.4, 0.06);
-        level.sendParticles(WakingParticles.ring(0xB266FF, 1.0f), receiver.getX(), receiver.getY() + 0.1, receiver.getZ(), 1, 0, 0, 0, 0);
         fxEnd(giver, receiver, true);
         String priceText = priceText(o.price);
         TitanSpears.note(DONE_GIVER);
@@ -574,9 +594,12 @@ public final class SpearRite {
         if (channelled) fxEnd(giver, receiver, false);
         for (ServerPlayer p : new ServerPlayer[]{giver, receiver}) {
             if (p == null) continue;
-            if (!BROKEN.equals(why)) {
+            boolean isGiver = p.getUUID().equals(o.giver);
+            // the reason goes to whom it is about: "you do not have ..." only to the receiver, "you need your own spear" only to the giver
+            boolean aboutHim = !(SHORT.equals(why) && isGiver) && !(NO_SPEAR.equals(why) && !isGiver);
+            if (!BROKEN.equals(why) && aboutHim) {
                 TitanSpears.note(why);
-                String arg = SHORT.equals(why) ? ink(o.price) : p.getUUID().equals(o.giver) ? o.receiverName : o.giverName;
+                String arg = SHORT.equals(why) ? ink(o.price) : RECEIVER_HAS.equals(why) ? o.receiverName : isGiver ? o.receiverName : o.giverName;
                 p.sendSystemMessage(Component.translatable(why, arg).withStyle(ChatFormatting.GRAY));
             }
             TitanSpears.note(BROKEN);

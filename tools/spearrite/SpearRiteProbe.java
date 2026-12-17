@@ -394,9 +394,18 @@ public class SpearRiteProbe {
                 payCalls.equals(List.of("RiteA>RiteB:1250")) && c1.holder().equals(b.getUUID()) && find(b, c1) == stack && find(a, c1).isEmpty()
                         && c1.token() == tokenThen && c1.transfers().size() == movesThen && SpearRite.offers().isEmpty() && countCopy(level) == 1,
                 "pay calls " + payCalls + ", holder B " + c1.holder().equals(b.getUUID()) + ", token same " + (c1.token() == tokenThen));
-        check("3 Ink: the payer paid A to B - the receiver pays the giver - and both are told (rite_short, rite_broken); the log says 'not paid: NOT_ENOUGH'",
-                said.contains(SpearRite.SHORT) && said.contains(SpearRite.BROKEN) && SpearRite.LOG.stream().anyMatch(l -> l.contains("not paid: NOT_ENOUGH")),
+        check("3 Ink: the payer paid A to B - the receiver pays the giver - and both are told (rite_broken), only the receiver that he is short (rite_short once); the log says 'not paid: NOT_ENOUGH'",
+                said.stream().filter(SpearRite.SHORT::equals).count() == 1 && said.stream().filter(SpearRite.BROKEN::equals).count() == 2
+                        && SpearRite.LOG.stream().anyMatch(l -> l.contains("not paid: NOT_ENOUGH")),
                 said.toString());
+        // the broken offer committed again, now that a payment would go through: it is not open any more, so nothing starts from it
+        payAnswer = HubInk.Pay.OK;
+        final boolean replay = SpearRite.commit(server, offered.offer(), TitanSpears.now(server) + SpearRite.clockOffsetForTest);
+        check("3 Ink: replaying the commit of the broken offer (with Ink that would now be paid) does nothing - no payment, B keeps the same stack and token",
+                !replay && payCalls.size() == 1 && c1.holder().equals(b.getUUID()) && find(b, c1) == stack && c1.token() == tokenThen
+                        && c1.transfers().size() == movesThen && chat().isEmpty(),
+                "replay " + replay + ", pay calls " + payCalls + ", holder B " + c1.holder().equals(b.getUUID()));
+        payAnswer = HubInk.Pay.NOT_ENOUGH;
         // the balance is known to be low: the accept itself refuses, and the offer waits
         pass(300);
         HubInk.balanceForTest = id -> id.equals(a.getUUID()) ? 100L : -1L;
@@ -493,7 +502,8 @@ public class SpearRiteProbe {
         final List<ThrownTitanSpear> lying = lyingOf(level);
         check("5 Q drop: A drops the spear 30 ticks into the channel - it lies on the ground as his spear, the rite aborts with nothing changed (no hand-over, A still the holder)",
                 o.ok() && running && dropped && lying.size() == 1 && c1.lying() && c1.holder().equals(a.getUUID()) && SpearRite.offers().isEmpty()
-                        && c1.transfers().size() == movesThen && find(b, c1).isEmpty() && said.contains(SpearRite.BROKEN),
+                        && c1.transfers().size() == movesThen && find(b, c1).isEmpty() && said.contains(SpearRite.BROKEN)
+                        && said.stream().filter(SpearRite.NO_SPEAR::equals).count() == 1,
                 "running " + running + ", dropped " + dropped + ", lying " + lying.size() + ", offers " + SpearRite.offers().size());
         if (lying.size() == 1) lying.get(0).interact(a, InteractionHand.MAIN_HAND);
         check("5 Q drop: A takes it up again, still his copy", !find(a, c1).isEmpty() && !c1.lying() && countCopy(level) == 1, "A holds it " + !find(a, c1).isEmpty());
