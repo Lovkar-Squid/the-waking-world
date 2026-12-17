@@ -277,8 +277,9 @@ public class SpearAbilities {
         // the server writes the mirror on the stack's next tick, from the ledger
         item.inventoryTick(back, level, a, 0, true);
         final SpearPower power = back.get(WakingComponents.TITAN_SPEAR_POWER.get());
-        check("1 defaults: the stack's tick writes the ledger's mirror (level 1, mask 0b00011, no holder) onto it",
-                power != null && power.level() == 1 && power.unlocked() == 0b00011 && power.holder().isEmpty() && power.equals(TitanSpears.powerOf(back, server)),
+        check("1 defaults: the stack's tick writes the ledger's mirror (level 1, mask 0b00011, its holder A) onto it",
+                power != null && power.level() == 1 && power.unlocked() == 0b00011 && power.holder().equals(java.util.Optional.of(a.getUUID()))
+                        && "AbilA".equals(power.holderName()) && power.equals(TitanSpears.powerOf(back, server)),
                 "power " + power);
         // an R1 stack can be thrown as it always could
         a.moveTo(SX + 0.5, FLOOR + 1, SZ + 0.5, -90F, 0F);

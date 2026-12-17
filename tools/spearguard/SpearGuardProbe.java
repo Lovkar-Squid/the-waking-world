@@ -1,6 +1,7 @@
 package me.lovkar.wwspearguard;
 
 import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.entity.VoidGuard;
 import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.item.WakingItems;
@@ -20,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
@@ -67,8 +69,9 @@ import java.util.stream.Stream;
  * <ol>
  *   <li>attributes: a working spear gives reach 4.5, damage 10, speed 1.2, sweep ratio 0.5; a hollow one nothing;</li>
  *   <li>the sweep: after one attack the target lost 10, a zombie 1 block beside it 6, those 3 and 4 blocks away 0;</li>
- *   <li>a dropped spear survives lava, a cactus, TNT, an age of 5999 and the void of the End (three ways);</li>
- *   <li>a shulker box refuses it; a zombie that is given one drops it; no recipe makes it; it is hidden from JEI;</li>
+ *   <li>a dropped spear survives lava, a cactus, TNT, an age of 5999 and the void of the End (three ways) - an unmarked one,
+ *       which stays an item; a working copy lies down instead (chunk W2, probe spearbound);</li>
+ *   <li>a shulker box refuses it; a zombie that is given one lays it down; no recipe makes it; it is hidden from JEI;</li>
  *   <li>enchanting: the table takes the damage enchantments and never Sweeping Edge;</li>
  *   <li>the scan: a clone is hollowed, a double in one inventory removed; a lost copy is written down, a pickup is not;</li>
  *   <li>the 13 sounds are registered.</li>
@@ -97,7 +100,7 @@ public class SpearGuardProbe {
     private final List<String> overworldWhat = new ArrayList<>();
     private Zombie holder;
     private net.minecraft.world.entity.decoration.ArmorStand stand;
-    private long mobCopyToken;
+    private ItemStack mobStack, standStack;
     private ServerLevel end;
     private int edge;
     private final List<ItemEntity> endItems = new ArrayList<>();
@@ -377,14 +380,15 @@ public class SpearGuardProbe {
         SpearGuard.scan(server, List.of(a, b));
         check("8 scan: a second pass finds nothing more (no new warning, the token stays)", c2.token() == after && SpearGuard.WARN_LOG.isEmpty(),
                 "token kept " + (c2.token() == after) + ", warnings " + SpearGuard.WARN_LOG.size());
-        // a hand-over is never flagged: the same copy in one inventory only
+        // a hand-over is never flagged: the copy is bound to B first (as a sale does), then it is in B's inventory only
         clearSpears(b);
         a.getInventory().setItem(3, ItemStack.EMPTY);
+        ledger.setHolder(c2, b.getUUID(), "GuardB");
         final ItemStack moved = TitanSpears.makeStack(server, c2);
         b.getInventory().setItem(0, moved);
         SpearGuard.WARN_LOG.clear();
         SpearGuard.scan(server, List.of(a, b));
-        check("8 scan: a copy that moved from A to B is seen with B, not flagged again",
+        check("8 scan: a copy handed over from A to B is seen with B, not flagged again",
                 b.getUUID().equals(c2.lastSeenHolder()) && moved.get(WakingComponents.TITAN_SPEAR_MARK.get()).token() == c2.token() && SpearGuard.WARN_LOG.isEmpty(),
                 "last seen " + c2.lastSeenName() + ", warnings " + SpearGuard.WARN_LOG.size());
         clearSpears(b);
@@ -410,22 +414,21 @@ public class SpearGuardProbe {
         final MinecraftServer server = level.getServer();
         final TitanSpearLedger ledger = TitanSpearLedger.get(server);
         final Vec3 at = new Vec3(SX + 10.5, FLOOR + 1, SZ - 4.5);
-        // killed: the copy is LOST with its place
-        final ItemEntity dropped = TitanSpears.dropProtected(level, at, TitanSpears.makeStack(server, c4), null);
+        // killed: the copy is LOST with its place (a working copy is put down as a lying spear)
+        final Entity dropped = TitanSpears.dropProtected(level, at, TitanSpears.makeStack(server, c4), null);
         SpearGuard.WARN_LOG.clear();
         dropped.discard();
         final boolean lostNow = c4.state() == TitanSpearLedger.State.LOST && c4.lostPos() != null && c4.lostPos().distSqr(BlockPos.containing(at)) <= 4
                 && "minecraft:overworld".equals(c4.lostDim()) && c4.lostTime() >= 0;
-        check("9 lost: a dropped copy that is discarded (as /kill does) is LOST with its position and dimension, and a warning is logged",
-                lostNow && !SpearGuard.WARN_LOG.isEmpty(),
+        check("9 lost: a copy put down (a lying spear) that is discarded (as /kill does) is LOST with its position and dimension, and a warning is logged",
+                dropped instanceof ThrownTitanSpear && lostNow && !SpearGuard.WARN_LOG.isEmpty(),
                 "state " + c4.state() + ", at " + c4.lostPos() + " in " + c4.lostDim() + ", warnings " + SpearGuard.WARN_LOG.size());
-        // picked up by a FakePlayer: the stack is emptied first, so it is not lost
+        // picked up by its holder, a FakePlayer: the stack is emptied first, so it is not lost
         clearSpears(b);
-        final ItemEntity onFloor = TitanSpears.dropProtected(level, at.add(2, 0, 0), TitanSpears.makeStack(server, c5), null);
-        onFloor.setNoPickUpDelay();
+        final Entity onFloor = TitanSpears.dropProtected(level, at.add(2, 0, 0), TitanSpears.makeStack(server, c5), null);
         b.moveTo(at.x + 2, at.y, at.z);
         onFloor.playerTouch(b);
-        check("9 lost: a copy picked up by a FakePlayer is not lost (it is in the inventory, the item entity is gone)",
+        check("9 lost: a copy picked up by its holder, a FakePlayer, is not lost (it is in the inventory, the lying spear is gone)",
                 c5.state() != TitanSpearLedger.State.LOST && spears(b).size() == 1 && onFloor.isRemoved(),
                 "state " + c5.state() + ", spears in B " + spears(b).size() + ", entity removed " + onFloor.isRemoved());
         clearSpears(b);
@@ -467,18 +470,19 @@ public class SpearGuardProbe {
         age.setInt(old, 5999);
         // a zombie that is given one
         holder = zombie(level, SX - 8.5, FLOOR + 1, SZ + 14.5);
-        final ItemStack given = TitanSpears.makeStack(server, c1);
-        mobCopyToken = c1.token();
-        holder.setItemSlot(EquipmentSlot.MAINHAND, given);
+        mobStack = TitanSpears.makeStack(server, c1);
+        holder.setItemSlot(EquipmentSlot.MAINHAND, mobStack);
         // an armour stand is no player either: the scan never sees it, and it can be pushed into the void
         stand = EntityType.ARMOR_STAND.create(level);
         stand.moveTo(SX - 8.5, FLOOR + 1, SZ + 24.5, 0F, 0F);
         level.addFreshEntity(stand);
-        stand.setItemSlot(EquipmentSlot.MAINHAND, TitanSpears.makeStack(server, c1));
+        standStack = TitanSpears.makeStack(server, c2);                // another copy: two lying spears of one copy would be a clone
+        stand.setItemSlot(EquipmentSlot.MAINHAND, standStack);
     }
 
+    /** An unmarked spear as an item: what a working copy would be is a lying spear now (chunk W2, probe spearbound). */
     private ItemEntity add(final ServerLevel level, final String what, final Vec3 at) {
-        final ItemEntity item = new ItemEntity(level, at.x, at.y, at.z, TitanSpears.makeStack(level.getServer(), c1), 0, 0, 0);
+        final ItemEntity item = new ItemEntity(level, at.x, at.y, at.z, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0, 0, 0);
         level.addFreshEntity(item);
         overworldItems.add(item);
         overworldWhat.add(what);
@@ -498,23 +502,24 @@ public class SpearGuardProbe {
     // ---- 5. a zombie holding one -------------------------------------------------------------------------------
 
     private void mobResult(final ServerLevel level) {
-        final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, holder.getBoundingBox().inflate(6), ie -> {
-            final SpearMark m = ie.getItem().get(WakingComponents.TITAN_SPEAR_MARK.get());
-            return ie.getItem().is(WakingItems.TITAN_SPEAR.get()) && m != null && m.token() == mobCopyToken && !overworldItems.contains(ie);
-        });
-        final ItemEntity drop = drops.size() == 1 ? drops.get(0) : null;
+        final List<ThrownTitanSpear> laid = level.getEntitiesOfClass(ThrownTitanSpear.class, holder.getBoundingBox().inflate(6),
+                sp -> sp.state() == ThrownTitanSpear.State.LYING && sp.getStack() == mobStack);
+        final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, holder.getBoundingBox().inflate(6),
+                ie -> ie.getItem().is(WakingItems.TITAN_SPEAR.get()) && !overworldItems.contains(ie));
         final boolean empty = holder.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty();
-        check("5 mob: a zombie given a spear in its main hand drops it as one protected item entity and keeps nothing",
-                empty && drop != null && drop.isInvulnerable(),
-                "main hand empty " + empty + ", drops " + drops.size() + ", invulnerable " + (drop != null && drop.isInvulnerable())
+        check("5 mob: a zombie given a working copy in its main hand lays it down as one lying spear holding that very stack, keeps nothing, drops no item",
+                empty && laid.size() == 1 && drops.isEmpty() && c1.lying(),
+                "main hand empty " + empty + ", lying spears " + laid.size() + ", spear items " + drops.size() + ", copy lying " + c1.lying()
                         + ", zombie alive " + holder.isAlive() + " ticked " + holder.tickCount + " times, holds " + holder.getMainHandItem());
         holder.discard();
+        final List<ThrownTitanSpear> standLaid = level.getEntitiesOfClass(ThrownTitanSpear.class, stand.getBoundingBox().inflate(3),
+                sp -> sp.state() == ThrownTitanSpear.State.LYING && sp.getStack() == standStack);
         final List<ItemEntity> standDrops = level.getEntitiesOfClass(ItemEntity.class, stand.getBoundingBox().inflate(3),
                 ie -> ie.getItem().is(WakingItems.TITAN_SPEAR.get()) && !overworldItems.contains(ie));
         final boolean standEmpty = stand.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty();
-        check("5 mob: an armour stand given a spear drops it too, as one protected item entity",
-                standEmpty && standDrops.size() == 1 && standDrops.get(0).isInvulnerable(),
-                "main hand empty " + standEmpty + ", drops " + standDrops.size());
+        check("5 mob: an armour stand given another copy lays it down too, as one lying spear holding that very stack",
+                standEmpty && standLaid.size() == 1 && standDrops.isEmpty() && c2.lying(),
+                "main hand empty " + standEmpty + ", lying spears " + standLaid.size() + ", spear items " + standDrops.size());
         stand.discard();
     }
 
