@@ -1,0 +1,192 @@
+package me.lovkar.wakingworld.client.spear;
+
+import me.lovkar.wakingworld.item.TitanSpearItem;
+import me.lovkar.wakingworld.network.WakingNet;
+import me.lovkar.wakingworld.titanspear.Ability;
+import me.lovkar.wakingworld.titanspear.SpearMark;
+import me.lovkar.wakingworld.titanspear.SpearPower;
+import me.lovkar.wakingworld.titanspear.SpearPrice;
+import me.lovkar.wakingworld.titanspear.SpearRules;
+import me.lovkar.wakingworld.titanspear.WakingComponents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.Enchantment;
+
+import java.util.UUID;
+
+/**
+ * The hand-over screen (plan 2 section 9.1 step 3): what the giver is handing over (copy, Awakening, powers, enchantments), the
+ * price (prefilled with the game's suggestion; -100, -10, +10, +100, Suggested and Free; 0 to 100,000 Ink) and the offer. Without
+ * Ink on the server the price is 0 and the screen says so. It only asks: the offer goes to the server as one payload, and the server
+ * runs every check again and takes only a price of 0 to 100,000, whatever this screen let through.
+ *
+ * <p>It never shows the receiver's balance (the server never sends it). Plain vanilla widgets over a dark panel with a violet edge.</p>
+ */
+public final class HandoverScreen extends Screen {
+    private static final int PANEL_W = 236;
+    private static final int PANEL_H = 200;
+    private static final int EDGE = 0xFF6B2FD8, FILL = 0xE0100818, TEXT = 0xE6D4FF, DIM = 0x9A8FB5, GOLD = 0xFFD98A;
+
+    private final UUID target;
+    private final String targetName;
+    private final long suggested;
+    private final boolean ink;
+    private long price;
+    private EditBox box;
+    private Button offerButton;
+    private boolean syncing;
+
+    public HandoverScreen(UUID target, String targetName, long suggested, boolean inkAvailable) {
+        super(Component.translatable("gui.wakingworld.spear_handover.title", targetName));
+        this.target = target;
+        this.targetName = targetName;
+        this.ink = inkAvailable;
+        this.suggested = inkAvailable ? SpearPrice.clamp(suggested) : 0L;
+        this.price = this.suggested;
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    private int left() {
+        return (width - PANEL_W) / 2;
+    }
+
+    private int top() {
+        return (height - PANEL_H) / 2;
+    }
+
+    @Override
+    protected void init() {
+        int x = left() + 12;
+        int y = top() + 76;
+        box = new EditBox(font, x, y, PANEL_W - 24, 18, Component.translatable("gui.wakingworld.spear_handover.price"));
+        box.setMaxLength(6);
+        box.setFilter(text -> text.isEmpty() || text.chars().allMatch(Character::isDigit));
+        box.setValue(Long.toString(price));
+        box.setEditable(ink);
+        box.setResponder(text -> {
+            if (syncing) return;
+            price = text.isEmpty() ? 0L : Math.min(SpearPrice.MAX, Long.parseLong(text));
+        });
+        addRenderableWidget(box);
+        setInitialFocus(box);
+
+        int w = (PANEL_W - 24 - 3 * 4) / 4;
+        String[] keys = {"minus_100", "minus_10", "plus_10", "plus_100"};
+        int[] steps = {-100, -10, 10, 100};
+        for (int i = 0; i < 4; i++) {
+            int step = steps[i];
+            Button b = Button.builder(label(keys[i]), press -> setPrice(price + step)).bounds(x + i * (w + 4), y + 22, w, 18).build();
+            b.active = ink;
+            addRenderableWidget(b);
+        }
+        int half = (PANEL_W - 24 - 4) / 2;
+        Button sug = Button.builder(Component.translatable("gui.wakingworld.spear_handover.suggested"), press -> setPrice(suggested))
+                .bounds(x, y + 44, half, 18).build();
+        sug.active = ink;
+        addRenderableWidget(sug);
+        Button free = Button.builder(Component.translatable("gui.wakingworld.spear_handover.free"), press -> setPrice(0)).bounds(x + half + 4, y + 44, half, 18).build();
+        free.active = ink;
+        addRenderableWidget(free);
+
+        offerButton = Button.builder(offerLabel(), press -> send()).bounds(x, top() + PANEL_H - 28, half, 20).build();
+        addRenderableWidget(offerButton);
+        addRenderableWidget(Button.builder(Component.translatable("gui.wakingworld.spear_handover.cancel"), press -> onClose())
+                .bounds(x + half + 4, top() + PANEL_H - 28, half, 20).build());
+    }
+
+    private static Component label(String key) {
+        return switch (key) {
+            case "minus_100" -> Component.translatable("gui.wakingworld.spear_handover.minus_100");
+            case "minus_10" -> Component.translatable("gui.wakingworld.spear_handover.minus_10");
+            case "plus_10" -> Component.translatable("gui.wakingworld.spear_handover.plus_10");
+            default -> Component.translatable("gui.wakingworld.spear_handover.plus_100");
+        };
+    }
+
+    private Component offerLabel() {
+        return price > 0 ? Component.translatable("gui.wakingworld.spear_handover.offer") : Component.translatable("gui.wakingworld.spear_handover.offer_free");
+    }
+
+    private void setPrice(long value) {
+        price = ink ? Math.max(0L, Math.min(SpearPrice.MAX, value)) : 0L;
+        syncing = true;
+        box.setValue(Long.toString(price));
+        syncing = false;
+    }
+
+    private void send() {
+        WakingNet.sendHandoverOffer(target, ink ? Math.max(0L, Math.min(SpearPrice.MAX, price)) : 0L);
+        onClose();
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int modifiers) {
+        if ((key == 257 || key == 335) && offerButton != null && offerButton.active) {                       // Enter, keypad Enter
+            send();
+            return true;
+        }
+        return super.keyPressed(key, scan, modifiers);
+    }
+
+    private static ItemStack held() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        return player == null ? ItemStack.EMPTY : player.getMainHandItem();
+    }
+
+    @Override
+    public void tick() {
+        // the spear left his hand (thrown, dropped, taken): there is nothing to hand over
+        if (!(held().getItem() instanceof TitanSpearItem) || held().get(WakingComponents.TITAN_SPEAR_MARK.get()) == null) onClose();
+        offerButton.setMessage(offerLabel());
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        renderBackground(g, mouseX, mouseY, partialTick);
+        int l = left(), t = top();
+        g.fill(l - 1, t - 1, l + PANEL_W + 1, t + PANEL_H + 1, EDGE);
+        g.fill(l, t, l + PANEL_W, t + PANEL_H, FILL);
+        g.drawCenteredString(font, title, width / 2, t + 8, TEXT);
+
+        ItemStack stack = held();
+        SpearMark mark = stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        SpearPower power = TitanSpearItem.mirror(stack);
+        int y = t + 22;
+        if (mark != null) {
+            String copy = mark.limited() ? SpearRules.roman(mark.n()) + "/" + mark.cap() : SpearRules.roman(mark.n());
+            g.drawString(font, Component.translatable("gui.wakingworld.spear_handover.copy", copy, SpearRules.roman(power.level())), l + 12, y, GOLD, false);
+        }
+        y += 11;
+        MutableComponent powers = Component.empty();
+        for (Ability a : Ability.values()) {
+            if (!power.has(a)) continue;
+            if (!powers.getSiblings().isEmpty()) powers.append(", ");
+            powers.append(Component.translatable(a.nameKey()));
+        }
+        g.drawString(font, font.plainSubstrByWidth(Component.translatable("gui.wakingworld.spear_handover.abilities", powers).getString(), PANEL_W - 24), l + 12, y, TEXT, false);
+        y += 11;
+        MutableComponent enchants = Component.empty();
+        for (var entry : stack.getEnchantments().entrySet()) {
+            if (!enchants.getSiblings().isEmpty()) enchants.append(", ");
+            enchants.append(Enchantment.getFullname(entry.getKey(), entry.getIntValue()));
+        }
+        if (enchants.getSiblings().isEmpty()) enchants.append(Component.translatable("gui.wakingworld.spear_handover.enchantments.none"));
+        g.drawString(font, font.plainSubstrByWidth(Component.translatable("gui.wakingworld.spear_handover.enchantments", enchants).getString(), PANEL_W - 24),
+                l + 12, y, DIM, false);
+        g.drawString(font, Component.translatable("gui.wakingworld.spear_handover.price"), l + 12, t + 64, TEXT, false);
+        g.drawWordWrap(font, Component.translatable(ink ? "gui.wakingworld.spear_handover.rule" : "gui.wakingworld.spear_handover.no_ink"), l + 12, t + 144,
+                PANEL_W - 24, ink ? DIM : GOLD);
+        super.render(g, mouseX, mouseY, partialTick);
+    }
+}

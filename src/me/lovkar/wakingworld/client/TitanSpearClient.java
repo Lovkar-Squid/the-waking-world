@@ -69,7 +69,8 @@ public final class TitanSpearClient {
      * A spear effect from the server (plan 2 section 2.4), routed here from {@code ClientHooks.spearFx}. The holder's own client
      * played his Dash and his Slam at once, so it ignores their start packets; a volley and a chain are played for everyone, the
      * holder too (only the server knows who the shards are for and what the ray found); a slam's impact is felt by everyone within
-     * 16 blocks. An ABORT only ever comes to the holder. The kinds of the other abilities are theirs to add.
+     * 16 blocks. An ABORT only ever comes to the holder. The hand-over rite is seen by everyone near, both players too. The kinds of the
+     * other abilities are theirs to add.
      */
     public static void fx(SpearFx fx) {
         Minecraft mc = Minecraft.getInstance();
@@ -96,6 +97,8 @@ public final class TitanSpearClient {
                 if (fx.entityId() == mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearMotionClient.slamImpact();
                 ScreenShake.impact(fx.a(), 4.0F, 16.0);
             }
+            case SpearFx.RITE_START -> me.lovkar.wakingworld.client.spear.SpearFallbackFx.rite(fx);
+            case SpearFx.RITE_END -> me.lovkar.wakingworld.client.spear.SpearFallbackFx.riteEnd(fx);
             case SpearFx.ABORT -> me.lovkar.wakingworld.client.spear.SpearMotionClient.abort();
             default -> {
             }
