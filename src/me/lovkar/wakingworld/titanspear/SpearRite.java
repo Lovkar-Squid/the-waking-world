@@ -631,7 +631,9 @@ public final class SpearRite {
                 other.sendSystemMessage(Component.translatable(BROKEN).withStyle(ChatFormatting.RED));
             }
         }
-        LAST_OFFER.remove(p.getUUID());
+        // his 10 seconds between offers outlast the logout (else a relog would skip them); an entry that has served its time goes
+        Long last = LAST_OFFER.get(p.getUUID());
+        if (last != null && now(p.server) - last >= GIVER_GAP_TICKS) LAST_OFFER.remove(p.getUUID());
     }
 
     public static void onServerStopped(ServerStoppedEvent event) {

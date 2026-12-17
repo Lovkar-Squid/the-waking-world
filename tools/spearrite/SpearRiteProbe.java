@@ -626,6 +626,14 @@ public class SpearRiteProbe {
         final SpearRite.Outcome quick = SpearRite.offer(b, a.getUUID(), 0);
         check("9 gap: a new offer from the same giver within 10 seconds of his last is refused (rite_wait)", one.ok() && SpearRite.WAIT.equals(quick.refusal()), "refusal " + quick.refusal());
         pass(250);
+        // a logout with his offer open ends it; back at once, the 10 seconds still hold (a relog does not skip them)
+        final SpearRite.Outcome again = SpearRite.offer(b, a.getUUID(), 0);
+        SpearRite.onLogout(new PlayerEvent.PlayerLoggedOutEvent(b));
+        final boolean ended = SpearRite.offers().isEmpty();
+        final SpearRite.Outcome relog = SpearRite.offer(b, a.getUUID(), 0);
+        check("9 gap: the giver logging out with his offer open ends it, and logging in again inside 10 seconds he is still refused (rite_wait)",
+                again.ok() && ended && SpearRite.WAIT.equals(relog.refusal()), "again " + again.refusal() + ", ended " + ended + ", relog " + relog.refusal());
+        pass(250);
         // one open offer at a time
         final SpearRite.Outcome first = SpearRite.offer(b, a.getUUID(), 0);
         final SpearRite.Outcome twice = SpearRite.offer(b, a.getUUID(), 0);
