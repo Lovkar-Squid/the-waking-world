@@ -67,9 +67,9 @@ public final class TitanSpearClient {
 
     /**
      * A spear effect from the server (plan 2 section 2.4), routed here from {@code ClientHooks.spearFx}. The holder's own client
-     * played his Dash at once, so it ignores the dash packet; a volley is played for everyone, the holder too, because only
-     * the server knows who the shards are for. An ABORT only ever comes to the holder. The kinds of the other abilities are
-     * theirs to add.
+     * played his Dash and his Slam at once, so it ignores their start packets; a volley and a chain are played for everyone, the
+     * holder too (only the server knows who the shards are for and what the ray found); a slam's impact is felt by everyone within
+     * 16 blocks. An ABORT only ever comes to the holder. The kinds of the other abilities are theirs to add.
      */
     public static void fx(SpearFx fx) {
         Minecraft mc = Minecraft.getInstance();
@@ -79,6 +79,23 @@ public final class TitanSpearClient {
                 if (fx.entityId() != mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearFallbackFx.dash(fx.a(), fx.b(), fx.seed(), false);
             }
             case SpearFx.VOLLEY -> me.lovkar.wakingworld.client.spear.SpearFallbackFx.volley(fx);
+            // the chain's packet is for the holder too: it says what the ray found, so that he is moved at the hook tick
+            case SpearFx.CHAIN_THROW -> {
+                me.lovkar.wakingworld.client.spear.SpearFallbackFx.chain(fx);
+                if (fx.entityId() == mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearMotionClient.chainThrown(fx);
+            }
+            case SpearFx.CHAIN_END -> {
+                me.lovkar.wakingworld.client.spear.SpearFallbackFx.chainEnd(fx);
+                if (fx.entityId() == mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearMotionClient.chainEnd();
+            }
+            case SpearFx.SLAM_START -> {
+                if (fx.entityId() != mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearFallbackFx.slam(fx.entityId(), fx.seed(), false);
+            }
+            case SpearFx.SLAM_IMPACT -> {
+                me.lovkar.wakingworld.client.spear.SpearFallbackFx.slamImpact(fx);
+                if (fx.entityId() == mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearMotionClient.slamImpact();
+                ScreenShake.impact(fx.a(), 4.0F, 16.0);
+            }
             case SpearFx.ABORT -> me.lovkar.wakingworld.client.spear.SpearMotionClient.abort();
             default -> {
             }

@@ -5,8 +5,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * The numbers and the geometry of Void Dash and Shard Volley (plan 2 sections 4.2 and 4.3), as pure functions with no world
- * in them: the server runs this timeline for damage, fall protection and cleanup, and the holder's client runs the very same
+ * The numbers and the geometry of Void Dash, Shard Volley, Void Chain and Sky Slam (plan 2 sections 4.2 to 4.5), as pure
+ * functions with no world in them: the server runs this timeline for damage, fall protection and cleanup, and the holder's client runs the very same
  * one to move the player (plan 2.4: "predicted like vanilla's Riptide"). Everything here is tested without a game
  * (HeadlessCheck); the damage paths that use it are tested by the {@code spearskills} probe.
  */
@@ -185,5 +185,132 @@ public final class SpearMotion {
         double r = Math.toRadians(degrees);
         double c = Math.cos(r), s = Math.sin(r);
         return new Vec3(look.x * c - look.z * s, look.y, look.x * s + look.z * c);
+    }
+
+    // ---- Void Chain ---------------------------------------------------------------------------------------------
+
+    /** The chain's ray: this far from the eye, and the blocks a tick its head flies. */
+    public static final double CHAIN_RANGE = 20.0, CHAIN_SPEED = 2.5;
+    public static final float CHAIN_DAMAGE = 4.0F;
+    /** A target with more health than this (or a boss) is not pulled: the holder is reeled to it instead. */
+    public static final float CHAIN_PULL_MAX_HEALTH = 60.0F;
+    /** The chain's pick radius: an entity's box is this much fatter for the ray. */
+    public static final double CHAIN_PICK = 0.3;
+    /** A pulled mob is brought to this many blocks before the holder, and the pull stops within {@link #PULL_DONE} of that point. */
+    public static final double PULL_STOP = 2.0, PULL_DONE = 1.0;
+    /** The pull's speed: {@code min(PULL_SPEED_CAP, distance x PULL_GAIN)} blocks a tick, up at most {@link #PULL_UP_CAP}. */
+    public static final double PULL_SPEED_CAP = 1.1, PULL_GAIN = 0.5, PULL_UP_CAP = 0.6;
+    /** The pull lasts this many ticks at most; the mob is then Slowness II for {@link #PULL_SLOW_TICKS}. */
+    public static final int PULL_TICKS = 12, PULL_SLOW_TICKS = 30;
+    /** A player is pulled at half strength and at most this far. */
+    public static final double PLAYER_PULL_SCALE = 0.5, PLAYER_PULL_MAX = 3.0;
+    /** The holder reeled to a heavy target stops this far from its box. */
+    public static final double REEL_DISTANCE = 3.0;
+    /** The grapple: blocks a tick, the longest it lasts, and how near the hook it ends. */
+    public static final double GRAPPLE_SPEED = 1.2, GRAPPLE_END = 2.0;
+    public static final int GRAPPLE_TICKS = 24;
+    /** The server looks along the chain this often, and ends the grapple when the line is blocked. */
+    public static final int GRAPPLE_LOS_EVERY = 4;
+    /** At the end of a grapple or a reel the velocity is halved and, when the hook is above the eyes, given this hop. */
+    public static final double GRAPPLE_EXIT_SCALE = 0.5, GRAPPLE_HOP = 0.25;
+    /** A chain that hit nothing retracts in this many ticks. */
+    public static final int MISS_RETRACT = 6;
+    /** No fall damage until this many ticks after the chain's state ended. */
+    public static final int CHAIN_NO_FALL_AFTER = 40;
+
+    /** The tick the hook lands for a hit {@code distance} blocks out: {@code max(1, ceil(d / 2.5))}. */
+    public static int chainHookTick(double distance) {
+        return Math.max(1, (int) Math.ceil(Math.max(0.0, distance) / CHAIN_SPEED - 1.0E-9));
+    }
+
+    /**
+     * The velocity of a pulled mob: from where it is towards {@code point} at {@code min(1.1, distance x 0.5)} blocks a tick,
+     * less by its knockback resistance, and up by no more than 0.6.
+     */
+    public static Vec3 pullVelocity(Vec3 from, Vec3 point, double knockbackResistance) {
+        Vec3 to = point.subtract(from);
+        double d = to.length();
+        if (d < 1.0E-6) return Vec3.ZERO;
+        double speed = Math.min(PULL_SPEED_CAP, d * PULL_GAIN) * (1.0 - Mth.clamp(knockbackResistance, 0.0, 1.0));
+        Vec3 v = to.scale(speed / d);
+        return v.y > PULL_UP_CAP ? new Vec3(v.x, PULL_UP_CAP, v.z) : v;
+    }
+
+    /** The point {@link #PULL_STOP} blocks before the holder, on the way to the mob, at the holder's height. */
+    public static Vec3 pullPoint(Vec3 holder, Vec3 mob) {
+        Vec3 flat = new Vec3(mob.x - holder.x, 0.0, mob.z - holder.z);
+        if (flat.lengthSqr() < 1.0E-9) return holder;
+        Vec3 n = flat.normalize();
+        return new Vec3(holder.x + n.x * PULL_STOP, holder.y, holder.z + n.z * PULL_STOP);
+    }
+
+    /** The holder's velocity while he grapples or is reeled: towards {@code to} at 1.2 blocks a tick, never past it. */
+    public static Vec3 grappleVelocity(Vec3 from, Vec3 to) {
+        Vec3 d = to.subtract(from);
+        double l = d.length();
+        if (l < 1.0E-6) return Vec3.ZERO;
+        return d.scale(Math.min(GRAPPLE_SPEED, l) / l);
+    }
+
+    /** What is left of the holder's velocity when a grapple or a reel ends: half of it, and a hop when the hook is above the eyes. */
+    public static Vec3 grappleExit(Vec3 velocity, boolean hookAboveEyes) {
+        Vec3 v = velocity.scale(GRAPPLE_EXIT_SCALE);
+        return hookAboveEyes ? v.add(0.0, GRAPPLE_HOP, 0.0) : v;
+    }
+
+    // ---- Sky Slam -------------------------------------------------------------------------------------------------
+
+    /** The ticks of the slam: the lift ends at 12, the hang at 16, the dive starts at 17 and is over at 46 at the latest. */
+    public static final int SLAM_LIFT_END = 12, SLAM_HANG_END = 16, SLAM_DIVE_START = 17, SLAM_DIVE_END = 46;
+    /** Up a tick in the lift, down a tick in the dive. */
+    public static final double SLAM_LIFT_SPEED = 0.55, SLAM_DIVE_SPEED = 2.2;
+    /** The horizontal velocity is multiplied by this in the lift and in the hang; in the dive it is the look's, at the third. */
+    public static final double SLAM_LIFT_HORIZONTAL = 0.6, SLAM_HANG_HORIZONTAL = 0.5, SLAM_DIVE_HORIZONTAL = 0.4;
+    /** No ground this far below (blocks) and the slam is refused. */
+    public static final int SLAM_GROUND_SCAN = 40;
+    /** The impact: its radius on land and in water, and the damage at box distance 0 and its drop over six blocks. */
+    public static final double SLAM_RADIUS = 6.0, SLAM_WATER_RADIUS = 3.0, SLAM_REACH = 6.0;
+    public static final float SLAM_DAMAGE = 14.0F, SLAM_DAMAGE_DROP = 7.0F;
+    /** The fall bonus: one per 2 blocks of height beyond 6, at most 6. */
+    public static final int SLAM_BONUS_MAX = 6;
+    /** The knockback: {@code 1.1 x (1 - 0.5 x d/6)} out and 0.5 up; Slowness II for 40 ticks. */
+    public static final double SLAM_KNOCKBACK = 1.1, SLAM_UP = 0.5;
+    public static final int SLAM_SLOW_TICKS = 40;
+    /** No fall damage from the release until this many ticks after the impact. */
+    public static final int SLAM_NO_FALL_AFTER = 40;
+
+    /**
+     * The holder's velocity on tick {@code tick} of a slam (1 is the first tick after the release): up 0.55 with the horizontal
+     * motion x 0.6 in the lift (1-12), still with it x 0.5 in the hang (13-16), then straight down 2.2 with the look's flat
+     * direction at 0.4 in the dive (17 and on). {@code current} is what he has now; {@code look} his look vector.
+     */
+    public static Vec3 slamVelocity(int tick, Vec3 current, Vec3 look) {
+        if (tick < 1) return current;
+        if (tick <= SLAM_LIFT_END) return new Vec3(current.x * SLAM_LIFT_HORIZONTAL, SLAM_LIFT_SPEED, current.z * SLAM_LIFT_HORIZONTAL);
+        if (tick <= SLAM_HANG_END) return new Vec3(current.x * SLAM_HANG_HORIZONTAL, 0.0, current.z * SLAM_HANG_HORIZONTAL);
+        Vec3 flat = new Vec3(look.x, 0.0, look.z);
+        double l = flat.length();
+        Vec3 h = l < 1.0E-6 ? Vec3.ZERO : flat.scale(SLAM_DIVE_HORIZONTAL / l);
+        return new Vec3(h.x, -SLAM_DIVE_SPEED, h.z);
+    }
+
+    /** The impact radius: 6 blocks, 3 in water. */
+    public static double slamRadius(boolean water) {
+        return water ? SLAM_WATER_RADIUS : SLAM_RADIUS;
+    }
+
+    /** The fall bonus: {@code min(6, floor(max(0, apex - land - 6) / 2))}. */
+    public static int slamBonus(double apexY, double landY) {
+        return Math.min(SLAM_BONUS_MAX, (int) Math.floor(Math.max(0.0, apexY - landY - 6.0) / 2.0));
+    }
+
+    /** The damage at box distance {@code d}: {@code 14 - 7 x d/6} plus the fall bonus. */
+    public static float slamDamage(double d, int bonus) {
+        return (float) (SLAM_DAMAGE - SLAM_DAMAGE_DROP * Mth.clamp(d, 0.0, SLAM_REACH) / SLAM_REACH) + bonus;
+    }
+
+    /** The push away from the impact at box distance {@code d}: {@code 1.1 x (1 - 0.5 x d/6)}. */
+    public static double slamKnockback(double d) {
+        return SLAM_KNOCKBACK * (1.0 - 0.5 * Mth.clamp(d, 0.0, SLAM_REACH) / SLAM_REACH);
     }
 }

@@ -14,7 +14,9 @@ import me.lovkar.wakingworld.titanspear.SpearSkills;
 import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
+import me.lovkar.wakingworld.titanspear.skill.Chain;
 import me.lovkar.wakingworld.titanspear.skill.Dash;
+import me.lovkar.wakingworld.titanspear.skill.Slam;
 import me.lovkar.wakingworld.titanspear.skill.Volley;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -27,7 +29,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Ravager;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
@@ -57,9 +62,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Headless check for the Titan's Void Spear round 2, chunk W3 (Void Dash and Shard Volley), on the dedicated rig. FakePlayers
- * neither move nor tick (plan 2 section 12.1), so this asserts timelines, damage, states and the ledger; the feel is checked in
- * the game. The steps (docs/PLAN-TITAN-SPEAR-2.md, 4.2, 4.3 and W3):
+ * Headless check for the Titan's Void Spear round 2, chunks W3 (Void Dash and Shard Volley) and W4 (Void Chain and Sky Slam), on
+ * the dedicated rig. FakePlayers neither move nor tick (plan 2 section 12.1), so this asserts timelines, damage, states and the
+ * ledger - the holder is put where his client would have taken him, and "on the ground" is set by hand; the feel is checked in
+ * the game. The steps (docs/PLAN-TITAN-SPEAR-2.md, 4.2 to 4.5, W3 and W4):
  * <ol start="0">
  *   <li>setup;</li>
  *   <li>a dash along a line: zombies at 3 and 6 blocks 20 -> 12, one 2.5 aside, a villager on the line and one far behind
@@ -74,7 +80,14 @@ import java.util.UUID;
  *   <li>a target dead before its shard lands is harmless; a volley with no target still costs the cooldown;</li>
  *   <li>a shard leaves the target's hurt-immunity as it found it;</li>
  *   <li>a logout mid-dash and a death mid-volley drop the state;</li>
- *   <li>a player's death inside another player's skill tick (his entry leaves the running skills mid-loop) does not stop the server.</li>
+ *   <li>a player's death inside another player's skill tick (his entry leaves the running skills mid-loop) does not stop the server;</li>
+ *   <li>a chain at a zombie 12 blocks out: 4, pulled to within 2.5 of the holder by the hook tick + 12, slowed, the full cooldown, the
+ *       fall protection until 40 ticks after the end; an iron golem in front does not stop it; a ravager takes 4 and is not moved
+ *       (REEL); a Titan's part is REEL to the part's box and its cores keep their damage; a block is a GRAPPLE at the hook point
+ *       and it ends within 2 blocks, on sneak, or when the line is blocked; a miss costs 2 seconds;</li>
+ *   <li>a slam: no ground within 40 blocks, in water, riding or flying is refused and costs nothing; an impact at box distance
+ *       0, 3, 5.5 and 7 deals 14, 10.5, 7.6 and nothing, throws outward, slows, leaves a villager alone, adds the fall bonus,
+ *       is 3 blocks wide in water, hurts a Titan through its main entity only and never below the floor of its cores; a death or a logout mid-slam clears it.</li>
  * </ol>
  * Prints CHECK lines, then RESULT, then stops the server.
  */
@@ -114,6 +127,8 @@ public class SpearSkillsProbe {
     private ColossusEntity titan;
     private float coresBefore;
     private float titanHealth;
+    private float titanFloor, slamDealt;
+    private double nearAtFire;
     private Vec3 titanAt;
     private ItemStack held;
     private Zombie zKill, zOther;
@@ -132,6 +147,15 @@ public class SpearSkillsProbe {
         add("shard and hurt-immunity", this::immunity);
         add("logout and death", this::cleanup);
         add("a death inside a skill's tick", this::deathInTick);
+        add("chain: a mob pulled in", this::chainPull);
+        add("chain: through a golem, and a ravager", this::chainHeavy);
+        add("chain: a miss", this::chainMiss);
+        add("chain: a grapple", this::chainGrapple);
+        add("slam: refusals", this::slamRefusals);
+        add("slam: an impact", this::slamImpact);
+        add("slam: in water, and the fall bonus", this::slamWater);
+        add("a Titan: chain and slam", this::titanChainSlam);
+        add("slam: death and logout", this::slamCleanup);
         add("nothing left running", this::nothingLeft);
         NeoForge.EVENT_BUS.addListener(this::onTick);
         NeoForge.EVENT_BUS.addListener(this::onDeath);
@@ -204,7 +228,7 @@ public class SpearSkillsProbe {
         check("setup: a dedicated server, the cooldown numbers of the plan, A at Awakening II (Rift, Dash, Volley), B at I",
                 server.isDedicatedServer() && WakingConfig.spearDashCooldown() == 6 && WakingConfig.spearVolleyCooldown() == 7
                         && c1.unlocked() == 0b00111 && c2.unlocked() == 0b00011 && Ability.DASH.fires() && Ability.VOLLEY.fires()
-                        && !Ability.CHAIN.fires() && !Ability.SLAM.fires(),
+                        && Ability.CHAIN.fires() && Ability.SLAM.fires(),
                 "dash " + WakingConfig.spearDashCooldown() + ", volley " + WakingConfig.spearVolleyCooldown() + ", masks " + c1.unlocked() + "/" + c2.unlocked());
         return true;
     }
@@ -321,7 +345,7 @@ public class SpearSkillsProbe {
                 "glide " + glide + ", after " + TitanSpearItem.refusal(level, a, stackA, Ability.DASH));
         final String locked = TitanSpearItem.refusal(level, b, stackB, Ability.VOLLEY);
         final String lockedChain = TitanSpearItem.refusal(level, a, stackA, Ability.CHAIN);
-        check("2 refused: the Volley is locked at Awakening I, the Chain is locked (not built) even at II", "chat.wakingworld.titan_spear.locked".equals(locked)
+        check("2 refused: the Volley is locked at Awakening I, the Chain is locked at Awakening II (it comes with III)", "chat.wakingworld.titan_spear.locked".equals(locked)
                 && "chat.wakingworld.titan_spear.locked".equals(lockedChain), "volley for B " + locked + ", chain for A " + lockedChain);
         final String foreign = TitanSpearItem.refusal(level, a, stackB, Ability.DASH);
         check("2 refused: somebody else's spear does not know the hand", "chat.wakingworld.titan_spear.foreign".equals(foreign), "why " + foreign);
@@ -737,10 +761,687 @@ public class SpearSkillsProbe {
         return false;
     }
 
+    // ---- 10. Void Chain: a mob pulled in --------------------------------------------------------------------------------
+
+    private Chain.Run crun;
+    private int th;
+    private Zombie zD0, zD3, zDneg, zD55, zD7;
+    private final double[] dBefore = new double[5];
+    private Ravager ravager;
+    private IronGolem golem;
+    private Slam.Run srun;
+    private Vec3 observed = Vec3.ZERO;
+
+    private boolean chainPull(final ServerLevel level) throws Exception {
+        final long now = now(level);
+        switch (ph) {
+            case 0 -> {
+                TitanSpears.setLevel(level.getServer(), true, c1.n(), 4);              // A: all five abilities from here on
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                z12 = mob(level, EntityType.ZOMBIE, SX + 12.5, FLOOR + 1, SZ + 0.5);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.CHAIN);
+                crun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                final SpearReady ready = stackA.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE);
+                th = crun == null ? 0 : crun.plan().hookTick();
+                check("10 chain: the ray finds the zombie 12 blocks out (11.4 to the front of its box): a PULL, hook tick ceil(11.4 / 2.5) = 5",
+                        crun != null && crun.state() == Chain.State.PULL && Math.abs(crun.plan().distance() - 11.4) < 0.06 && th == 5 && z12.getUUID().equals(crun.plan().target()),
+                        "state " + (crun == null ? "-" : crun.state()) + ", distance " + (crun == null ? "-" : round(crun.plan().distance())) + ", th " + th);
+                check("10 chain: a hit costs the full cooldown, on the very stack in the hand: readyAt[Chain] = now + 160, lockUntil = now + 10, the others untouched",
+                        a.getMainHandItem() == stackA && ready.readyAt(Ability.CHAIN) == t0 + 160 && ready.lockUntil() == t0 + 10 && ready.readyAt(Ability.DASH) == 0
+                                && ready.readyAt(Ability.SLAM) == 0 && !a.getCooldowns().isOnCooldown(item),
+                        "readyAt " + ready.readyAt() + ", lock " + ready.lockUntil() + ", now " + t0);
+                check("10 chain: the server never sets the holder's velocity, and the chain is moving", a.getDeltaMovement().equals(Vec3.ZERO) && crun.moving(),
+                        "velocity " + vec(a.getDeltaMovement()));
+                ph = 1;
+            }
+            case 1 -> {
+                if (now < t0 + th - 1) return false;
+                check("10 chain: before the hook lands nothing has been hurt or moved", near(z12.getHealth(), 20F) && z12.getDeltaMovement().horizontalDistance() < 0.05,
+                        "health " + z12.getHealth() + ", velocity " + vec(z12.getDeltaMovement()));
+                ph = 2;
+            }
+            case 2 -> {
+                if (now < t0 + th) return false;
+                final DamageSource src = z12.getLastDamageSource();
+                check("10 chain: on the hook tick the zombie takes 4 (20 -> 16), a void_chain with the holder as the causing entity",
+                        near(z12.getHealth(), 16F) && src != null && src.is(SpearDamage.VOID_CHAIN) && src.getEntity() == a && crun.hurtTarget(),
+                        "health " + z12.getHealth() + ", source " + (src == null ? "none" : src.type().msgId()));
+                ph = 3;
+            }
+            case 3 -> {
+                if (now < t0 + th + 12) return false;
+                final double d = a.position().distanceTo(z12.position());
+                check("10 chain: by the hook tick + 12 the zombie is within 2.5 blocks of the holder (it was 12 away), and still 16 health (one hit only)",
+                        d <= 2.5 && d >= 0.5 && near(z12.getHealth(), 16F), "distance " + round(d) + ", health " + z12.getHealth() + ", pulled " + crun.pulled());
+                final var slow = z12.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
+                check("10 chain: the pull is over (12 ticks at most) and the zombie is Slowness II for 30 ticks", slow != null && slow.getAmplifier() == 1 && slow.getDuration() > 0 && slow.getDuration() <= 30
+                        && crun.endedAt() >= 0 && crun.endedAt() <= th + 12 && !crun.moving(), "effect " + slow + ", ended at " + crun.endedAt());
+                ph = 4;
+            }
+            case 4 -> {
+                final float before = a.getHealth();
+                final boolean hurt = a.causeFallDamage(12F, 1F, level.damageSources().fall());
+                final LivingFallEvent fall = NeoForge.EVENT_BUS.post(new LivingFallEvent(a, 12F, 1F));
+                check("10 fall: the state has ended but the protection runs 40 ticks more: causeFallDamage deals nothing and the fall event is cancelled",
+                        !hurt && a.getHealth() == before && fall.isCanceled(), "causeFallDamage " + hurt + ", health " + before + " -> " + a.getHealth() + ", cancelled " + fall.isCanceled());
+                ph = 5;
+            }
+            case 5 -> {
+                if (now < t0 + crun.endedAt() + 41) return false;
+                final LivingFallEvent fall = NeoForge.EVENT_BUS.post(new LivingFallEvent(a, 12F, 1F));
+                final boolean hurt = a.causeFallDamage(12F, 1F, level.damageSources().fall());
+                check("10 fall: 41 ticks after the end the protection is gone and the skill is dropped: a fall counts again", !fall.isCanceled() && hurt && !SpearSkills.any(a.getUUID()),
+                        "cancelled " + fall.isCanceled() + ", causeFallDamage " + hurt + ", running " + SpearSkills.any(a.getUUID()));
+                a.setHealth(a.getMaxHealth());
+                clearScrap();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // ---- 11. through a golem, and a ravager -----------------------------------------------------------------------------
+
+    private boolean chainHeavy(final ServerLevel level) throws Exception {
+        final long now = now(level);
+        switch (ph) {
+            case 0 -> {
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                golem = mob(level, EntityType.IRON_GOLEM, SX + 5.5, FLOOR + 1, SZ + 0.5);
+                z12 = mob(level, EntityType.ZOMBIE, SX + 12.5, FLOOR + 1, SZ + 0.5);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.CHAIN);
+                crun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                th = crun == null ? 0 : crun.plan().hookTick();
+                check("11 golem: an iron golem 5 blocks in front does not stop the chain: it reaches the zombie behind it (a PULL on the zombie)",
+                        crun != null && crun.state() == Chain.State.PULL && z12.getUUID().equals(crun.plan().target()), "state " + (crun == null ? "-" : crun.state() + " on " + crun.plan().targetId()));
+                ph = 1;
+            }
+            case 1 -> {
+                if (now < t0 + th) return false;
+                check("11 golem: the zombie took 4, the golem nothing", near(z12.getHealth(), 16F) && near(golem.getHealth(), golem.getMaxHealth()),
+                        "zombie " + z12.getHealth() + ", golem " + golem.getHealth());
+                SpearSkills.clear(a.getUUID());
+                golem.discard();
+                z12.discard();
+                // a ravager 8 blocks out: 100 health, so it is not pulled: the state is REEL, it takes 4 and stays where it is
+                ravager = mob(level, EntityType.RAVAGER, SX + 8.5, FLOOR + 1, SZ + 0.5);
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                titanAt = ravager.position();
+                t0 = now;
+                fire(level, a, stackA, Ability.CHAIN);
+                crun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                th = crun == null ? 0 : crun.plan().hookTick();
+                check("11 ravager: more than 60 health: the state is REEL (the holder is reeled to it), the target is the ravager, the box is its own",
+                        crun != null && crun.state() == Chain.State.REEL && ravager.getUUID().equals(crun.plan().target()) && crun.plan().box() != null && crun.plan().boxIndex() == 0,
+                        "state " + (crun == null ? "-" : crun.state()));
+                ph = 2;
+            }
+            case 2 -> {
+                if (now < t0 + th + 3) return false;
+                final Vec3 v = ravager.getDeltaMovement();
+                check("11 ravager: it took 4 (100 -> 96) and was not moved: not an inch, not a push",
+                        near(ravager.getHealth(), 96F) && ravager.position().distanceTo(titanAt) < 0.05 && Math.abs(v.x) < 0.05 && Math.abs(v.z) < 0.05 && crun.moving(),
+                        "health " + ravager.getHealth() + ", moved " + round(ravager.position().distanceTo(titanAt)) + ", velocity " + vec(v));
+                // mid-ability: while the reel runs another moving ability is refused as busy, a Volley (which moves nobody) is not
+                stackA.set(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE);
+                final String dash = TitanSpearItem.refusal(level, a, stackA, Ability.DASH);
+                final String chain = TitanSpearItem.refusal(level, a, stackA, Ability.CHAIN);
+                final String volley = TitanSpearItem.refusal(level, a, stackA, Ability.VOLLEY);
+                check("11 busy: while a reel runs another moving ability is refused (busy), a volley is not", "chat.wakingworld.titan_spear.busy".equals(dash)
+                        && "chat.wakingworld.titan_spear.busy".equals(chain) && volley == null, "dash " + dash + ", chain " + chain + ", volley " + volley);
+                // the holder gets within 3 blocks of the ravager's box (his client would have carried him): the reel ends
+                a.moveTo(SX + 5.0, FLOOR + 1, SZ + 0.5, -90F, 0F);
+                ph = 3;
+            }
+            case 3 -> {
+                if (now < t0 + th + 8) return false;
+                check("11 ravager: within 3 blocks of its box the reel ended (the 24 ticks were not needed), and the ravager is still where it was",
+                        crun.endedAt() > th + 2 && crun.endedAt() <= th + 8 && !crun.moving() && ravager.position().distanceTo(titanAt) < 0.05,
+                        "ended at " + crun.endedAt() + ", th " + th);
+                // a dash is allowed again (the tail of the fall protection is not a state)
+                final String after = TitanSpearItem.refusal(level, a, stackA, Ability.DASH);
+                check("11 busy: once the reel is over (its fall-protection tail still runs) a Dash is allowed again", after == null, "dash " + after);
+                clearScrap();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // ---- 12. a miss -----------------------------------------------------------------------------------------------------
+
+    private boolean chainMiss(final ServerLevel level) {
+        final long now = now(level);
+        switch (ph) {
+            case 0 -> {
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.CHAIN);
+                crun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                final SpearReady ready = stackA.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE);
+                check("12 miss: a chain at nothing (20 blocks of air) is a MISS that retracts in 6 ticks after the hook tick 8",
+                        crun != null && crun.state() == Chain.State.MISS && crun.plan().hookTick() == 8 && crun.plan().target() == null, "state " + (crun == null ? "-" : crun.state()));
+                check("12 miss: a miss costs 40 ticks (2 seconds), not 160: readyAt[Chain] = now + 40, and the lock is the usual 10",
+                        ready.readyAt(Ability.CHAIN) == t0 + 40 && ready.lockUntil() == t0 + 10, "readyAt " + ready.readyAt(Ability.CHAIN) + ", now " + t0);
+                ph = 1;
+            }
+            case 1 -> {
+                if (now < t0 + 14) return false;
+                check("12 miss: the chain is let go on tick 14 and nothing moved", crun.endedAt() == 14 && !crun.moving() && a.getDeltaMovement().equals(Vec3.ZERO), "ended at " + crun.endedAt());
+                final var fall = NeoForge.EVENT_BUS.post(new LivingFallEvent(a, 12F, 1F));
+                check("12 miss: the fall protection runs 40 ticks after the end of a miss too", fall.isCanceled(), "cancelled " + fall.isCanceled());
+                ph = 2;
+            }
+            case 2 -> {
+                if (now < t0 + 40) return false;
+                final String why = TitanSpearItem.refusal(level, a, stackA, Ability.CHAIN);
+                check("12 miss: on tick 40 the chain is ready again (the lock is long gone)", why == null, "refusal " + why);
+                clearScrap();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // ---- 13. a grapple --------------------------------------------------------------------------------------------------
+
+    private boolean chainGrapple(final ServerLevel level) {
+        final long now = now(level);
+        switch (ph) {
+            case 0 -> {
+                for (int z = SZ - 1; z <= SZ + 1; z++) for (int y = FLOOR + 1; y <= FLOOR + 3; y++) wall(level, SX + 8, y, z);
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.CHAIN);
+                crun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                th = crun == null ? 0 : crun.plan().hookTick();
+                final Vec3 want = new Vec3(SX + 8.0, FLOOR + 1 + a.getEyeHeight(), SZ + 0.5);
+                final SpearReady ready = stackA.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE);
+                check("13 grapple: a wall 7.5 blocks out is a GRAPPLE at the hook point on its face, hook tick 3, no target",
+                        crun != null && crun.state() == Chain.State.GRAPPLE && crun.plan().hook().distanceTo(want) < 0.05 && th == 3 && crun.plan().target() == null,
+                        "state " + (crun == null ? "-" : crun.state()) + ", hook " + (crun == null ? "-" : vec(crun.plan().hook())) + ", want " + vec(want));
+                check("13 grapple: it costs the full cooldown (the miss price is for a miss only)", ready.readyAt(Ability.CHAIN) == t0 + 160, "readyAt " + ready.readyAt(Ability.CHAIN) + ", now " + t0);
+                ph = 1;
+            }
+            case 1 -> {
+                if (now < t0 + th + 9) return false;
+                check("13 grapple: the holder is 7.5 blocks from the hook and the line is clear, so 9 ticks on it still runs, and the server set no velocity",
+                        crun.moving() && a.getDeltaMovement().equals(Vec3.ZERO), "ended at " + crun.endedAt());
+                // a block lands in the line: the server's look (every 4 ticks) ends the grapple
+                wall(level, SX + 4, FLOOR + 2, SZ);
+                wall(level, SX + 4, FLOOR + 3, SZ);
+                ph = 2;
+            }
+            case 2 -> {
+                if (now < t0 + th + 16) return false;
+                check("13 grapple: a blocked line ends it within the next 4 ticks (the check runs every 4)", crun.endedAt() >= th + 9 && crun.endedAt() <= th + 14 && !crun.moving(),
+                        "ended at " + crun.endedAt() + ", th " + th);
+                clearWalls(level);
+                for (int z = SZ - 1; z <= SZ + 1; z++) for (int y = FLOOR + 1; y <= FLOOR + 3; y++) wall(level, SX + 8, y, z);
+                SpearSkills.clear(a.getUUID());
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.CHAIN);
+                crun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                ph = 3;
+            }
+            case 3 -> {
+                if (now < t0 + th + 2) return false;
+                // his client carried him to within 2 blocks of the hook: the grapple ends
+                a.moveTo(SX + 6.2, FLOOR + 1, SZ + 0.5, -90F, 0F);
+                ph = 4;
+            }
+            case 4 -> {
+                if (now < t0 + th + 6) return false;
+                check("13 grapple: within 2 blocks of the hook it ends", crun.endedAt() > th + 2 && crun.endedAt() <= th + 6 && !crun.moving(), "ended at " + crun.endedAt() + ", th " + th);
+                final var fall = NeoForge.EVENT_BUS.post(new LivingFallEvent(a, 15F, 1F));
+                check("13 grapple: and the fall protection runs on after it (he lands anywhere)", fall.isCanceled(), "cancelled " + fall.isCanceled());
+                SpearSkills.clear(a.getUUID());
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.CHAIN);
+                crun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                ph = 5;
+            }
+            case 5 -> {
+                if (now < t0 + th + 2) return false;
+                a.setShiftKeyDown(true);
+                ph = 6;
+            }
+            case 6 -> {
+                if (now < t0 + th + 6) return false;
+                check("13 grapple: a sneak lets go of the chain", crun.endedAt() > th + 2 && crun.endedAt() <= th + 6 && !crun.moving(), "ended at " + crun.endedAt());
+                a.setShiftKeyDown(false);
+                SpearSkills.clear(a.getUUID());
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                // never longer than 24 ticks: another grapple with nothing to end it
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                t0 = now;
+                fire(level, a, stackA, Ability.CHAIN);
+                crun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                ph = 7;
+            }
+            case 7 -> {
+                if (now < t0 + th + 26) return false;
+                check("13 grapple: and at most 24 ticks after the hook tick it ends by itself", crun.endedAt() == th + 24, "ended at " + crun.endedAt() + ", th " + th);
+                clearWalls(level);
+                clearScrap();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // ---- 14. the slam's refusals ----------------------------------------------------------------------------------------
+
+    private boolean slamRefusals(final ServerLevel level) {
+        stand(a, SX + 0.5, SZ + 0.5, -90F);
+        stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+        final String ground = TitanSpearItem.refusal(level, a, stackA, Ability.SLAM);
+        check("14 slam: on the ground it is allowed", ground == null && Slam.groundBelow(level, a), "refusal " + ground);
+        a.moveTo(SX + 0.5, FLOOR + 1 + 40, SZ + 0.5, -90F, 0F);
+        final String at40 = TitanSpearItem.refusal(level, a, stackA, Ability.SLAM);
+        a.moveTo(SX + 0.5, FLOOR + 1 + 41, SZ + 0.5, -90F, 0F);
+        final String at41 = TitanSpearItem.refusal(level, a, stackA, Ability.SLAM);
+        check("14 slam: ground 40 blocks below is within reach, 41 is not: refused with its own action-bar line", at40 == null && "chat.wakingworld.titan_spear.no_ground".equals(at41),
+                "at 40 " + at40 + ", at 41 " + at41);
+        fire(level, a, stackA, Ability.SLAM);
+        check("14 slam: a released slam with no ground starts nothing, writes no cooldown and no lock", SpearSkills.running(a.getUUID(), "slam") == null
+                && !stackA.has(WakingComponents.TITAN_SPEAR_READY.get()), "running " + SpearSkills.any(a.getUUID()) + ", ready " + stackA.get(WakingComponents.TITAN_SPEAR_READY.get()));
+        stand(a, SX + 0.5, SZ + 0.5, -90F);
+        a.startFallFlying();
+        final String glide = TitanSpearItem.refusal(level, a, stackA, Ability.SLAM);
+        final String glideChain = TitanSpearItem.refusal(level, a, stackA, Ability.CHAIN);
+        a.stopFallFlying();
+        a.getAbilities().flying = true;
+        final String flying = TitanSpearItem.refusal(level, a, stackA, Ability.SLAM);
+        a.getAbilities().flying = false;
+        check("14 slam: gliding or creative flight refuses the slam, gliding refuses the chain: the riding line", "chat.wakingworld.titan_spear.riding".equals(glide)
+                && "chat.wakingworld.titan_spear.riding".equals(glideChain) && "chat.wakingworld.titan_spear.riding".equals(flying), "glide " + glide + ", chain " + glideChain + ", flying " + flying);
+        final String locked = TitanSpearItem.refusal(level, b, stackB, Ability.SLAM);
+        check("14 slam: Awakening I has not unlocked it: locked", "chat.wakingworld.titan_spear.locked".equals(locked), "refusal " + locked);
+        return true;
+    }
+
+    // ---- 15. a slam's impact --------------------------------------------------------------------------------------------
+
+    private boolean slamImpact(final ServerLevel level) throws Exception {
+        final long now = now(level);
+        switch (ph) {
+            case 0 -> {
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                zD0 = mob(level, EntityType.ZOMBIE, SX + 0.5, FLOOR + 1, SZ + 0.5);
+                zD0.noPhysics = true;
+                zD0.setNoGravity(true);                                              // right at the impact point: it must not drift off before the blow
+                zD3 = mob(level, EntityType.ZOMBIE, SX + 3.8, FLOOR + 1, SZ + 0.5);
+                zDneg = mob(level, EntityType.ZOMBIE, SX - 2.8, FLOOR + 1, SZ + 0.5);
+                zD55 = mob(level, EntityType.ZOMBIE, SX + 6.3, FLOOR + 1, SZ + 0.5);
+                zD7 = mob(level, EntityType.ZOMBIE, SX + 7.8, FLOOR + 1, SZ + 0.5);
+                villager = mob(level, EntityType.VILLAGER, SX + 0.5, FLOOR + 1, SZ + 2.5);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.SLAM);
+                srun = (Slam.Run) SpearSkills.running(a.getUUID(), "slam");
+                final SpearReady ready = stackA.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE);
+                check("15 slam: it runs on the server, the cooldown is on the very stack (readyAt[Slam] = now + 240, lock now + 10), and the holder's velocity is never set",
+                        srun != null && srun.moving() && a.getMainHandItem() == stackA && ready.readyAt(Ability.SLAM) == t0 + 240 && ready.lockUntil() == t0 + 10
+                                && a.getDeltaMovement().equals(Vec3.ZERO), "run " + (srun != null) + ", readyAt " + ready.readyAt(Ability.SLAM) + ", now " + t0);
+                final var fall = NeoForge.EVENT_BUS.post(new LivingFallEvent(a, 12F, 1F));
+                check("15 slam: no fall damage from the release on (a slam begins with a leap)", fall.isCanceled(), "cancelled " + fall.isCanceled());
+                ph = 1;
+            }
+            case 1 -> {
+                if (now < t0 + 19) return false;
+                check("15 slam: tick 19, the dive has begun but the server has seen no ground: nothing has landed", !srun.impacted() && near(zD3.getHealth(), 20F) && near(zD0.getHealth(), 20F),
+                        "impacted " + srun.impacted());
+                final Zombie[] zs = {zD0, zD3, zD55, zD7, zDneg};
+                for (int i = 0; i < zs.length; i++) dBefore[i] = SpearMotion.distanceToBox(zs[i].getBoundingBox(), a.position());
+                check("15 slam: the zombies stand at box distance 0, 3, 5.5, 7 and (behind) 3 from the holder's feet",
+                        Math.abs(dBefore[0]) < 0.05 && Math.abs(dBefore[1] - 3.0) < 0.05 && Math.abs(dBefore[2] - 5.5) < 0.05 && Math.abs(dBefore[3] - 7.0) < 0.05 && Math.abs(dBefore[4] - 3.0) < 0.05,
+                        "d " + round(dBefore[0]) + ", " + round(dBefore[1]) + ", " + round(dBefore[2]) + ", " + round(dBefore[3]) + ", " + round(dBefore[4]));
+                a.setOnGround(true);                                                   // his client has landed
+                ph = 2;
+            }
+            case 2 -> {
+                if (!srun.impacted()) {
+                    if (now > t0 + 30) check("15 slam: the impact comes once the server sees ground", false, "no impact by tick " + (now - t0));
+                    return now > t0 + 30;
+                }
+                observed = zD3.getDeltaMovement();
+                final Vec3 neg = zDneg.getDeltaMovement();
+                check("15 slam: it is thrown outward: 1.1 x (1 - 0.5 x 3/6) = 0.825 away from the impact (+x for one, -x for the other) and 0.5 up",
+                        observed.x > 0.6 && observed.x < 0.9 && observed.y > 0.3 && observed.y < 0.55 && Math.abs(observed.z) < 0.1 && neg.x < -0.6 && neg.x > -0.9,
+                        "velocity " + vec(observed) + " / " + vec(neg));
+                ph = 3;
+            }
+            case 3 -> {
+                final float[] hp = {zD0.getHealth(), zD3.getHealth(), zD55.getHealth(), zD7.getHealth(), zDneg.getHealth()};
+                boolean ok = true;
+                final StringBuilder got = new StringBuilder();
+                for (int i = 0; i < 5; i++) {
+                    final float want = dBefore[i] > 6.0 ? 20F : 20F - SpearMotion.slamDamage(dBefore[i], 0);
+                    ok &= Math.abs(hp[i] - want) < 0.05F;
+                    got.append(round(20 - hp[i])).append(' ');
+                }
+                check("15 slam: at box distance 0, 3, 5.5 the zombies took 14, 10.5, 7.6 (14 - 7 x d/6), the one at 7 nothing, the one behind at 3 took 10.5",
+                        ok && Math.abs((20 - hp[0]) - 14.0) < 0.1 && Math.abs((20 - hp[1]) - 10.5) < 0.1 && Math.abs((20 - hp[2]) - 7.58) < 0.1 && hp[3] == 20F && Math.abs((20 - hp[4]) - 10.5) < 0.1,
+                        "damage " + got);
+                final DamageSource src = zD3.getLastDamageSource();
+                check("15 slam: the blow is a void_slam with the holder as the causing entity", src != null && src.is(SpearDamage.VOID_SLAM) && src.getEntity() == a,
+                        "source " + (src == null ? "none" : src.type().msgId()));
+                check("15 slam: the villager is untouched", near(villager.getHealth(), villager.getMaxHealth()), "health " + villager.getHealth());
+                final var s3 = zD3.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
+                final var s7 = zD7.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
+                check("15 slam: what was hurt is Slowness II for 40 ticks, what was out of reach is not", s3 != null && s3.getAmplifier() == 1 && s3.getDuration() > 30 && s3.getDuration() <= 40 && s7 == null,
+                        "hit " + s3 + ", far " + s7);
+                check("15 slam: it is over in the tick it landed (impact at 20 or 21), four were hurt", srun.endedAt() >= 19 && srun.endedAt() <= 21 && !srun.moving() && srun.hurtCount() == 4,
+                        "ended at " + srun.endedAt() + ", hurt " + srun.hurtCount());
+                final float hpA = a.getHealth();
+                final boolean hurt = a.causeFallDamage(20F, 1F, level.damageSources().fall());
+                check("15 fall: after the impact the fall damage is still cancelled (40 ticks): causeFallDamage deals nothing", !hurt && a.getHealth() == hpA, "causeFallDamage " + hurt);
+                ph = 4;
+            }
+            case 4 -> {
+                if (now < t0 + srun.endedAt() + 41) return false;
+                final boolean hurt = a.causeFallDamage(20F, 1F, level.damageSources().fall());
+                check("15 fall: and 41 ticks after it a fall counts again; the skill is gone", hurt && !SpearSkills.any(a.getUUID()), "causeFallDamage " + hurt + ", running " + SpearSkills.any(a.getUUID()));
+                a.setHealth(a.getMaxHealth());
+                clearScrap();
+                ph = 5;
+            }
+            // the fall bonus: a leap 14 blocks above the landing adds floor((14 - 6) / 2) = 4 to the damage
+            case 5 -> {
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                zD3 = mob(level, EntityType.ZOMBIE, SX + 3.8, FLOOR + 1, SZ + 0.5);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.SLAM);
+                srun = (Slam.Run) SpearSkills.running(a.getUUID(), "slam");
+                ph = 6;
+            }
+            case 6 -> {
+                if (now < t0 + 5) return false;
+                a.moveTo(SX + 0.5, FLOOR + 1 + 14, SZ + 0.5, -90F, 0F);                   // the top of a high leap
+                ph = 7;
+            }
+            case 7 -> {
+                if (now < t0 + 9) return false;
+                a.moveTo(SX + 0.5, FLOOR + 1, SZ + 0.5, -90F, 0F);
+                ph = 8;
+            }
+            case 8 -> {
+                if (now < t0 + 17) return false;
+                dBefore[1] = SpearMotion.distanceToBox(zD3.getBoundingBox(), a.position());
+                a.setOnGround(true);
+                ph = 9;
+            }
+            case 9 -> {
+                if (!srun.impacted()) {
+                    if (now > t0 + 30) check("15 bonus: the impact comes once the server sees ground", false, "no impact by tick " + (now - t0));
+                    return now > t0 + 30;
+                }
+                check("15 bonus: a leap that peaked 14 blocks up adds 4 to the damage at box distance 3: 10.5 + 4 = 14.5 (20 -> 5.5)",
+                        Math.abs(srun.apexY() - (FLOOR + 15)) < 0.01 && Math.abs(zD3.getHealth() - (20F - 14.5F)) < 0.05F,
+                        "apex " + round(srun.apexY()) + ", health " + zD3.getHealth() + ", d " + round(dBefore[1]));
+                clearScrap();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // ---- 16. a slam in water --------------------------------------------------------------------------------------------
+
+    private boolean slamWater(final ServerLevel level) throws Exception {
+        final long now = now(level);
+        final int px = SX + 20, pz = SZ + 20;
+        switch (ph) {
+            case 0 -> {
+                level.setBlock(new BlockPos(px, FLOOR - 1, pz), Blocks.STONE.defaultBlockState(), 2);
+                level.setBlock(new BlockPos(px, FLOOR, pz), Blocks.WATER.defaultBlockState(), 2);
+                a.moveTo(px + 0.5, FLOOR + 0.5, pz + 0.5, -90F, 0F);
+                a.setDeltaMovement(Vec3.ZERO);
+                a.setOnGround(false);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                final String wet = TitanSpearItem.refusal(level, a, stackA, Ability.SLAM);
+                fire(level, a, stackA, Ability.SLAM);
+                check("16 water: a slam started in water is refused (nothing to land on): no skill, no cooldown", "chat.wakingworld.titan_spear.no_ground".equals(wet)
+                        && !SpearSkills.any(a.getUUID()) && !stackA.has(WakingComponents.TITAN_SPEAR_READY.get()), "refusal " + wet + ", running " + SpearSkills.any(a.getUUID()));
+                zD3 = mob(level, EntityType.ZOMBIE, px + 0.5 + 2.3, FLOOR + 1, pz + 0.5);            // box distance about 2.06 from the holder in the pool
+                zD7 = mob(level, EntityType.ZOMBIE, px + 0.5 + 4.3, FLOOR + 1, pz + 0.5);            // about 4.03: inside 6, outside 3
+                stand(a, px - 5.5, pz + 0.5, -90F);
+                t0 = now;
+                fire(level, a, stackA, Ability.SLAM);
+                srun = (Slam.Run) SpearSkills.running(a.getUUID(), "slam");
+                ph = 1;
+            }
+            case 1 -> {
+                if (now < t0 + 10) return false;
+                a.moveTo(px + 0.5, FLOOR + 0.5, pz + 0.5, -90F, 0F);                      // his dive took him into the pool
+                dBefore[1] = SpearMotion.distanceToBox(zD3.getBoundingBox(), a.position());
+                dBefore[3] = SpearMotion.distanceToBox(zD7.getBoundingBox(), a.position());
+                ph = 2;
+            }
+            case 2 -> {
+                if (!srun.impacted()) {
+                    if (now > t0 + 30) check("16 water: the impact comes when the server sees water", false, "no impact by tick " + (now - t0));
+                    return now > t0 + 30;
+                }
+                final float want = 20F - SpearMotion.slamDamage(dBefore[1], 0);
+                check("16 water: in water the radius is 3: the zombie 2.06 away takes 14 - 7 x d/6, the one 4.03 away - which a 6-block radius would reach - nothing",
+                        dBefore[1] < 3.0 && dBefore[3] > 3.0 && dBefore[3] < 6.0 && Math.abs(zD3.getHealth() - want) < 0.05F && zD7.getHealth() == 20F && srun.hurtCount() == 1,
+                        "d " + round(dBefore[1]) + " / " + round(dBefore[3]) + ", health " + zD3.getHealth() + " / " + zD7.getHealth());
+                level.setBlock(new BlockPos(px, FLOOR, pz), Blocks.STONE.defaultBlockState(), 2);
+                clearScrap();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // ---- 17. a Titan: chain and slam ------------------------------------------------------------------------------------
+
+    private boolean titanChainSlam(final ServerLevel level) throws Exception {
+        final long now = now(level);
+        switch (ph) {
+            case 0 -> {
+                final BlockPos ground = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, new BlockPos(SX + 24, 0, SZ + 8));
+                final Vec3 at = new Vec3(ground.getX() + 0.5, ground.getY(), ground.getZ() + 0.5);
+                titan = Waker.wakeAt(level, at.add(-20, 0, 0), Rites.palette("titan"), Rites.height("titan"), at);
+                if (titan == null) throw new IllegalStateException("no Titan");
+                titan.setWake(0);
+                clearGoals(titan);
+                scrap.add(titan);
+                ph = 1;
+            }
+            case 1 -> {
+                if (n() < 20) return false;
+                PartEntity<?> best = null;
+                final double y = FLOOR + 1 + a.getEyeHeight();
+                for (PartEntity<?> p : titan.getParts()) {
+                    final AABB box = p.getBoundingBox();
+                    if (box.minY <= y && box.maxY >= y && box.minX - 6.0 >= SX - 12 && box.maxX <= SX + 44 && (best == null || box.minX < best.getBoundingBox().minX)) best = p;
+                }
+                if (best == null) throw new IllegalStateException("no Titan part at eye height on the platform: " + titan.getParts().length + " parts");
+                final AABB box = best.getBoundingBox();
+                titanAt = titan.position();
+                titanHealth = titan.getHealth();
+                coresBefore = coreSum();
+                titan.invulnerableTime = 0;
+                stand(a, box.minX - 6.0, box.getCenter().z, -90F);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.CHAIN);
+                crun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                th = crun == null ? 0 : crun.plan().hookTick();
+                final List<AABB> boxes = crun == null ? List.of() : SpearSkills.hitBoxes(titan);
+                check("17 titan chain: the ray meets a part of the Titan: REEL to that part's box (a part counts as its parent, which is never pulled)",
+                        crun != null && crun.state() == Chain.State.REEL && titan.getUUID().equals(crun.plan().target()) && crun.plan().boxIndex() >= 1
+                                && crun.plan().boxIndex() < boxes.size() && boxes.get(crun.plan().boxIndex()).equals(crun.plan().box()),
+                        "state " + (crun == null ? "-" : crun.state() + ", box " + crun.plan().boxIndex() + " of " + boxes.size()));
+                ph = 2;
+            }
+            case 2 -> {
+                if (now < t0 + th + 2) return false;
+                final TitanSpears.Dealt dealt = titan.spearDamage().get(a.getUUID());
+                final Vec3 dm = titan.getDeltaMovement();
+                check("17 titan chain: the Titan took the 4 through its main entity (health down, credited to the holder), the cores took nothing (coreDamage unchanged), it was not moved",
+                        titan.getHealth() < titanHealth && dealt != null && dealt.damage() > 0 && coreSum() == coresBefore && titan.position().distanceTo(titanAt) < 0.05
+                                && Math.abs(dm.x) < 0.05 && Math.abs(dm.z) < 0.05,
+                        "health " + round(titanHealth) + " -> " + round(titan.getHealth()) + ", cores " + coresBefore + " -> " + coreSum() + ", moved " + round(titan.position().distanceTo(titanAt)));
+                SpearSkills.clear(a.getUUID());
+                titanHealth = titan.getHealth();
+                titan.invulnerableTime = 0;
+                // a slam beside the part: 2 blocks from its box
+                final AABB box = crun.plan().box();
+                stand(a, box.minX - 2.0, box.getCenter().z, -90F);
+                // the Titan's rise took the floor here with it: lay a patch for him to land on
+                for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) level.setBlock(a.blockPosition().offset(dx, -1, dz), Blocks.STONE.defaultBlockState(), 2);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                final String why = TitanSpearItem.refusal(level, a, stackA, Ability.SLAM);
+                fire(level, a, stackA, Ability.SLAM);
+                srun = (Slam.Run) SpearSkills.running(a.getUUID(), "slam");
+                check("17 titan slam: a slam beside the Titan's part starts", srun != null && why == null, "refusal " + why + ", at " + vec(a.position()) + ", block below " + level.getBlockState(a.blockPosition().below()));
+                ph = 3;
+            }
+            case 3 -> {
+                if (now < t0 + 17) return false;
+                a.setOnGround(true);
+                ph = 4;
+            }
+            case 4 -> {
+                if (!srun.impacted()) {
+                    if (now > t0 + 30) check("17 titan slam: the impact comes once the server sees ground", false, "no impact by tick " + (now - t0));
+                    return now > t0 + 30;
+                }
+                final Vec3 dm = titan.getDeltaMovement();
+                check("17 titan slam: its parts are met (as their parent): the Titan is hurt through its main entity, the cores keep their damage, and it is not moved",
+                        titan.getHealth() < titanHealth && titan.getHealth() > 0F && coreSum() == coresBefore && titan.position().distanceTo(titanAt) < 0.05 && Math.abs(dm.x) < 0.05 && srun.hurtCount() >= 1,
+                        "health " + round(titanHealth) + " -> " + round(titan.getHealth()) + ", cores " + coresBefore + " -> " + coreSum() + ", moved " + round(titan.position().distanceTo(titanAt)));
+                // the floor of the cores (plan 2 section 10.3): the Titan a hair above it, and a second slam may not take it below
+                titanFloor = titan.getMaxHealth() * 0.10F * (titan.intactCores() - 2);
+                slamDealt = titanHealth - titan.getHealth();
+                titan.setHealth(titanFloor + 0.5F);
+                titanHealth = titan.getHealth();
+                titan.invulnerableTime = 0;
+                SpearSkills.clear(a.getUUID());
+                stand(a, a.getX(), a.getZ(), -90F);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.SLAM);
+                srun = (Slam.Run) SpearSkills.running(a.getUUID(), "slam");
+                ph = 5;
+            }
+            case 5 -> {
+                if (now < t0 + 17) return false;
+                // its health fell into the next phase and it rears up (its parts move away): his dive lands 1.5 blocks from its nearest part as it is now
+                AABB nearest = null;
+                double best = Double.MAX_VALUE;
+                for (AABB hb : SpearSkills.hitBoxes(titan)) {
+                    final double d = SpearMotion.distanceToBox(hb, a.position());
+                    if (d < best) {
+                        best = d;
+                        nearest = hb;
+                    }
+                }
+                final Vec3 p = a.position();
+                final Vec3 c = new Vec3(net.minecraft.util.Mth.clamp(p.x, nearest.minX, nearest.maxX), net.minecraft.util.Mth.clamp(p.y, nearest.minY, nearest.maxY),
+                        net.minecraft.util.Mth.clamp(p.z, nearest.minZ, nearest.maxZ));
+                final Vec3 out = p.subtract(c).lengthSqr() < 1.0E-6 ? new Vec3(-1.0, 0.0, 0.0) : p.subtract(c).normalize();
+                final Vec3 land = c.add(out.scale(1.5));
+                a.moveTo(land.x, land.y, land.z, -90F, 0F);
+                nearAtFire = SpearMotion.distanceToBox(nearest, a.position());
+                a.setOnGround(true);
+                ph = 6;
+            }
+            case 6 -> {
+                if (srun == null || !srun.impacted()) {
+                    if (now > t0 + 30) check("17 titan floor: the second slam lands", false, "run " + (srun != null) + ", no impact by tick " + (now - t0));
+                    return now > t0 + 30;
+                }
+                check("17 titan floor: a slam (it dealt " + round(slamDealt) + " before) on a Titan 0.5 above its core floor stops at the floor, max x 0.10 x (intact cores - 2), and the cores still keep their damage",
+                        titan.intactCores() > 2 && slamDealt > 0.5F && Math.abs(titan.getHealth() - titanFloor) < 0.01F && titan.isAlive() && coreSum() == coresBefore && srun.hurtCount() >= 1,
+                        "floor " + round(titanFloor) + ", health " + round(titanHealth) + " -> " + round(titan.getHealth()) + ", intact cores " + titan.intactCores() + ", cores " + coresBefore + " -> " + coreSum()
+                                + ", hurt " + srun.hurtCount() + ", landed " + round(nearAtFire) + " from a part, now " + round(nearestBox(titan, a.position())) + ", invulnerable " + titan.invulnerableTime + ", alive " + titan.isAlive());
+                SpearSkills.clear(a.getUUID());
+                titan.discard();
+                for (Entity en : level.getEntitiesOfClass(net.minecraft.world.entity.item.FallingBlockEntity.class,
+                        new AABB(SX - 48, FLOOR - 32, SZ - 48, SX + 96, FLOOR + 96, SZ + 96))) en.discard();
+                platform(level);
+                clearScrap();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // ---- 18. a death and a logout mid-slam ------------------------------------------------------------------------------
+
+    private boolean slamCleanup(final ServerLevel level) throws Exception {
+        final long now = now(level);
+        switch (ph) {
+            case 0 -> {
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                zD3 = mob(level, EntityType.ZOMBIE, SX + 2.8, FLOOR + 1, SZ + 0.5);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.SLAM);
+                final boolean running = SpearSkills.running(a.getUUID(), "slam") != null;
+                SpearSkills.onDeath(new LivingDeathEvent(a, level.damageSources().generic()));
+                check("18 death: a slam running when its holder dies is dropped at once, and with it the fall protection",
+                        running && !SpearSkills.any(a.getUUID()) && !NeoForge.EVENT_BUS.post(new LivingFallEvent(a, 12F, 1F)).isCanceled(), "running before " + running + ", after " + SpearSkills.any(a.getUUID()));
+                a.setOnGround(true);
+                ph = 1;
+            }
+            case 1 -> {
+                if (now < t0 + 22) return false;
+                check("18 death: and it hurts nobody afterwards, though he is on the ground at its impact tick", near(zD3.getHealth(), 20F), "health " + zD3.getHealth());
+                clearScrap();
+                stand(a, SX + 0.5, SZ + 0.5, -90F);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.CHAIN);
+                final boolean chain = SpearSkills.running(a.getUUID(), "chain") != null;
+                NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(a));
+                check("18 logout: a chain running when its holder logs out is dropped at once", chain && !SpearSkills.any(a.getUUID()), "running before " + chain + ", after " + SpearSkills.any(a.getUUID()));
+                clearScrap();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
     private boolean nothingLeft(final ServerLevel level) {
-        check("10 end: no skill is left running for anybody", SpearSkills.count() == 0, "running " + SpearSkills.count());
-        check("10 end: the pure numbers the probe relied on are the plan's", SpearMotion.DASH_RANGE == 8.0 && SpearMotion.SNAP_TICK == 20 && SpearMotion.NO_FALL_UNTIL == 26
-                && SpearMotion.SHARD_DAMAGE == 4F && SpearMotion.DASH_DAMAGE == 8F, "ok");
+        check("end: no skill is left running for anybody", SpearSkills.count() == 0, "running " + SpearSkills.count());
+        check("end: the pure numbers the probe relied on are the plan's", SpearMotion.DASH_RANGE == 8.0 && SpearMotion.SNAP_TICK == 20 && SpearMotion.NO_FALL_UNTIL == 26
+                && SpearMotion.SHARD_DAMAGE == 4F && SpearMotion.DASH_DAMAGE == 8F && SpearMotion.CHAIN_DAMAGE == 4F && SpearMotion.SLAM_DAMAGE == 14F
+                && SpearMotion.GRAPPLE_TICKS == 24 && SpearMotion.SLAM_DIVE_START == 17, "ok");
         return true;
     }
 
@@ -757,6 +1458,9 @@ public class SpearSkillsProbe {
     private static void stand(final FakePlayer p, final double x, final double z, final float yaw) {
         p.moveTo(x, FLOOR + 1, z, yaw, 0F);
         p.setDeltaMovement(Vec3.ZERO);
+        p.setOnGround(false);
+        p.setShiftKeyDown(false);
+        p.getAbilities().flying = false;
     }
 
     private static boolean near(final float a, final float b) {
@@ -776,6 +1480,13 @@ public class SpearSkillsProbe {
         } catch (ReflectiveOperationException ex) {
             throw new ExceptionInInitializerError(ex);
         }
+    }
+
+    /** The box distance from {@code at} to the nearest of an entity's hit boxes (its own and its parts'). */
+    private static double nearestBox(final net.minecraft.world.entity.LivingEntity e, final Vec3 at) {
+        double d = Double.MAX_VALUE;
+        for (AABB box : SpearSkills.hitBoxes(e)) d = Math.min(d, SpearMotion.distanceToBox(box, at));
+        return d;
     }
 
     /** The sum of the Titan's core damage: the one number a part's hit would move. */

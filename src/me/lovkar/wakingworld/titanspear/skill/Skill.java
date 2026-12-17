@@ -50,6 +50,14 @@ public abstract class Skill {
         return false;
     }
 
+    /**
+     * True while the skill is still doing its thing and the holder may not start another moving ability (a grapple or a slam;
+     * their fall-protection tail after the end does not count). The default is false: a dash and a volley are over in a few ticks.
+     */
+    public boolean moving() {
+        return false;
+    }
+
     /** Catches the timeline up to {@code now} (every tick since the last call runs, in order); true when the skill is finished. */
     public final boolean tick(long now) {
         int t = (int) Math.min(Integer.MAX_VALUE, now - t0);

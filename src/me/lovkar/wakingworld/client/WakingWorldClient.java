@@ -74,6 +74,16 @@ public final class WakingWorldClient {
             }
 
             @Override
+            public void spearChainReleased(net.minecraft.world.entity.player.Player player) {
+                me.lovkar.wakingworld.client.spear.SpearMotionClient.chainReleased(player);
+            }
+
+            @Override
+            public void spearSlam(net.minecraft.world.entity.player.Player player) {
+                me.lovkar.wakingworld.client.spear.SpearMotionClient.startSlam(player);
+            }
+
+            @Override
             public void shakeAt(Vec3 at, float strength, double range) {
                 ScreenShake.impact(at, strength, range);
             }

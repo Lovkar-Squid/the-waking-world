@@ -32,8 +32,7 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
 - **Seven new `[titan]` config keys:** `spear`, `spearMaxCopies`, `spearLimitOn`, `spearPassDown`,
   `spearMinShare`, `spearCooldown` and `spearRiftHitsPlayers`.
 - **The spear's ability frame.** Five abilities (Rift Throw, Void Dash, Shard Volley, Void Chain, Sky Slam) with an
-  Awakening level (I-IV) that unlocks them in that order; Void Chain and Sky Slam answer "has not awakened" until they
-  are built. Each ability has its own cooldown and every use adds a 10-tick lock; both
+  Awakening level (I-IV) that unlocks them in that order. Each ability has its own cooldown and every use adds a 10-tick lock; both
   are kept on the spear itself and follow it through a throw, a drop and a catch. Operators can set a copy's level
   and pick an ability with `/wakingworld titanspear level [free] <n> <level>` and `ability <i>`. New `[titan]` keys:
   `spearDashCooldown`, `spearVolleyCooldown`, `spearChainCooldown`, `spearSlamCooldown`, `spearPvpScale`,
@@ -69,6 +68,18 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   anything in `wakingworld:spear_safe`; a colossus is hurt through its main body only, never a core, and is not moved.
   Your own client does the moving (the server never sets your velocity) and the server runs the same clock for the
   hits; a refused dash tells your client to stop. Refused while riding or gliding, and with a wall right in front.
+- **Void Chain and Sky Slam.** *Void Chain* (Awakening III, 8 s): hold 6 ticks and let go to throw a chain 20 blocks along
+  your look; it flies 2.5 blocks a tick, passes through villagers, golems, pets and the rest the spear never hits, and does
+  what it meets. A mob of up to 60 health takes 4 and is pulled to two blocks before you (a player at half strength and at
+  most three blocks), then slowed. Heavier mobs, bosses and a colossus' parts take 4 through the main body, are not moved,
+  and you are reeled to three blocks from them. A block is a grapple: you are carried to it at 1.2 blocks a tick for at most
+  24 ticks, ending within two blocks, on sneak, or when something gets in the line. A miss retracts in 6 ticks and costs 2
+  seconds instead of 8; no fall damage hurts you until 2 seconds after the chain lets go. *Sky Slam* (Awakening IV, 12 s):
+  hold 12 ticks and let go to leap, hang, and dive straight down; the landing hits everything within 6 blocks (3 in water)
+  for 14 at your feet falling to 7 at the edge, plus up to 6 more for a leap from high up, throws it outward and slows it.
+  Colossi and the like are only hurt. It needs ground (or water) within 40 blocks below and is refused in water or lava,
+  while riding, gliding or flying; no fall damage from the leap until 2 seconds after the landing. Your own client does the
+  moving, as for the dash; a grapple or a slam still going on keeps the next moving ability waiting ("settling").
 
 ### Changed
 - The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight

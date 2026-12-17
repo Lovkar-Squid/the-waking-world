@@ -41,6 +41,17 @@ public interface ClientHooks {
     default void spearDash(net.minecraft.world.entity.player.Player player, Vec3 start, Vec3 dir, double length) {
     }
 
+    /**
+     * The holder's own client released a Void Chain (plan 2 section 4.4): it only notes the moment, because what the ray found
+     * (and so whether he is moved, and where to) comes from the server's CHAIN_THROW packet. Real work: client/spear/SpearMotionClient.
+     */
+    default void spearChainReleased(net.minecraft.world.entity.player.Player player) {
+    }
+
+    /** The holder's own client starts a Sky Slam (plan 2 section 2.4: predicted at the release). Real work: client/spear/SpearMotionClient. */
+    default void spearSlam(net.minecraft.world.entity.player.Player player) {
+    }
+
     /** A tremor right here, whatever the distance. */
     default void shake(float strength) {
     }
