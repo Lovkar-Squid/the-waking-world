@@ -252,6 +252,9 @@ public class WakingWorld {
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearSkills::onDeath);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearSkills::onFall);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearSkills::onServerStopped);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearRite::onServerTick);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearRite::onLogout);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearRite::onServerStopped);
         if (FMLEnvironment.dist.isClient()) {
             container.registerConfig(ModConfig.Type.CLIENT, WakingConfig.CLIENT_SPEC);
             WakingWorldClient.init(modBus, container);

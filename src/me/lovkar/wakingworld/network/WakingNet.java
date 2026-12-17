@@ -79,6 +79,37 @@ public final class WakingNet {
         }
     }
 
+    /**
+     * Server -> client: open the hand-over screen (plan 2 section 9.1 step 2). {@code suggested} is the game's price for this copy;
+     * {@code inkAvailable} says whether Ink exists here (without it the price is 0). The receiver's balance is never in it.
+     */
+    public record HandoverOpen(java.util.UUID target, String targetName, long suggested, boolean inkAvailable) implements CustomPacketPayload {
+        public static final Type<HandoverOpen> TYPE = new Type<>(id("handover_open"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, HandoverOpen> CODEC = StreamCodec.composite(
+                net.minecraft.core.UUIDUtil.STREAM_CODEC, HandoverOpen::target,
+                ByteBufCodecs.STRING_UTF8, HandoverOpen::targetName,
+                ByteBufCodecs.VAR_LONG, HandoverOpen::suggested,
+                ByteBufCodecs.BOOL, HandoverOpen::inkAvailable, HandoverOpen::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Client -> server: offer the spear to {@code target} for {@code price} Ink. The server runs every check again and takes a price of 0-100,000 only. */
+    public record HandoverOffer(java.util.UUID target, long price) implements CustomPacketPayload {
+        public static final Type<HandoverOffer> TYPE = new Type<>(id("handover_offer"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, HandoverOffer> CODEC = StreamCodec.composite(
+                net.minecraft.core.UUIDUtil.STREAM_CODEC, HandoverOffer::target,
+                ByteBufCodecs.VAR_LONG, HandoverOffer::price, HandoverOffer::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Client -> server: the screen closed. */
     public record Leave(int entityId) implements CustomPacketPayload {
         public static final Type<Leave> TYPE = new Type<>(id("leave_trade"));
@@ -342,6 +373,10 @@ public final class WakingNet {
                 (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.titanspear.TitanSpears.setAbility(sp, p.index()); });
         registrar.playToClient(me.lovkar.wakingworld.titanspear.SpearFx.TYPE, me.lovkar.wakingworld.titanspear.SpearFx.CODEC,
                 (p, ctx) -> WakingWorld.hooks.spearFx(p));
+        registrar.playToClient(HandoverOpen.TYPE, HandoverOpen.CODEC,
+                (p, ctx) -> WakingWorld.hooks.handoverOpen(p.target(), p.targetName(), p.suggested(), p.inkAvailable()));
+        registrar.playToServer(HandoverOffer.TYPE, HandoverOffer.CODEC,
+                (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) handoverOffer(sp, p); });
         registrar.playToServer(MageOrder.TYPE, MageOrder.CODEC, WakingNet::handleOrder);
         registrar.playToClient(CineSetup.TYPE, CineSetup.CODEC, (p, ctx) -> WakingWorld.hooks.cineSetup(p.renderDistance()));
         registrar.playToClient(CineStart.TYPE, CineStart.CODEC, (p, ctx) -> WakingWorld.hooks.cineStart(p.keys(), p.fadeIn(), p.fadeOut(), p.bossBar()));
@@ -368,6 +403,21 @@ public final class WakingNet {
         registrar.playToServer(RequestAtlas.TYPE, RequestAtlas.CODEC, (p, ctx) -> {
             if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.land.Lands.sendAtlas(sp);
         });
+    }
+
+    /** Client: offer the spear in my hand to {@code target} for {@code price} Ink; the server checks everything. */
+    public static void sendHandoverOffer(java.util.UUID target, long price) {
+        PacketDistributor.sendToServer(new HandoverOffer(target, price));
+    }
+
+    /** What a {@link HandoverOffer} from a client comes to: the same {@code SpearRite.offer} {@code /spear offer} calls, which checks everything and the price. */
+    public static me.lovkar.wakingworld.titanspear.SpearRite.Outcome handoverOffer(ServerPlayer sender, HandoverOffer offer) {
+        return me.lovkar.wakingworld.titanspear.SpearRite.offer(sender, offer.target(), offer.price());
+    }
+
+    /** Server: opens the hand-over screen on the giver's client. */
+    public static void sendHandoverOpen(ServerPlayer player, HandoverOpen open) {
+        PacketDistributor.sendToPlayer(player, open);
     }
 
     /** Client: ask the server to select ability {@code index} on the spear in my main hand. */

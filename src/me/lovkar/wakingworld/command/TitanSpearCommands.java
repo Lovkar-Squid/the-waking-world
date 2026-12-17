@@ -2,9 +2,12 @@ package me.lovkar.wakingworld.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import me.lovkar.wakingworld.WakingConfig;
+import me.lovkar.wakingworld.compat.HubInk;
 import me.lovkar.wakingworld.titanspear.Ability;
+import me.lovkar.wakingworld.titanspear.SpearRite;
 import me.lovkar.wakingworld.titanspear.SpearRules;
 import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
@@ -23,7 +26,8 @@ import java.util.List;
  * The operator's side of the Titan's Void Spear (plan 2.8): {@code /wakingworld titanspear count | list | history [free] <n> |
  * reissue [free] <n> [player] | ability <i> | level [free] <n> <level> | awaken [free] <n>}. A second {@code wakingworld}
  * tree: Brigadier merges literals with the same name, so the long chain in {@link WakingCommands} is left alone. All are
- * permission 2 and thin wrappers over {@link TitanSpearLedger} and {@link TitanSpears}.
+ * permission 2 and thin wrappers over {@link TitanSpearLedger} and {@link TitanSpears}. The players' own {@code /spear offer |
+ * accept | decline | cancel} (plan 2 section 9.1) is a root of its own with no permission level: {@link SpearRite} decides who may.
  */
 public final class TitanSpearCommands {
     private TitanSpearCommands() {
@@ -64,6 +68,49 @@ public final class TitanSpearCommands {
                                         .executes(c -> reissue(c, true, null))
                                         .then(Commands.argument("player", EntityArgument.player())
                                                 .executes(c -> reissue(c, true, EntityArgument.getPlayer(c, "player"))))))));
+        // the players' own side of the hand-over (plan 2 section 9.1): a separate root with no permission level, so anyone may use it; the
+        // rite checks who may do what, and the chat buttons and the screen run only these
+        d.register(Commands.literal("spear")
+                .then(Commands.literal("offer")
+                        .then(Commands.argument("player", EntityArgument.player())
+                                .executes(c -> offer(c, null))
+                                .then(Commands.argument("price", LongArgumentType.longArg())
+                                        .executes(c -> offer(c, LongArgumentType.getLong(c, "price"))))))
+                .then(Commands.literal("accept")
+                        .then(Commands.argument("id", LongArgumentType.longArg()).executes(c -> accept(c))))
+                .then(Commands.literal("decline")
+                        .then(Commands.argument("id", LongArgumentType.longArg()).executes(c -> decline(c))))
+                .then(Commands.literal("cancel").executes(c -> cancel(c))));
+    }
+
+    /** {@code /spear offer <player> [price]}: the same {@link SpearRite#offer} the screen's payload calls. Without a price the game's suggestion (0 without Ink). */
+    private static int offer(CommandContext<CommandSourceStack> c, Long price) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer giver = c.getSource().getPlayerOrException();
+        ServerPlayer target = EntityArgument.getPlayer(c, "player");
+        long asked = 0L;
+        if (price != null) {
+            asked = price;
+        } else if (HubInk.available()) {
+            for (TitanSpearLedger.Copy copy : TitanSpearLedger.get(giver.server).copies()) {
+                if (copy.holder().equals(giver.getUUID())) {
+                    asked = SpearRite.suggest(copy, giver.getMainHandItem());
+                    break;
+                }
+            }
+        }
+        return SpearRite.offer(giver, target.getUUID(), asked).ok() ? 1 : 0;
+    }
+
+    private static int accept(CommandContext<CommandSourceStack> c) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        return SpearRite.accept(c.getSource().getPlayerOrException(), LongArgumentType.getLong(c, "id")).ok() ? 1 : 0;
+    }
+
+    private static int decline(CommandContext<CommandSourceStack> c) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        return SpearRite.decline(c.getSource().getPlayerOrException(), LongArgumentType.getLong(c, "id")).ok() ? 1 : 0;
+    }
+
+    private static int cancel(CommandContext<CommandSourceStack> c) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        return SpearRite.cancel(c.getSource().getPlayerOrException()).ok() ? 1 : 0;
     }
 
     /** Claimed / cap for the limited copies, and which scope this world is in. */
