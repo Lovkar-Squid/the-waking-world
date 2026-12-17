@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="wwspearbound"
+version="1.0.0"
+displayName="Waking World Titan's Void Spear test (the bound spear)"
+description="Headless test: does a working copy lie on the ground for its holder only, come home when he goes far, survive an unload, a death and a theft, ignore explosions, pistons, hoppers and mobs, and stay one spear?"
+[[dependencies.wwspearbound]]
+modId="wakingworld"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="SERVER"
