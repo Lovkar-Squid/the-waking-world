@@ -43,6 +43,7 @@ public class HeadlessCheck {
         checkSpearMotion();
         checkSpearChainSlam();
         checkWheelMath();
+        checkPendingPick();
         System.out.println("OK");
     }
 
@@ -684,5 +685,81 @@ public class HeadlessCheck {
                 || me.lovkar.wakingworld.titanspear.WheelMath.openProgress(9) != 1.0 || Math.abs(me.lovkar.wakingworld.titanspear.WheelMath.openScale(0) - 0.85) > 1e-9
                 || Math.abs(me.lovkar.wakingworld.titanspear.WheelMath.openScale(1) - 1.0) > 1e-9) throw new IllegalStateException("the opening runs 0.85 -> 1 over 4 ticks");
         System.out.println("wheel math: 5 slices, slice 0 on top, clockwise, dead zone 14, " + (360 * 2) + " sweep points ok");
+    }
+
+    /**
+     * The client's pick on its way to the server (titanspear.WheelMath.PendingPick): sent at once or when the server's gap
+     * allows, sent again while the stack says otherwise, dropped when the stack agrees; and a quick pick back to the stack's
+     * own ability while another pick is still on its way is sent, not taken as already done.
+     */
+    private static void checkPendingPick() {
+        var rift = me.lovkar.wakingworld.titanspear.Ability.RIFT;
+        var dash = me.lovkar.wakingworld.titanspear.Ability.DASH;
+        var volley = me.lovkar.wakingworld.titanspear.Ability.VOLLEY;
+        int gap = me.lovkar.wakingworld.titanspear.WheelMath.PendingPick.SEND_GAP;
+        int again = me.lovkar.wakingworld.titanspear.WheelMath.PendingPick.RESEND_AFTER;
+        int life = me.lovkar.wakingworld.titanspear.WheelMath.PendingPick.LIFE;
+
+        // a plain pick goes out at once and is let go when the stack shows it
+        var p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        if (!p.pick(dash, rift, 0)) throw new IllegalStateException("a first pick was not sent at once");
+        if (p.follow(rift, true, 1) != null || p.wanted() != dash) throw new IllegalStateException("a pick was dropped or resent before the stack answered");
+        if (p.follow(dash, true, 2) != null || p.wanted() != null) throw new IllegalStateException("a pick the stack shows was kept");
+
+        // a second pick inside the gap waits for it, then goes out; unanswered it is sent twice more, then dropped
+        p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        p.pick(dash, rift, 0);
+        if (p.pick(volley, rift, 2)) throw new IllegalStateException("a pick inside the server's gap was sent at once");
+        for (int t = 3; t < gap; t++) if (p.follow(rift, true, t) != null) throw new IllegalStateException("a pick went out inside the gap at " + t);
+        if (p.follow(rift, true, gap) != volley) throw new IllegalStateException("a waiting pick did not go out when the gap allowed");
+        int sends = 1;
+        for (int t = gap + 1; t <= 2 + life; t++) if (p.follow(rift, true, t) == volley) sends++;
+        if (sends != me.lovkar.wakingworld.titanspear.WheelMath.PendingPick.MAX_SENDS) throw new IllegalStateException("an unanswered pick went out " + sends + " times");
+        if (p.wanted() != volley) throw new IllegalStateException("a pick was dropped before its life ran out");
+        p.follow(rift, true, 3 + life);
+        if (p.wanted() != null) throw new IllegalStateException("a pick the stack never showed outlived its life");
+
+        // the spear leaving the hand drops the pick
+        p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        p.pick(dash, rift, 0);
+        if (p.follow(null, false, 1) != null || p.wanted() != null) throw new IllegalStateException("a pick outlived the spear in hand");
+
+        // a quick double tap, Rift -> Dash -> Rift: the stack still says Rift from before the Dash, which is about to land.
+        // The Rift is wanted, waits for the gap, goes out, and is let go only when the stack shows Rift after the Dash.
+        p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        if (!p.pick(dash, rift, 100)) throw new IllegalStateException("the first tap was not sent");
+        p.pick(rift, rift, 101);
+        if (p.follow(rift, true, 102) != null || p.wanted() != rift) {
+            throw new IllegalStateException("a pick back to the stack's old ability was taken as done while the Dash was still on its way: the player ends on the Dash");
+        }
+        if (p.follow(dash, true, 103) != null || p.wanted() != rift) throw new IllegalStateException("the Dash landing dropped the Rift pick");
+        Object out = null;
+        for (int t = 104; t <= 100 + gap && out == null; t++) out = p.follow(dash, true, t);
+        if (out != rift) throw new IllegalStateException("the Rift pick never went out after the Dash");
+        if (p.follow(rift, true, 100 + gap + 2) != null || p.wanted() != null) throw new IllegalStateException("the Rift on the stack after the Dash did not settle the pick");
+
+        // the same double tap with the Dash landing only after the Rift went out: still wanted until the stack has moved and come back
+        p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        p.pick(dash, rift, 200);
+        p.pick(rift, rift, 201);
+        out = null;
+        for (int t = 202; t <= 200 + gap && out == null; t++) out = p.follow(rift, true, t);
+        if (out != rift) throw new IllegalStateException("the Rift pick did not go out while the stack still showed the old Rift");
+        if (p.follow(rift, true, 200 + gap + 1) != null || p.wanted() != rift) throw new IllegalStateException("the stale Rift settled the pick before the Dash landed");
+        p.follow(dash, true, 200 + gap + 2);
+        if (p.wanted() != rift) throw new IllegalStateException("the Dash landing dropped the Rift pick");
+        p.follow(rift, true, 200 + gap + 3);
+        if (p.wanted() != null) throw new IllegalStateException("the Rift landing after the Dash did not settle the pick");
+        // and when the Dash never lands, the Rift is still sent again and dropped at the end of its life like any other
+        p = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        p.pick(dash, rift, 300);
+        p.pick(rift, rift, 301);
+        sends = 0;
+        for (int t = 302; t <= 301 + life; t++) if (p.follow(rift, true, t) == rift) sends++;
+        if (sends != me.lovkar.wakingworld.titanspear.WheelMath.PendingPick.MAX_SENDS || p.wanted() != rift) throw new IllegalStateException("a stale pick went out " + sends + " times");
+        p.follow(rift, true, 302 + life);
+        if (p.wanted() != null) throw new IllegalStateException("a stale pick outlived its life");
+        if (again <= gap) throw new IllegalStateException("a resend must wait longer than the gap");
+        System.out.println("pending pick: send gap " + gap + ", resend " + again + ", life " + life + ", double tap back to the old power kept");
     }
 }

@@ -42,7 +42,7 @@ import net.neoforged.neoforge.common.NeoForge;
  * <p>A pick goes out as one {@code SetSpearAbility}. The server takes one change per {@code TitanSpears.SET_GAP} ticks and drops
  * a faster one without a word, so this keeps the wanted ability as <i>pending</i> (what the wheel, the hotbar and the next tap
  * show), sends it at once or as soon as the gap allows, resends it if the stack still says otherwise, and lets go of it when the
- * server's component agrees.</p>
+ * server's component agrees ({@link WheelMath.PendingPick}, tested in HeadlessCheck).</p>
  */
 public final class SpearKeys {
     private SpearKeys() {
@@ -75,16 +75,8 @@ public final class SpearKeys {
     /** The press already opened the wheel: the next tap waits for the key to come up. */
     private static boolean swallow;
 
-    /** The ability asked for and not yet in the stack's component, with the tick it was asked at, the last send and the sends so far. */
-    private static Ability pending;
-    private static int pendingSince, lastSent = -1000, sends;
-
-    /** Ticks between two {@code SetSpearAbility}: the server's gap (4) with room for a slow tick. */
-    private static final int SEND_GAP = 6;
-    /** Ticks after which a pick the server still has not confirmed is sent again, and how many times. */
-    private static final int RESEND_AFTER = 10, MAX_SENDS = 3;
-    /** Ticks after which an unconfirmed pick is dropped and the stack's own component shows again. */
-    private static final int PENDING_LIFE = 60;
+    /** The ability asked for and not yet in the stack's component: when it is sent, sent again and let go. */
+    private static final WheelMath.PendingPick PENDING = new WheelMath.PendingPick();
 
     public static void register(IEventBus modBus) {
         modBus.addListener(SpearKeys::registerKeys);
@@ -112,6 +104,7 @@ public final class SpearKeys {
     public static Ability displayed(ItemStack stack) {
         LocalPlayer player = Minecraft.getInstance().player;
         boolean inHand = player != null && stack == player.getMainHandItem();
+        Ability pending = PENDING.wanted();
         return pending != null && inHand && stack.getItem() instanceof TitanSpearItem ? pending : TitanSpearItem.selected(stack);
     }
 
@@ -139,7 +132,7 @@ public final class SpearKeys {
         if (player == null || mc.level == null) {
             held = 0;
             swallow = false;
-            pending = null;
+            PENDING.clear();
             return;
         }
         ItemStack stack = player.getMainHandItem();
@@ -251,29 +244,17 @@ public final class SpearKeys {
             play(WakingSounds.SPEAR_WHEEL_LOCKED.get(), 1.0F);
             return Pick.REFUSED;
         }
-        pending = ability;
-        pendingSince = clientTicks;
-        sends = 0;
+        boolean sendNow = PENDING.pick(ability, TitanSpearItem.selected(stack), clientTicks);
         say(Component.translatable(ability.nameKey()).withStyle(s -> s.withColor(ability.accent())));
         play(WakingSounds.SPEAR_WHEEL_SELECT.get(), 1.0F);
-        if (clientTicks - lastSent >= SEND_GAP) send(ability);
+        if (sendNow) WakingNet.setSpearAbility(ability.index());
         return Pick.PICKED;
-    }
-
-    private static void send(Ability ability) {
-        WakingNet.setSpearAbility(ability.index());
-        lastSent = clientTicks;
-        sends++;
     }
 
     /** Lets go of the pending pick once the stack agrees, sends it as soon as the server's gap allows, resends one that did not arrive. */
     private static void followPending(ItemStack stack, boolean spear) {
-        if (pending == null) return;
-        if (!spear || TitanSpearItem.selected(stack) == pending || clientTicks - pendingSince > PENDING_LIFE) {
-            pending = null;
-            return;
-        }
-        if (clientTicks - lastSent >= SEND_GAP && (sends == 0 || (sends < MAX_SENDS && clientTicks - lastSent >= RESEND_AFTER))) send(pending);
+        Ability out = PENDING.follow(spear ? TitanSpearItem.selected(stack) : null, spear, clientTicks);
+        if (out != null) WakingNet.setSpearAbility(out.index());
     }
 
     // ---- helpers ----------------------------------------------------------------------------------------------
@@ -289,7 +270,9 @@ public final class SpearKeys {
     /**
      * WASD, jump and sneak while the wheel is open. NeoForge's {@code KeyMapping.isDown()} also asks the key's conflict context,
      * and the in-game context is inactive while any screen is open, so {@link KeyMapping#setAll()} alone leaves the player
-     * standing still: the movement input is filled here from the keyboard as it is, after vanilla's own (empty) read.
+     * standing still: the movement input is filled here from the keyboard as it is, after vanilla's own (empty) read. The sprint
+     * key is not part of the movement input and is not fed: a sprint already running carries on while forward is held, but the
+     * sprint key does not start one in the wheel.
      */
     private static void onMovementInput(MovementInputUpdateEvent event) {
         Minecraft mc = Minecraft.getInstance();

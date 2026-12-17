@@ -2,8 +2,9 @@ package me.lovkar.wakingworld.titanspear;
 
 /**
  * The geometry and the timing of the ability wheel (plan 2 section 3), pure so that HeadlessCheck can test it without a game:
- * which slice a point of the screen is in, where a slice starts and ends, the next and the previous unlocked ability, and the
- * tap-or-hold rule of the key. It imports nothing from the client; the screen only draws what this says.
+ * which slice a point of the screen is in, where a slice starts and ends, the next and the previous unlocked ability, the
+ * tap-or-hold rule of the key and a pick on its way to the server ({@link PendingPick}). It imports nothing from the client;
+ * the screen only draws what this says.
  *
  * <p>Five slices of 72 degrees, slice 0 (the Rift Throw) centred on the top, the rest clockwise in table order. Angles are
  * degrees clockwise from straight up; a point is its offset from the wheel's centre in GUI pixels, y growing downwards as on
@@ -102,5 +103,68 @@ public final class WheelMath {
     public static double openScale(double progress) {
         double u = 1.0 - Math.max(0.0, Math.min(1.0, progress));
         return 0.85 + 0.15 * (1.0 - u * u * u);
+    }
+
+    /**
+     * A pick on its way to the server, pure so that HeadlessCheck can run it (the client keeps one). The server takes one
+     * {@code SetSpearAbility} per {@code TitanSpears.SET_GAP} ticks and drops a faster one without a word, so the ability asked
+     * for is kept as <i>wanted</i> (what the wheel, the hotbar and the next tap show), sent at once or as soon as
+     * {@link #SEND_GAP} allows, sent again while the stack still says otherwise, and let go when the stack's component agrees,
+     * the spear leaves the hand or {@link #LIFE} ticks pass. Times are the client's own tick count.
+     *
+     * <p>A pick back to the ability the stack still shows while another pick is on its way (a quick double tap, Rift to Dash and
+     * back to Rift) is not taken as done: that Rift is from before the Dash, which is about to land. Such a pick is sent like any
+     * other, and the stack answers it only once it has shown something else first.</p>
+     */
+    public static final class PendingPick {
+        /** Ticks between two sends: the server's gap (4) with room for a slow tick. */
+        public static final int SEND_GAP = 6;
+        /** Ticks after which a pick the stack still does not show is sent again, and how many sends in all. */
+        public static final int RESEND_AFTER = 10, MAX_SENDS = 3;
+        /** Ticks after which a pick the stack never showed is dropped, and the stack's own component shows again. */
+        public static final int LIFE = 60;
+
+        private Ability wanted;
+        private int since, lastSent = -1000, sends;
+        /** The stack already showed the wanted ability when it was asked for, from before an earlier pick: no answer yet. */
+        private boolean stale;
+
+        /** The ability asked for and not yet on the stack, or null. */
+        public Ability wanted() {
+            return wanted;
+        }
+
+        public void clear() {
+            wanted = null;
+        }
+
+        /** Asks for {@code ability} at tick {@code now}; {@code onStack} is the stack's own component. True when it is to go out now. */
+        public boolean pick(Ability ability, Ability onStack, int now) {
+            wanted = ability;
+            since = now;
+            sends = 0;
+            stale = ability == onStack;
+            if (now - lastSent < SEND_GAP) return false;
+            sent(now);
+            return true;
+        }
+
+        /** One tick: the ability to send now, or null. {@code spear} says a working spear is still in the main hand. */
+        public Ability follow(Ability onStack, boolean spear, int now) {
+            if (wanted == null) return null;
+            if (!spear || (onStack == wanted && !stale) || now - since > LIFE) {
+                wanted = null;
+                return null;
+            }
+            if (onStack != wanted) stale = false;
+            if (now - lastSent >= SEND_GAP && (sends == 0 || (sends < MAX_SENDS && now - lastSent >= RESEND_AFTER))) return sent(now);
+            return null;
+        }
+
+        private Ability sent(int now) {
+            lastSent = now;
+            sends++;
+            return wanted;
+        }
     }
 }
