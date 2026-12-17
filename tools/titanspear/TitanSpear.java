@@ -1,0 +1,694 @@
+package me.lovkar.wwtitanspear;
+
+import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.entity.ColossusEntity;
+import me.lovkar.wakingworld.entity.ColossusPart;
+import me.lovkar.wakingworld.item.Waker;
+import me.lovkar.wakingworld.item.WakingItems;
+import me.lovkar.wakingworld.ritual.Rites;
+import me.lovkar.wakingworld.titanspear.SpearMark;
+import me.lovkar.wakingworld.titanspear.SpearRules;
+import me.lovkar.wakingworld.titanspear.SpearState;
+import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
+import me.lovkar.wakingworld.titanspear.TitanSpears;
+import me.lovkar.wakingworld.titanspear.WakingComponents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.IOUtilities;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.entity.PartEntity;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Headless check for the Titan's Void Spear, chunk C1 (record and award), on the dedicated rig - so the scope is
+ * the limited one. The steps of the plan (docs/PLAN-TITAN-SPEAR.md, C1):
+ * <ol start="0">
+ *   <li>numbering on a fresh ledger: two free copies and a limited one are Copy I, Copy II and I/5;</li>
+ *   <li>the damage map of a real Titan hurt through its parts by FakePlayers: who did more, what went into a core
+ *       counted besides the health, no creative player, no FakePlayer with the seam off;</li>
+ *   <li>the map through save and load;</li>
+ *   <li>a real death: copy I/5 to A, PENDING, decided once, on disk at once;</li>
+ *   <li>delivery: not to a dead player, then one marked stack with a rotated token;</li>
+ *   <li>pass-down and the cap: five copies, numbers 1-5 once each, the "last" line once;</li>
+ *   <li>free copies on their own counter, hollow on this limited rig;</li>
+ *   <li>the ledger read back from disk equals the live one;</li>
+ *   <li>the hand-off for a throw and the way back, a reissue, and the void fallback.</li>
+ * </ol>
+ * Prints CHECK lines and every chat line sent, then RESULT, then stops the server.
+ */
+@Mod("wwtitanspear")
+public class TitanSpear {
+    private static final Logger LOG = LoggerFactory.getLogger("wwtitanspear");
+    private static final String TAG = "[titanspear] ";
+    /** Where the Titan rises: far from the spawn chunks. */
+    private static final int SX = 400, SZ = 400;
+    /** Chunks kept loaded round the site, in chunks. */
+    private static final int FORCE = 5;
+
+    private int tick;
+    private int stage;
+    private int stageTick;
+    private int failures;
+
+    private FakePlayer a, b, c, d, e, f, g;
+    private ColossusEntity titan;
+    private long deathSeen = -1;
+    private int deathTimeSeen;
+    private long tokenAtDecision;
+    private TitanSpearLedger.Copy copy1;
+    private ItemStack oldStack3;
+    private TitanSpears.Award free2;
+
+    public TitanSpear(final IEventBus modBus) {
+        NeoForge.EVENT_BUS.addListener(this::onTick);
+    }
+
+    private void onTick(final ServerTickEvent.Post event) {
+        tick++;
+        final MinecraftServer server = event.getServer();
+        final ServerLevel level = server.overworld();
+        try {
+            switch (stage) {
+                case 0 -> {
+                    if (tick < 60) return;
+                    setup(level);
+                    next();
+                }
+                case 1 -> {
+                    if (tick - stageTick < 40) return;             // the forced chunks come in
+                    numbering(level);
+                    wake(level);
+                    next();
+                }
+                case 2 -> {
+                    if (tick - stageTick < 20) return;
+                    damageMap(level);
+                    saveReload(level);
+                    kill(level);
+                    next();
+                }
+                case 3 -> {
+                    if (deathSeen < 0 && titan.deathTime >= 1) {
+                        deathSeen = level.getGameTime();
+                        deathTimeSeen = titan.deathTime;
+                    }
+                    if (titan.deathTime < 2) {
+                        if (tick - stageTick > 200) {
+                            check("death: tickDeath runs", false, "deathTime " + titan.deathTime + " after 200 ticks");
+                            finish(level);
+                        }
+                        return;
+                    }
+                    decision(level);
+                    titan.discard();                               // the rest of the long death is not under test
+                    next();
+                }
+                case 4 -> {
+                    if (level.getGameTime() < copy1.deliverAfter()) return;
+                    delivery(level);
+                    passDown(level);
+                    unlimitedAwards(level);
+                    next();
+                }
+                case 5 -> {
+                    if (level.getGameTime() < free2.copy().deliverAfter()) return;
+                    unlimitedDelivery(level);
+                    restart(level);
+                    handOff(level);
+                    finish(level);
+                }
+                default -> {
+                }
+            }
+        } catch (final Throwable t) {
+            LOG.error(TAG + "EXCEPTION", t);
+            LOG.info(TAG + "RESULT titanspear: FAIL");
+            stage = 99;
+            level.getServer().execute(() -> level.getServer().halt(false));
+        }
+    }
+
+    // ---- setup -------------------------------------------------------------------------------------------
+
+    private void setup(final ServerLevel level) throws ReflectiveOperationException {
+        final MinecraftServer server = level.getServer();
+        level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, server);
+        level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, server);
+        level.getGameRules().getRule(GameRules.RULE_DOFIRETICK).set(false, server);
+        level.setDayTime(18000);
+        for (int cx = (SX >> 4) - FORCE; cx <= (SX >> 4) + FORCE; cx++) {
+            for (int cz = (SZ >> 4) - FORCE; cz <= (SZ >> 4) + FORCE; cz++) level.setChunkForced(cx, cz, true);
+        }
+        TitanSpears.countFakePlayersForTest = true;
+        a = fake(level, "SpearA");
+        b = fake(level, "SpearB");
+        c = fake(level, "SpearC");
+        d = fake(level, "SpearD");
+        e = fake(level, "SpearE");
+        f = fake(level, "SpearF");
+        g = fake(level, "SpearG");
+        check("setup: a dedicated server, so the limited scope", server.isDedicatedServer() && TitanSpears.limited(server),
+                "dedicated " + server.isDedicatedServer() + ", limited " + TitanSpears.limited(server) + ", seven FakePlayers");
+    }
+
+    /** A FakePlayer with its own name and id. GameProfile is not on the probe's compile path, so by reflection. */
+    private static FakePlayer fake(final ServerLevel level, final String name) throws ReflectiveOperationException {
+        final Class<?> profileClass = Class.forName("com.mojang.authlib.GameProfile");
+        final UUID id = UUID.nameUUIDFromBytes(("wwtitanspear:" + name).getBytes(StandardCharsets.UTF_8));
+        final Object profile = profileClass.getConstructor(UUID.class, String.class).newInstance(id, name);
+        return (FakePlayer) FakePlayerFactory.class.getMethod("get", ServerLevel.class, profileClass).invoke(null, level, profile);
+    }
+
+    // ---- 0. numbering on a fresh ledger --------------------------------------------------------------------
+
+    private void numbering(final ServerLevel level) {
+        final TitanSpearLedger fresh = new TitanSpearLedger();
+        final TitanSpears.Award f1 = TitanSpears.award(level, fresh, map(a, 10), false);
+        final TitanSpears.Award f2 = TitanSpears.award(level, fresh, map(a, 10), false);
+        final TitanSpears.Award l1 = TitanSpears.award(level, fresh, map(b, 10), true);
+        chat("numbering");
+        final boolean ok = f1.copy() != null && f2.copy() != null && l1.copy() != null
+                && !f1.copy().limited() && f1.copy().n() == 1 && "I".equals(f1.copy().label())
+                && !f2.copy().limited() && f2.copy().n() == 2 && "II".equals(f2.copy().label())
+                && l1.copy().limited() && l1.copy().n() == 1 && "I/5".equals(l1.copy().label())
+                && fresh.count() == 1 && fresh.freeNext() == 3;
+        check("0 numbering: on a fresh ledger two free awards give Copy I and Copy II, then a limited one I/5", ok,
+                "free " + label(f1) + ", " + label(f2) + "; limited " + label(l1) + "; count " + fresh.count() + ", next free " + fresh.freeNext());
+    }
+
+    private static String label(final TitanSpears.Award w) {
+        return w.copy() == null ? "none (" + w.result().reason() + ")"
+                : (w.copy().limited() ? "" : "Copy ") + w.copy().label() + " limited=" + w.copy().limited() + " n=" + w.copy().n();
+    }
+
+    // ---- 1. the damage map ---------------------------------------------------------------------------------
+
+    private void wake(final ServerLevel level) {
+        final BlockPos ground = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, new BlockPos(SX, 0, SZ));
+        final Vec3 at = new Vec3(SX + 0.5, ground.getY(), SZ + 0.5);
+        titan = Waker.wakeAt(level, at.add(0, 0, -20), Rites.palette("titan"), Rites.height("titan"), at);
+        if (titan != null) titan.setWake(0);
+        check("wake: a Titan rises in the overworld", titan != null && titan.isTitan() && !titan.isWaking(),
+                titan == null ? "none" : "at " + titan.blockPosition().toShortString() + ", health " + titan.getHealth()
+                        + ", cores " + titan.intactCores() + ", core health " + titan.coreHealth());
+    }
+
+    private void damageMap(final ServerLevel level) {
+        final ColossusPart core0 = corePart(0), core1 = corePart(1), armour = armourPart();
+        if (core0 == null || core1 == null || armour == null) throw new IllegalStateException("no core or armour part on the Titan");
+        final Map<UUID, TitanSpears.Dealt> m = titan.spearDamage();
+
+        // A on a core, B on the armour
+        final float h0 = titan.getHealth();
+        hit(core0, a, 20F);
+        final float h1 = titan.getHealth();
+        hit(armour, b, 10F);
+        final double da = dealt(m, a), db = dealt(m, b);
+        check("1 map: A's core hit counts more than B's armour hit, A > B > 0", da > db && db > 0,
+                "A " + round(da) + " (core 20 + health " + round(h0 - h1) + "), B " + round(db) + ", order " + names(m));
+
+        // what went into a beating core counts besides the health the hit took: at the cores' floor that is all of it
+        final float floor = titan.getMaxHealth() * 0.10F * (titan.intactCores() - 2);
+        titan.setHealth(floor);
+        final double aBefore = dealt(m, a);
+        hit(core0, a, 5F);
+        final double gain = dealt(m, a) - aBefore;
+        final double took = floor - titan.getHealth();
+        check("1 map: a core hit credits the 5 that went into the core on top of the health it took", Math.abs(gain - (5 + took)) < 0.01,
+                "A gained " + round(gain) + " (wanted core 5 + health " + round(took) + ")");
+        // not under test here (the fight is C1's to leave alone), only reported: does the floor hold?
+        LOG.info(TAG + "NOTE core floor: health {} after a hit at the floor {} ({})", round(titan.getHealth()), round(floor),
+                titan.getHealth() >= floor ? "it holds" : "it does not hold");
+        titan.setHealth(700F);
+
+        // the brief's own case: the health does not move, the core still takes the hit. A second hit of the same size
+        // inside the body's i-frames is refused by hurt(), while hurtPart has already put it into the core.
+        hit(core0, a, 5F);
+        final float held = titan.getHealth();
+        final double aHeld = dealt(m, a);
+        titan.hurtPart(core0, titan.level().damageSources().playerAttack(a), 5F);
+        final double heldGain = dealt(m, a) - aHeld;
+        check("1 map: A's credit includes the core damage when the health did not move", titan.getHealth() == held && Math.abs(heldGain - 5) < 0.01,
+                "health " + round(held) + " -> " + round(titan.getHealth()) + ", i-frames " + titan.invulnerableTime + ", A gained " + round(heldGain));
+
+        // a creative player is not counted under the limited scope; the same hit by a survival player is
+        c.setGameMode(GameType.CREATIVE);
+        final double bBefore = dealt(m, b);
+        hit(core1, c, 5F);
+        hit(core1, b, 5F);
+        final boolean creativeOut = !m.containsKey(c.getUUID()) && c.isCreative();
+        check("1 map: a creative player's hit is not counted (limited scope), the same hit by survival B is", creativeOut && dealt(m, b) > bBefore,
+                "creative C in the map " + m.containsKey(c.getUUID()) + ", B gained " + round(dealt(m, b) - bBefore));
+        c.setGameMode(GameType.SURVIVAL);
+
+        // FakePlayers count only with the test seam on
+        TitanSpears.countFakePlayersForTest = false;
+        final double aBefore2 = dealt(m, a);
+        hit(core1, d, 5F);
+        hit(core1, a, 5F);
+        final boolean nothing = !m.containsKey(d.getUUID()) && dealt(m, a) == aBefore2;
+        TitanSpears.countFakePlayersForTest = true;
+        check("1 map: with countFakePlayersForTest off a FakePlayer's hit adds nothing", nothing,
+                "D in the map " + m.containsKey(d.getUUID()) + ", A gained " + round(dealt(m, a) - aBefore2));
+    }
+
+    // ---- 2. save and reload --------------------------------------------------------------------------------
+
+    private void saveReload(final ServerLevel level) {
+        final CompoundTag tag = titan.saveWithoutId(new CompoundTag());
+        final ColossusEntity back = WakingWorld.COLOSSUS.get().create(level);
+        back.load(tag);
+        final List<Map.Entry<UUID, TitanSpears.Dealt>> want = new ArrayList<>(titan.spearDamage().entrySet());
+        final List<Map.Entry<UUID, TitanSpears.Dealt>> got = new ArrayList<>(back.spearDamage().entrySet());
+        boolean same = want.size() == got.size() && !want.isEmpty();
+        for (int i = 0; same && i < want.size(); i++) {
+            final TitanSpears.Dealt x = want.get(i).getValue(), y = got.get(i).getValue();
+            same = want.get(i).getKey().equals(got.get(i).getKey()) && x.name().equals(y.name())
+                    && x.damage() == y.damage() && x.firstHit() == y.firstHit();
+        }
+        check("2 save: the damage map comes back equal from saveWithoutId/load on a fresh entity", same,
+                "entries " + want.size() + " -> " + got.size() + ", SpearDamage list " + tag.getList("SpearDamage", Tag.TAG_COMPOUND).size()
+                        + ", " + names(back.spearDamage()));
+    }
+
+    // ---- 3. a real death ------------------------------------------------------------------------------------
+
+    private void kill(final ServerLevel level) {
+        titan.setHealth(titan.getMaxHealth());
+        final int cores = titan.body().cores.size();
+        for (int i = 0; i < cores && titan.intactCores() > 2; i++) {
+            final ColossusPart p = corePart(i);
+            if (p == null || titan.isCoreBroken(i)) continue;
+            for (int k = 0; k < 6 && !titan.isCoreBroken(i); k++) hit(p, a, titan.coreHealth());
+        }
+        check("3 death: all but two cores broken (as a real fight gets there)", titan.intactCores() == 2 && titan.isAlive(),
+                "intact " + titan.intactCores() + " of " + cores + ", health " + round(titan.getHealth()));
+        titan.setHealth(1F);
+        hit(armourPart(), a, 40F);
+        check("3 death: A's last hit brings it down", titan.isDeadOrDying(), "health " + round(titan.getHealth()) + ", map " + names(titan.spearDamage()));
+    }
+
+    private void decision(final ServerLevel level) throws java.io.IOException {
+        final MinecraftServer server = level.getServer();
+        final TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        chat("decision");
+        final long decidedAt = deathSeen - (deathTimeSeen - 1);
+        copy1 = ledger.copy(true, 1);
+        final boolean ok = copy1 != null && copy1.owner().equals(a.getUUID()) && copy1.state() == TitanSpearLedger.State.PENDING
+                && copy1.claimedGameTime() == decidedAt && copy1.deliverAfter() == decidedAt + 489 && ledger.count() == 1;
+        check("3 decision: copy (limited, 1) to A, PENDING, deliverAfter = decision + 489", ok,
+                copy1 == null ? "no copy 1, count " + ledger.count()
+                        : "owner " + copy1.ownerName() + ", " + copy1.state() + ", decided at " + decidedAt + " (t == 1 seen at deathTime "
+                        + deathTimeSeen + "), claimed " + copy1.claimedGameTime() + ", deliverAfter " + copy1.deliverAfter()
+                        + " (+" + (copy1.deliverAfter() - copy1.claimedGameTime()) + ")");
+        if (copy1 == null) throw new IllegalStateException("no copy 1");
+        tokenAtDecision = copy1.token();
+
+        final CompoundTag disk = readLedgerFile(server);
+        boolean copyOnDisk = false;
+        final ListTag copies = disk.getList("Copies", Tag.TAG_COMPOUND);
+        for (int i = 0; i < copies.size(); i++) {
+            final CompoundTag t = copies.getCompound(i);
+            if (t.getBoolean("Limited") && t.getInt("N") == 1 && t.hasUUID("Owner") && t.getUUID("Owner").equals(a.getUUID())) copyOnDisk = true;
+        }
+        boolean titanOnDisk = false;
+        final ListTag decided = disk.getList("Decided", Tag.TAG_INT_ARRAY);
+        for (int i = 0; i < decided.size(); i++) if (NbtUtils.loadUUID(decided.get(i)).equals(titan.getUUID())) titanOnDisk = true;
+        check("3 decision: the Titan is in decidedTitans, and the ledger file on disk already holds both",
+                ledger.isDecided(titan.getUUID()) && copyOnDisk && titanOnDisk,
+                "in memory " + ledger.isDecided(titan.getUUID()) + ", on disk: copy " + copyOnDisk + ", Titan " + titanOnDisk);
+
+        final int before = ledger.copies().size();
+        TitanSpears.decide(level, titan);
+        chat("decision again");
+        check("3 decision: deciding the same Titan a second time adds nothing", ledger.copies().size() == before && ledger.count() == 1,
+                "copies " + before + " -> " + ledger.copies().size() + ", count " + ledger.count());
+    }
+
+    // ---- 4. delivery ----------------------------------------------------------------------------------------
+
+    private void delivery(final ServerLevel level) {
+        final MinecraftServer server = level.getServer();
+        a.setHealth(0F);
+        final int whileDead = TitanSpears.deliver(server, a);
+        check("4 delivery: A dead at deliverAfter gets nothing, the copy stays PENDING",
+                whileDead == 0 && copy1.state() == TitanSpearLedger.State.PENDING && spears(a).isEmpty(),
+                "given " + whileDead + ", " + copy1.state() + ", spears held " + spears(a).size());
+        a.setHealth(a.getMaxHealth());
+        final int given = TitanSpears.deliver(server, a);
+        chat("delivery");
+        final List<ItemStack> held = spears(a);
+        final ItemStack s = held.isEmpty() ? ItemStack.EMPTY : held.get(0);
+        final SpearMark m = s.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        final SpearState st = s.get(WakingComponents.TITAN_SPEAR_STATE.get());
+        final boolean ok = given == 1 && held.size() == 1 && m != null && m.n() == 1 && m.cap() == 5 && m.limited()
+                && m.owner().equals(a.getUUID()) && m.token() == copy1.token() && st == SpearState.OK
+                && copy1.state() == TitanSpearLedger.State.DELIVERED && copy1.token() != tokenAtDecision;
+        check("4 delivery: A alive gets one spear marked n=1 cap=5 limited, owner A, the ledger's current token, state OK; "
+                        + "the copy is DELIVERED and its token was rotated", ok,
+                "given " + given + ", held " + held.size() + ", mark " + (m == null ? "none" : m.n() + "/" + m.cap() + " limited=" + m.limited()
+                        + " engraved " + m.ownerName() + " token current " + (m.token() == copy1.token())) + ", state " + st + ", copy "
+                        + copy1.state() + ", rotated " + (copy1.token() != tokenAtDecision));
+    }
+
+    // ---- 5. pass-down and the cap ---------------------------------------------------------------------------
+
+    private void passDown(final ServerLevel level) {
+        final MinecraftServer server = level.getServer();
+        final TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        chat("before pass-down");
+        final Map<UUID, TitanSpears.Dealt> ac = new LinkedHashMap<>();
+        ac.put(a.getUUID(), new TitanSpears.Dealt(a.getScoreboardName(), 70, 1));
+        ac.put(c.getUUID(), new TitanSpears.Dealt(c.getScoreboardName(), 30, 2));
+        final TitanSpears.Award w2 = TitanSpears.award(level, ac, true);
+        final List<String> l2 = chat("award 2");
+        check("5 pass-down: top A already has one, #2 C at 30 % gets copy II/5", w2.result().reason() == SpearRules.Reason.PASSED
+                        && w2.copy() != null && w2.copy().owner().equals(c.getUUID()) && w2.copy().n() == 2 && l2.contains("chat.wakingworld.titan_spear.passed"),
+                w2.result().reason() + " " + label(w2) + ", chat " + l2);
+        final TitanSpears.Award w3 = TitanSpears.award(level, map(d, 50), true);
+        oldStack3 = w3.copy() == null ? ItemStack.EMPTY : TitanSpears.makeStack(server, w3.copy());
+        final List<String> l3 = chat("award 3");
+        final TitanSpears.Award w4 = TitanSpears.award(level, map(e, 50), true);
+        final List<String> l4 = chat("award 4");
+        final TitanSpears.Award w5 = TitanSpears.award(level, map(f, 50), true);
+        final List<String> l5 = chat("award 5");
+        final TitanSpears.Award w6 = TitanSpears.award(level, map(g, 50), true);
+        final List<String> l6 = chat("award 6");
+        check("5 cap: fresh D, E and F win copies III, IV and V; then G gets ALL_CLAIMED",
+                owns(w3, d, 3) && owns(w4, e, 4) && owns(w5, f, 5) && w6.result().reason() == SpearRules.Reason.ALL_CLAIMED && w6.copy() == null
+                        && l6.contains("chat.wakingworld.titan_spear.all_claimed"),
+                label(w3) + ", " + label(w4) + ", " + label(w5) + ", G " + label(w6));
+        final int[] used = new int[6];
+        for (TitanSpearLedger.Copy cp : ledger.copies()) if (cp.limited() && cp.n() >= 1 && cp.n() <= 5) used[cp.n()]++;
+        boolean once = true;
+        for (int n = 1; n <= 5; n++) once &= used[n] == 1;
+        check("5 cap: the count stays 5 and every number 1-5 is used once", ledger.count() == 5 && once && ledger.copy(true, 6) == null,
+                "count " + ledger.count() + ", numbers used " + java.util.Arrays.toString(java.util.Arrays.copyOfRange(used, 1, 6)));
+        final int last = count(l2, "last") + count(l3, "last") + count(l4, "last") + count(l5, "last") + count(l6, "last");
+        check("5 cap: the 'last' line is sent once, with the claim of copy 5", last == 1 && count(l5, "last") == 1,
+                "last lines " + last + ", with copy 5 " + count(l5, "last"));
+    }
+
+    private static boolean owns(final TitanSpears.Award w, final FakePlayer p, final int n) {
+        return w.result().reason() == SpearRules.Reason.TOP && w.copy() != null && w.copy().limited() && w.copy().n() == n
+                && w.copy().owner().equals(p.getUUID());
+    }
+
+    // ---- 6. unlimited ----------------------------------------------------------------------------------------
+
+    private void unlimitedAwards(final ServerLevel level) {
+        final TitanSpearLedger ledger = TitanSpearLedger.get(level.getServer());
+        final TitanSpears.Award w1 = TitanSpears.award(level, map(a, 50), false);
+        free2 = TitanSpears.award(level, map(a, 50), false);
+        chat("free awards");
+        final boolean ok = w1.copy() != null && free2.copy() != null
+                && !w1.copy().limited() && w1.copy().n() == 1 && w1.copy().cap() == 0 && w1.copy().mark().cap() == 0 && "I".equals(w1.copy().label())
+                && !free2.copy().limited() && free2.copy().n() == 2 && free2.copy().cap() == 0 && "II".equals(free2.copy().label())
+                && w1.copy().owner().equals(a.getUUID()) && free2.copy().owner().equals(a.getUUID()) && ledger.count() == 5;
+        check("6 unlimited: two awards for A give Copy I and Copy II, limited=false, cap=0; the limited count is still 5", ok,
+                label(w1) + " cap " + (w1.copy() == null ? "-" : w1.copy().cap()) + ", " + label(free2) + ", count " + ledger.count());
+        if (free2.copy() == null) throw new IllegalStateException("no free copy");
+    }
+
+    private void unlimitedDelivery(final ServerLevel level) {
+        final MinecraftServer server = level.getServer();
+        final int given = TitanSpears.deliver(server, a);
+        chat("free delivery");
+        ItemStack free = ItemStack.EMPTY, limited = ItemStack.EMPTY;
+        int freeSlot = -1, limitedSlot = -1;
+        for (int i = 0; i < a.getInventory().getContainerSize(); i++) {
+            final ItemStack s = a.getInventory().getItem(i);
+            final SpearMark m = s.get(WakingComponents.TITAN_SPEAR_MARK.get());
+            if (m == null) continue;
+            if (!m.limited() && free.isEmpty()) {
+                free = s;
+                freeSlot = i;
+            } else if (m.limited() && limited.isEmpty()) {
+                limited = s;
+                limitedSlot = i;
+            }
+        }
+        if (free.isEmpty() || limited.isEmpty()) throw new IllegalStateException("A holds no free or no limited copy (given " + given + ")");
+        // the state comes from inventoryTick alone: take it off first
+        free.remove(WakingComponents.TITAN_SPEAR_STATE.get());
+        limited.remove(WakingComponents.TITAN_SPEAR_STATE.get());
+        free.getItem().inventoryTick(free, level, a, freeSlot, false);
+        limited.getItem().inventoryTick(limited, level, a, limitedSlot, limitedSlot == a.getInventory().selected);
+        final SpearState fs = free.get(WakingComponents.TITAN_SPEAR_STATE.get());
+        final SpearState ls = limited.getOrDefault(WakingComponents.TITAN_SPEAR_STATE.get(), SpearState.OK);
+        check("6 unlimited: a delivered free copy turns HOLLOW_UNWON after one inventoryTick on this limited rig (I/5 stays OK)",
+                given == 2 && fs == SpearState.HOLLOW_UNWON && ls == SpearState.OK,
+                "given " + given + ", free copy " + fs + ", I/5 " + ls);
+    }
+
+    // ---- 7. restart safety -----------------------------------------------------------------------------------
+
+    private void restart(final ServerLevel level) throws java.io.IOException {
+        final MinecraftServer server = level.getServer();
+        final TitanSpearLedger live = TitanSpearLedger.get(server);
+        live.setDirty();
+        server.overworld().getDataStorage().save();
+        final TitanSpearLedger back = TitanSpearLedger.FACTORY.deserializer().apply(readLedgerFile(server), server.registryAccess());
+        final Map<String, Object> want = live.fields(), got = back.fields();
+        String diff = "none";
+        for (Map.Entry<String, Object> en : want.entrySet()) {
+            if (!java.util.Objects.equals(en.getValue(), got.get(en.getKey()))) {
+                diff = en.getKey() + ": " + en.getValue() + " -> " + got.get(en.getKey());
+                break;
+            }
+        }
+        if (want.size() != got.size() && "none".equals(diff)) diff = "field count " + want.size() + " -> " + got.size();
+        check("7 restart: the ledger read back from disk equals the live one field by field", back != live && want.equals(got),
+                "limitedNext " + back.limitedNext() + ", freeNext " + back.freeNext() + ", decidedTitans " + back.decidedTitans().size()
+                        + ", copies " + back.copies().size() + ", first difference " + diff);
+    }
+
+    // ---- 8. hand-off and reissue -----------------------------------------------------------------------------
+
+    private void handOff(final ServerLevel level) {
+        final MinecraftServer server = level.getServer();
+        final TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        // I/5 into A's main hand
+        int slot1 = -1;
+        for (int i = 0; i < a.getInventory().items.size(); i++) {
+            final SpearMark m = a.getInventory().items.get(i).get(WakingComponents.TITAN_SPEAR_MARK.get());
+            if (m != null && m.limited() && m.n() == 1) slot1 = i;
+        }
+        if (slot1 < 0 || slot1 > 8) throw new IllegalStateException("I/5 is not on A's hotbar: slot " + slot1);
+        a.getInventory().selected = slot1;
+        final ItemStack held = a.getMainHandItem();
+        final ItemStack before = held.copy();
+        final long t0 = copy1.token();
+
+        final ItemStack notIt = TitanSpears.takeForThrow(a, InteractionHand.MAIN_HAND, held.copy());
+        final ItemStack offhand = TitanSpears.takeForThrow(a, InteractionHand.OFF_HAND);
+        final int slot = TitanSpears.slotOf(a, InteractionHand.MAIN_HAND);
+        final ItemStack thrown = TitanSpears.takeForThrow(a, InteractionHand.MAIN_HAND);
+        final long t1 = copy1.token();
+        final SpearMark tm = thrown == null ? null : thrown.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        final ItemStack empty = TitanSpears.takeForThrow(a, InteractionHand.MAIN_HAND);
+        check("8 throw: takeForThrow returns the very object from the main hand, empties the slot and rotates the token; "
+                        + "another object, the empty offhand and the now empty hand give null",
+                thrown == held && a.getInventory().getItem(slot).isEmpty() && t1 != t0 && tm != null && tm.token() == t1
+                        && notIt == null && offhand == null && empty == null,
+                "same object " + (thrown == held) + ", slot " + slot + " empty " + a.getInventory().getItem(slot).isEmpty()
+                        + ", rotated " + (t1 != t0) + ", stack has the new token " + (tm != null && tm.token() == t1)
+                        + ", other object " + notIt + ", offhand " + offhand + ", empty hand " + empty);
+        if (thrown == null) throw new IllegalStateException("nothing was taken for the throw");
+
+        final boolean back = TitanSpears.giveBack(a, thrown, slot);
+        final long t2 = copy1.token();
+        final SpearMark bm = thrown.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        final SpearState oldState = TitanSpears.stateOf(before, server);
+        check("8 catch: giveBack puts the same stack into the remembered slot and rotates again; the stack from before the throw is HOLLOW_STALE",
+                back && a.getInventory().getItem(slot) == thrown && t2 != t1 && bm != null && bm.token() == t2
+                        && oldState == SpearState.HOLLOW_STALE && TitanSpears.stateOf(thrown, server) == SpearState.OK,
+                "in the slot " + (a.getInventory().getItem(slot) == thrown) + ", rotated " + (t2 != t1) + ", old stack " + oldState
+                        + ", caught stack " + TitanSpears.stateOf(thrown, server));
+
+        // reissue copy 3 to D: its old stack from step 5 goes stale
+        final TitanSpearLedger.Copy copy3 = ledger.copy(true, 3);
+        final SpearState oldBefore = TitanSpears.stateOf(oldStack3, server);
+        final long r0 = copy3.token();
+        TitanSpears.reissue(server, true, 3, d);
+        chat("reissue");
+        ItemStack dStack = ItemStack.EMPTY;
+        for (ItemStack s : spears(d)) {
+            final SpearMark m = s.get(WakingComponents.TITAN_SPEAR_MARK.get());
+            if (m != null && m.limited() && m.n() == 3) dStack = s;
+        }
+        final SpearMark dm = dStack.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        check("8 reissue: copy 3's token changed, its old stack is HOLLOW_STALE, and D holds the fresh one",
+                copy3.token() != r0 && oldBefore == SpearState.OK && TitanSpears.stateOf(oldStack3, server) == SpearState.HOLLOW_STALE
+                        && dm != null && dm.token() == copy3.token() && dm.owner().equals(d.getUUID())
+                        && copy3.state() == TitanSpearLedger.State.DELIVERED,
+                "rotated " + (copy3.token() != r0) + ", old stack " + oldBefore + " -> " + TitanSpears.stateOf(oldStack3, server)
+                        + ", D's stack " + (dm == null ? "none" : dm.label() + " current " + (dm.token() == copy3.token())) + ", " + copy3.state());
+
+        // full hands in creative: vanilla's Inventory.add deletes what a creative player cannot fit; the copy must lie at their feet
+        final BlockPos stand = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, new BlockPos(SX + 30, 0, SZ + 30));
+        c.setGameMode(GameType.CREATIVE);
+        c.setPos(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5);
+        for (int i = 0; i < c.getInventory().items.size(); i++) c.getInventory().items.set(i, new ItemStack(Blocks.DIRT));
+        TitanSpears.reissue(server, true, 4, c);
+        chat("reissue to full hands");
+        final TitanSpearLedger.Copy copy4 = ledger.copy(true, 4);
+        final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, c.getBoundingBox().inflate(4), ie -> {
+            final SpearMark m = ie.getItem().get(WakingComponents.TITAN_SPEAR_MARK.get());
+            return m != null && m.limited() && m.n() == 4;
+        });
+        final SpearMark fm = drops.size() == 1 ? drops.get(0).getItem().get(WakingComponents.TITAN_SPEAR_MARK.get()) : null;
+        check("8 full hands: a reissue to a creative player with a full inventory lays the copy at their feet, not into nothing",
+                copy4.state() == TitanSpearLedger.State.DELIVERED && fm != null && fm.token() == copy4.token() && spears(c).isEmpty(),
+                copy4.state() + ", drops of IV/5 near C " + drops.size() + ", current token " + (fm != null && fm.token() == copy4.token())
+                        + ", spears in C's inventory " + spears(c).size());
+        // C's own II/5, due since step 5, went to the ground with it: clear both away
+        for (ItemEntity dropped : level.getEntitiesOfClass(ItemEntity.class, c.getBoundingBox().inflate(4),
+                ie -> ie.getItem().is(WakingItems.TITAN_SPEAR.get()))) {
+            dropped.discard();
+        }
+        c.setGameMode(GameType.SURVIVAL);
+
+        // the void fallback: a point far under the world floor comes up onto the ground of its column
+        final BlockPos column = new BlockPos(SX - 40, 0, SZ - 40);
+        final BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+        level.setBlockAndUpdate(top, Blocks.STONE.defaultBlockState());
+        final Vec3 deep = new Vec3(column.getX() + 0.5, level.getMinBuildHeight() - 80, column.getZ() + 0.5);
+        final Vec3 safe = TitanSpears.safeGround(level, deep);
+        final BlockPos at = BlockPos.containing(safe);
+        final boolean onGround = safe.y >= level.getMinBuildHeight()
+                && !level.getBlockState(at.below()).getCollisionShape(level, at.below()).isEmpty()
+                && level.getBlockState(at).getCollisionShape(level, at).isEmpty();
+        check("8 void: safeGround for a point 80 blocks under the world floor gives a point on solid ground", onGround,
+                "from y " + deep.y + " to " + round(safe.x) + " " + round(safe.y) + " " + round(safe.z) + ", standing on "
+                        + level.getBlockState(at.below()).getBlock());
+
+        // and a protected drop there takes the very same stack, for its owner only
+        final ItemStack loose = new ItemStack(WakingItems.TITAN_SPEAR.get());
+        final ItemEntity item = TitanSpears.dropProtected(level, deep, loose, a.getUUID());
+        final CompoundTag it = item.saveWithoutId(new CompoundTag());
+        final boolean protectedDrop = item.getItem() == loose && item.isInvulnerable() && item.getY() >= level.getMinBuildHeight()
+                && it.hasUUID("Owner") && it.getUUID("Owner").equals(a.getUUID()) && it.getShort("Age") == -32768;
+        check("8 drop: dropProtected lays the same stack on the ground, invulnerable, never despawning, for its owner only", protectedDrop,
+                "same stack " + (item.getItem() == loose) + ", invulnerable " + item.isInvulnerable() + ", y " + round(item.getY())
+                        + ", owner " + (it.hasUUID("Owner") && it.getUUID("Owner").equals(a.getUUID())) + ", age " + it.getShort("Age"));
+        item.discard();
+    }
+
+    // ---- helpers ----------------------------------------------------------------------------------------------
+
+    private void hit(final ColossusPart part, final FakePlayer who, final float amount) {
+        titan.invulnerableTime = 0;
+        titan.hurtPart(part, titan.level().damageSources().playerAttack(who), amount);
+    }
+
+    private ColossusPart corePart(final int core) {
+        for (PartEntity<?> p : titan.getParts()) if (p instanceof ColossusPart cp && cp.core == core) return cp;
+        return null;
+    }
+
+    private ColossusPart armourPart() {
+        for (PartEntity<?> p : titan.getParts()) if (p instanceof ColossusPart cp && cp.core < 0) return cp;
+        return null;
+    }
+
+    private static double dealt(final Map<UUID, TitanSpears.Dealt> m, final FakePlayer p) {
+        final TitanSpears.Dealt x = m.get(p.getUUID());
+        return x == null ? 0 : x.damage();
+    }
+
+    private static Map<UUID, TitanSpears.Dealt> map(final FakePlayer p, final double damage) {
+        final Map<UUID, TitanSpears.Dealt> m = new LinkedHashMap<>();
+        m.put(p.getUUID(), new TitanSpears.Dealt(p.getScoreboardName(), damage, 1));
+        return m;
+    }
+
+    private static String names(final Map<UUID, TitanSpears.Dealt> m) {
+        final StringBuilder sb = new StringBuilder("[");
+        for (TitanSpears.Dealt x : m.values()) {
+            if (sb.length() > 1) sb.append(", ");
+            sb.append(x.name()).append(' ').append(round(x.damage()));
+        }
+        return sb.append(']').toString();
+    }
+
+    private static List<ItemStack> spears(final FakePlayer p) {
+        final List<ItemStack> out = new ArrayList<>();
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            final ItemStack s = p.getInventory().getItem(i);
+            if (s.is(WakingItems.TITAN_SPEAR.get())) out.add(s);
+        }
+        return out;
+    }
+
+    private static CompoundTag readLedgerFile(final MinecraftServer server) throws java.io.IOException {
+        // NeoForge 21.1 takes the snapshot at once and writes it on its IO worker, in order: wait for that write
+        IOUtilities.waitUntilIOWorkerComplete();
+        final Path file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(TitanSpearLedger.NAME + ".dat");
+        return NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()).getCompound("data");
+    }
+
+    /** Logs and returns the chat lines sent since the last call. */
+    private static List<String> chat(final String when) {
+        final List<String> out = new ArrayList<>();
+        while (!TitanSpears.CHAT_LOG.isEmpty()) out.add(TitanSpears.CHAT_LOG.pollFirst());
+        for (String k : out) LOG.info(TAG + "CHAT {} ({})", k, when);
+        return out;
+    }
+
+    private static int count(final List<String> lines, final String last) {
+        int n = 0;
+        for (String k : lines) if (k.endsWith("." + last)) n++;
+        return n;
+    }
+
+    private static String round(final double v) {
+        return String.valueOf(Math.round(v * 100) / 100.0);
+    }
+
+    private void finish(final ServerLevel level) {
+        LOG.info(TAG + "RESULT titanspear: {}", failures == 0 ? "PASS" : "FAIL");
+        stage = 99;
+        level.getServer().execute(() -> level.getServer().halt(false));
+    }
+
+    private void next() {
+        stage++;
+        stageTick = tick;
+    }
+
+    private void check(final String name, final boolean ok, final String detail) {
+        if (!ok) failures++;
+        LOG.info(TAG + "CHECK {}: {} {}", name, ok ? "OK" : "FAIL", detail);
+    }
+}

@@ -57,6 +57,27 @@ public final class ConfigCheck {
         if (!Integer.valueOf(64).equals(empty.get("cataclysms.spawnShelterRadius"))) {
             throw new AssertionError("an empty config was corrected to spawnShelterRadius " + empty.get("cataclysms.spawnShelterRadius"));
         }
+        // the Titan's Void Spear: seven keys in [titan], their defaults on a corrected empty file, and off unloaded
+        Object[][] spear = {
+                {"titan.spear", Boolean.TRUE},
+                {"titan.spearMaxCopies", 5},
+                {"titan.spearLimitOn", "dedicated"},
+                {"titan.spearPassDown", Boolean.TRUE},
+                {"titan.spearMinShare", 0.10},
+                {"titan.spearCooldown", 8},
+                {"titan.spearRiftHitsPlayers", Boolean.FALSE},
+        };
+        for (Object[] k : spear) {
+            String path = (String) k[0];
+            if (!server.contains(path)) throw new AssertionError("missing: " + path);
+            if (!k[1].equals(empty.get(path))) throw new AssertionError("an empty config was corrected to " + path + " = " + empty.get(path) + ", not " + k[1]);
+        }
+        if (WakingConfig.spear()) throw new AssertionError("spear answered true with no config loaded");
+        if (WakingConfig.spearMaxCopies() != 5 || !"dedicated".equals(WakingConfig.spearLimitOn()) || !WakingConfig.spearPassDown()
+                || WakingConfig.spearMinShare() != 0.10 || WakingConfig.spearCooldown() != 8 || WakingConfig.spearRiftHitsPlayers()) {
+            throw new AssertionError("a spear setting with no config loaded is not its default");
+        }
+        System.out.println("config: titan spear keys " + spear.length + " OK");
         System.out.println("config: OK");
     }
 
