@@ -12,6 +12,12 @@ import me.lovkar.wakingworld.titanspear.SpearState;
 import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
+import me.lovkar.wakingworld.advancement.ValueTrigger;
+import me.lovkar.wakingworld.advancement.WakingTriggers;
+import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.advancements.Criterion;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -19,6 +25,8 @@ import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -62,7 +70,9 @@ import java.util.UUID;
  *   <li>pass-down and the cap: five copies, numbers 1-5 once each, the "last" line once;</li>
  *   <li>free copies on their own counter, hollow on this limited rig;</li>
  *   <li>the ledger read back from disk equals the live one;</li>
- *   <li>the hand-off for a throw and the way back, a reissue, and the void fallback.</li>
+ *   <li>the hand-off for a throw and the way back, a reissue, and the void fallback;</li>
+ *   <li>the ceremony (started at the delivery, the claim sound sent 20 ticks on), the titan_spear_won advancement, and the
+ *       operator commands count, list and reissue (also refused below permission 2).</li>
  * </ol>
  * Prints CHECK lines and every chat line sent, then RESULT, then stops the server.
  */
@@ -145,6 +155,7 @@ public class TitanSpear {
                     unlimitedDelivery(level);
                     restart(level);
                     handOff(level);
+                    commands(level);
                     finish(level);
                 }
                 default -> {
@@ -379,6 +390,21 @@ public class TitanSpear {
                 "given " + given + ", held " + held.size() + ", mark " + (m == null ? "none" : m.n() + "/" + m.cap() + " limited=" + m.limited()
                         + " engraved " + m.ownerName() + " token current " + (m.token() == copy1.token())) + ", state " + st + ", copy "
                         + copy1.state() + ", rotated " + (copy1.token() != tokenAtDecision));
+        check("4 ceremony: the delivery started one claim ceremony, its sound not yet sent",
+                TitanSpears.ceremonies == 1 && TitanSpears.ceremonySounds == 0,
+                "started " + TitanSpears.ceremonies + ", sounds " + TitanSpears.ceremonySounds);
+        final AdvancementHolder adv = server.getAdvancements().get(ResourceLocation.fromNamespaceAndPath("wakingworld", "titan_spear"));
+        final Criterion<?> won = adv == null ? null : adv.value().criteria().get("won");
+        final boolean parsed = won != null && won.trigger() == WakingTriggers.TITAN_SPEAR_WON.get()
+                && won.triggerInstance() instanceof ValueTrigger.Instance vi && vi.matches(1) && vi.matches(5)
+                && adv.value().parent().isPresent() && "wakingworld:titan".equals(adv.value().parent().get().toString())
+                && adv.value().display().isPresent() && !adv.value().display().get().shouldAnnounceChat();
+        check("4 advancement: titan_spear loads, hangs under wakingworld:titan, fires on titan_spear_won for any copy number and does not announce in chat",
+                parsed, adv == null ? "no such advancement" : "criteria " + adv.value().criteria().keySet());
+        // a FakePlayer's PlayerAdvancements is not the player list's, so the criterion cannot complete for it on this rig: the
+        // probe checks that the trigger was fired, once, for the winner (the criterion above is what it reaches)
+        check("4 trigger: the delivery fired titan_spear_won once, for copy 1",
+                TitanSpears.wonFired == 1 && TitanSpears.wonLast == 1, "fired " + TitanSpears.wonFired + ", last copy " + TitanSpears.wonLast);
     }
 
     // ---- 5. pass-down and the cap ---------------------------------------------------------------------------
@@ -466,6 +492,11 @@ public class TitanSpear {
         limited.getItem().inventoryTick(limited, level, a, limitedSlot, limitedSlot == a.getInventory().selected);
         final SpearState fs = free.get(WakingComponents.TITAN_SPEAR_STATE.get());
         final SpearState ls = limited.getOrDefault(WakingComponents.TITAN_SPEAR_STATE.get(), SpearState.OK);
+        check("6 ceremony: 489 ticks on, A's ceremony has ended and sent the claim sound once; the free copy's delivery started another",
+                TitanSpears.ceremonySounds == 1 && TitanSpears.ceremonies == 2,
+                "started " + TitanSpears.ceremonies + ", sounds " + TitanSpears.ceremonySounds);
+        check("6 ceremony: the claim sound was sent at volume 3.0 (heard about 48 blocks away, plan 4)",
+                TitanSpears.ceremonyVolume == 3.0f, "volume " + TitanSpears.ceremonyVolume);
         check("6 unlimited: a delivered free copy turns HOLLOW_UNWON after one inventoryTick on this limited rig (I/5 stays OK)",
                 given == 2 && fs == SpearState.HOLLOW_UNWON && ls == SpearState.OK,
                 "given " + given + ", free copy " + fs + ", I/5 " + ls);
@@ -560,8 +591,12 @@ public class TitanSpear {
         c.setGameMode(GameType.CREATIVE);
         c.setPos(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5);
         for (int i = 0; i < c.getInventory().items.size(); i++) c.getInventory().items.set(i, new ItemStack(Blocks.DIRT));
+        final int firedBefore = TitanSpears.wonFired;
         TitanSpears.reissue(server, true, 4, c);
         chat("reissue to full hands");
+        check("8 trigger: C's own II/5 fires titan_spear_won, the reissued IV/5 (E's) does not",
+                TitanSpears.wonFired == firedBefore + 1 && TitanSpears.wonLast == 2,
+                "fired " + (TitanSpears.wonFired - firedBefore) + " more, last copy " + TitanSpears.wonLast);
         final TitanSpearLedger.Copy copy4 = ledger.copy(true, 4);
         final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, c.getBoundingBox().inflate(4), ie -> {
             final SpearMark m = ie.getItem().get(WakingComponents.TITAN_SPEAR_MARK.get());
@@ -603,6 +638,124 @@ public class TitanSpear {
                 "same stack " + (item.getItem() == loose) + ", invulnerable " + item.isInvulnerable() + ", y " + round(item.getY())
                         + ", owner " + (it.hasUUID("Owner") && it.getUUID("Owner").equals(a.getUUID())) + ", age " + it.getShort("Age"));
         item.discard();
+    }
+
+
+    // ---- 9. the operator commands ----------------------------------------------------------------------------
+
+    /** A command source that keeps what it is told. */
+    private static final class Capture implements CommandSource {
+        private final List<String> lines = new ArrayList<>();
+
+        @Override
+        public void sendSystemMessage(final Component message) {
+            lines.add(message.getString());
+        }
+
+        @Override
+        public boolean acceptsSuccess() {
+            return true;
+        }
+
+        @Override
+        public boolean acceptsFailure() {
+            return true;
+        }
+
+        @Override
+        public boolean shouldInformAdmins() {
+            return false;
+        }
+    }
+
+    /** Runs a command line as the server console (permission 4), or at the given permission, and returns what it printed. */
+    private static List<String> run(final MinecraftServer server, final String command, final int permission) {
+        final Capture capture = new Capture();
+        final CommandSourceStack source = server.createCommandSourceStack().withSource(capture).withPermission(permission);
+        server.getCommands().performPrefixedCommand(source, command);
+        return capture.lines;
+    }
+
+    private void commands(final ServerLevel level) {
+        final MinecraftServer server = level.getServer();
+        final TitanSpearLedger ledger = TitanSpearLedger.get(server);
+
+        final List<String> count = run(server, "wakingworld titanspear count", 4);
+        check("9 count: prints 5/5 limited (and the two free copies)",
+                count.size() == 1 && count.get(0).contains("5/5 limited") && count.get(0).contains("2 free"), String.valueOf(count));
+
+        final List<String> list = run(server, "wakingworld titanspear list", 4);
+        int limitedRows = 0, freeRows = 0;
+        for (String row : list) {
+            if (row.startsWith("limited ")) limitedRows++;
+            else if (row.startsWith("free ")) freeRows++;
+        }
+        check("9 list: five limited rows and two free ones, I/5 first with its owner and DELIVERED",
+                limitedRows == 5 && freeRows == 2 && list.get(0).startsWith("limited I/5") && list.get(0).contains("SpearA")
+                        && list.get(0).contains("DELIVERED"),
+                list.size() + " lines, first: " + (list.isEmpty() ? "-" : list.get(0)));
+
+        // a LOST copy and a clone mark show in the list
+        final TitanSpearLedger.Copy c5 = ledger.copy(true, 5);
+        ledger.markLost(c5, new BlockPos(7, 64, -9), "minecraft:the_end", 12000L * 3);
+        ledger.markClone(ledger.copy(true, 2));
+        final List<String> list2 = run(server, "wakingworld titanspear list", 4);
+        String lostRow = "", cloneRow = "";
+        for (String row : list2) {
+            if (row.startsWith("limited V/5")) lostRow = row;
+            if (row.startsWith("limited II/5")) cloneRow = row;
+        }
+        check("9 list: a LOST copy shows its position, dimension and time; a clone shows a !",
+                lostRow.contains("LOST at 7 64 -9 in minecraft:the_end, world day 2") && cloneRow.endsWith("!"),
+                lostRow + " | " + cloneRow);
+        ledger.markSeen(c5, e.getUUID(), "SpearE", 0L);                // back to DELIVERED
+
+        // the owner is not on the player list (a FakePlayer), so the reissue waits as PENDING; the delivery pass then gives it
+        final long t0 = ledger.copy(true, 3).token();
+        final List<String> out3 = run(server, "wakingworld titanspear reissue 3", 4);
+        final long t1 = ledger.copy(true, 3).token();
+        final TitanSpearLedger.State pending3 = ledger.copy(true, 3).state();
+        final int given3 = TitanSpears.deliver(server, d);
+        ItemStack fresh3 = ItemStack.EMPTY;
+        for (ItemStack s : spears(d)) {
+            final SpearMark m = s.get(WakingComponents.TITAN_SPEAR_MARK.get());
+            if (m != null && m.limited() && m.n() == 3 && m.token() == ledger.copy(true, 3).token()) fresh3 = s;
+        }
+        check("9 reissue 3: copy 3's token changed, the line names its owner D, the copy waits PENDING for D and the next delivery gives D the fresh stack",
+                t1 != t0 && out3.size() == 1 && out3.get(0).contains("limited III/5") && out3.get(0).contains("SpearD")
+                        && pending3 == TitanSpearLedger.State.PENDING && given3 == 1 && !fresh3.isEmpty()
+                        && ledger.copy(true, 3).state() == TitanSpearLedger.State.DELIVERED,
+                "token changed " + (t1 != t0) + ", " + pending3 + ", given " + given3 + ", D holds it " + !fresh3.isEmpty() + ", " + out3);
+
+        final long f0 = ledger.copy(false, 1).token();
+        final List<String> outF = run(server, "wakingworld titanspear reissue free 1", 4);
+        final long f1 = ledger.copy(false, 1).token();
+        final int givenF = TitanSpears.deliver(server, a);
+        boolean aHasFree = false;
+        for (ItemStack s : spears(a)) {
+            final SpearMark m = s.get(WakingComponents.TITAN_SPEAR_MARK.get());
+            if (m != null && !m.limited() && m.n() == 1 && m.token() == ledger.copy(false, 1).token()) aHasFree = true;
+        }
+        check("9 reissue free 1: the free copy's token changed and A holds the fresh stack",
+                f1 != f0 && givenF == 1 && aHasFree && outF.size() == 1 && outF.get(0).contains("free I") && outF.get(0).contains("SpearA"),
+                "token changed " + (f1 != f0) + ", given " + givenF + ", A holds it " + aHasFree + ", " + outF);
+
+        final long n0 = ledger.copy(true, 3).token();
+        final List<String> noPlayer = run(server, "wakingworld titanspear reissue 3 NoSuchPlayer", 4);
+        check("9 reissue 3 NoSuchPlayer: the player argument is parsed, nobody is found and the copy is left alone",
+                noPlayer.size() == 1 && noPlayer.get(0).contains("No player was found") && ledger.copy(true, 3).token() == n0, String.valueOf(noPlayer));
+
+        final int copiesBefore = ledger.copies().size();
+        final List<String> none = run(server, "wakingworld titanspear reissue 9", 4);
+        check("9 reissue 9: there is no copy 9, a failure line and nothing is added",
+                none.size() == 1 && none.get(0).contains("no limited copy 9") && ledger.copies().size() == copiesBefore, String.valueOf(none));
+
+        final List<String> low = run(server, "wakingworld titanspear count", 0);
+        final long t2 = ledger.copy(true, 3).token();
+        run(server, "wakingworld titanspear reissue 3", 1);
+        check("9 permission: below permission 2 the commands are refused and change nothing",
+                ledger.copy(true, 3).token() == t2 && (low.isEmpty() || !low.get(0).contains("5/5 limited")),
+                "count printed no figure: " + (low.isEmpty() || !low.get(0).contains("5/5 limited")) + ", lines " + low.size());
     }
 
     // ---- helpers ----------------------------------------------------------------------------------------------

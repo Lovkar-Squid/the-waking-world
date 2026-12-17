@@ -3,6 +3,51 @@
 All notable changes to The Waking World. The format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-releases.
 
+## [Unreleased]
+
+### Added
+- **The Titan's Void Spear.** The player who did the most damage to the Titan now wins a void-blade
+  spear: it reaches further than a sword (4.5 blocks), hits for 10 at speed 1.2 and sweeps the mobs
+  next to its target for 6 with violet sparks. Hold right-click and let go to throw it: where it lands
+  a void rift pulls hostile mobs in for two and a half seconds and bursts (14 at the centre, half at the
+  edge of its 5 blocks; colossi, the Wither and the Dragon are burst but not pulled), then the spear
+  flies back to the slot it left on an arc, with an echo. A throw has a cooldown (`spearCooldown`, 8 s).
+  It has its own model in hand and in flight, its own sounds, and it cannot burn, despawn or wear out;
+  one that falls into the void is set back on the island it fell from.
+  Sharpness, Smite, Bane of Arthropods, Fire Aspect, Looting and Knockback work on it.
+- **At most five on a dedicated server, each one numbered.** Copies are numbered I/5 to V/5 and engraved
+  with the winner's name; one per player. When the top player already has one it passes down to the next
+  player who did at least a tenth of the damage. After the fifth, chat says all are claimed and the Titan
+  gives no more; a lost copy does not give its number back. In singleplayer and on a LAN world every win
+  gives one, with no limit (a copy won there is hollow on a limited server). Each copy is kept in the
+  world's own ledger, with a token that is drawn anew on every move, so clones and crash duplicates turn
+  hollow and only one stack per number works.
+- **A claim ceremony.** About twenty-four seconds after the Titan falls, as the pillar of light rises, a column
+  of void falls on the winner, a violet ring and embers spread at their feet, and the claim sound plays;
+  everyone is told in chat who claimed which copy.
+- **A new advancement, "One of Five"**, under *Titan of the End*: win the Titan's Void Spear.
+- **Operator commands** `/wakingworld titanspear count`, `list` (number, owner, state, last seen holder, a
+  `!` for a copy seen in two places, the place and time of a lost one) and `reissue [free] <n> [player]`,
+  which makes a fresh stack of the same number with a new token and hollows the old ones. Permission 2.
+- **Seven new `[titan]` config keys:** `spear`, `spearMaxCopies`, `spearLimitOn`, `spearPassDown`,
+  `spearMinShare`, `spearCooldown` and `spearRiftHitsPlayers`.
+
+### Changed
+- The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight
+  loses nothing. Creative and spectator players are not counted where the limit applies, so an operator
+  trying the Titan out takes no copy.
+
+Checked headless (`tools/titanspear`, `tools/spearguard`, `tools/spearthrow`) on a dedicated test server:
+the Titan's death gave copy I/5 to the top player once, delivered 489 ticks later; five copies were
+numbered I/5 to V/5 exactly once each and the sixth win got none; the ledger read back from disk equalled
+the live one field by field; a throw rotated the token and the old stack went hollow; the claim ceremony
+ended with its sound, sent once; `count` printed 5/5 and `list` seven rows (five limited
+and two free); a held spear measured reach 4.5, damage 10 and speed 1.2, and its sweep took 10 from the
+target and 6 from a zombie one block away (0 at 3 blocks); a throw flew at 2.5 with a 160-tick cooldown;
+the rift pulled four zombies from 6 blocks to within 1.2 blocks of its centre in 49 ticks, and its burst took
+14.0 at the centre and 8.5 at 3.9 blocks, and nothing from a villager or the thrower's wolf; the spear came
+home to its slot 13 ticks after the burst, and 120 ticks in lava, cactus and TNT did not harm a dropped one.
+
 ## [0.3.0-beta.9] - 2026-12-05
 
 ### Added

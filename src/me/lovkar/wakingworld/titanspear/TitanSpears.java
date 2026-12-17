@@ -1,18 +1,23 @@
 package me.lovkar.wakingworld.titanspear;
 
 import me.lovkar.wakingworld.WakingConfig;
+import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.advancement.WakingTriggers;
 import me.lovkar.wakingworld.entity.ColossusEntity;
 import me.lovkar.wakingworld.entity.VoidGuard;
 import me.lovkar.wakingworld.item.WakingItems;
+import me.lovkar.wakingworld.particle.WakingParticles;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -29,6 +34,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -63,6 +69,36 @@ public final class TitanSpears {
     /** Test seam: the keys of the last chat lines this class sent (one per line, whoever saw it). Bounded. */
     public static final Deque<String> CHAT_LOG = new ArrayDeque<>();
     private static final int CHAT_LOG_MAX = 64;
+
+    /** Test seam: claim ceremonies started (one per delivery that had none running for that player). */
+    public static int ceremonies;
+    /** Test seam: claim ceremonies that finished and sent the {@code claim} sound. */
+    public static int ceremonySounds;
+    /** Test seam: the volume the last claim sound was sent at. */
+    public static float ceremonyVolume;
+
+    /** Test seam: how often {@code titan_spear_won} was fired, and for which copy number last. */
+    public static int wonFired;
+    public static int wonLast;
+
+    /** The claim ceremony (plan 3.5): a column of void falls for this many ticks, then the ring and the sound. */
+    public static final int CEREMONY_TICKS = 20;
+    /** The column starts this many blocks above the winner. */
+    public static final double CEREMONY_HEIGHT = 12.0;
+    /** The claim sound's volume (plan 4): 3.0 carries it about 48 blocks (16 x volume), so the claim is heard as an event. */
+    public static final float CLAIM_VOLUME = 3.0f;
+    private static final int CEREMONY_VIOLET = 0xB266FF;
+    private static final List<Ceremony> CEREMONY_RUNNING = new ArrayList<>();
+
+    /** One running claim ceremony: the winner and how many ticks it has run. */
+    private static final class Ceremony {
+        private final ServerPlayer player;
+        private int age;
+
+        private Ceremony(ServerPlayer player) {
+            this.player = player;
+        }
+    }
 
     // ---- the damage map ---------------------------------------------------------------------------------
 
@@ -266,6 +302,7 @@ public final class TitanSpears {
     /** Every {@link #DELIVERY_INTERVAL} ticks: pending copies whose time has come go to their online winners. */
     public static void onServerTick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
+        tickCeremonies();
         if (server.getTickCount() % DELIVERY_INTERVAL != 0) return;
         TitanSpearLedger ledger = TitanSpearLedger.get(server);
         if (!ledger.hasPending()) return;
@@ -309,9 +346,62 @@ public final class TitanSpears {
                         .withStyle(ChatFormatting.LIGHT_PURPLE));
             }
             WakingWorld.LOGGER.info("titan spear {} delivered to {}", c.label(), player.getGameProfile().getName());
+            // the advancement is for the winner: a copy an operator reissued to somebody else is not "won"
+            if (player.getUUID().equals(c.owner())) {
+                WakingTriggers.TITAN_SPEAR_WON.get().trigger(player, c.n());
+                wonFired++;
+                wonLast = c.n();
+            }
+            startCeremony(player);
             given++;
         }
         return given;
+    }
+
+    // ---- the claim ceremony (plan 3.5) -----------------------------------------------------------------
+
+    /** Forget running ceremonies: the server has stopped, and its players and levels must not be held on to. */
+    public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
+        CEREMONY_RUNNING.clear();
+    }
+
+    /** Starts the ceremony for a player, unless one is already running for them (two copies at once make one). */
+    private static void startCeremony(ServerPlayer player) {
+        for (Ceremony c : CEREMONY_RUNNING) if (c.player == player) return;
+        CEREMONY_RUNNING.add(new Ceremony(player));
+        ceremonies++;
+    }
+
+    /**
+     * Runs every ceremony one tick: for {@link #CEREMONY_TICKS} ticks 6 reverse-portal and 2 end-rod particles fall from
+     * {@link #CEREMONY_HEIGHT} blocks above the winner to their feet, then a violet ring, 40 embers and the claim sound.
+     * A winner who dies or leaves in the middle ends their ceremony.
+     */
+    private static void tickCeremonies() {
+        if (CEREMONY_RUNNING.isEmpty()) return;
+        for (Iterator<Ceremony> it = CEREMONY_RUNNING.iterator(); it.hasNext(); ) {
+            Ceremony c = it.next();
+            ServerPlayer p = c.player;
+            if (p.hasDisconnected() || !p.isAlive()) {
+                it.remove();
+                continue;
+            }
+            ServerLevel level = p.serverLevel();
+            if (c.age < CEREMONY_TICKS) {
+                double fall = CEREMONY_TICKS > 1 ? c.age / (double) (CEREMONY_TICKS - 1) : 1.0;
+                double y = p.getY() + CEREMONY_HEIGHT * (1.0 - fall);
+                level.sendParticles(ParticleTypes.REVERSE_PORTAL, p.getX(), y, p.getZ(), 6, 0.3, 0.4, 0.3, 0.02);
+                level.sendParticles(ParticleTypes.END_ROD, p.getX(), y, p.getZ(), 2, 0.2, 0.4, 0.2, 0.01);
+                c.age++;
+                continue;
+            }
+            level.sendParticles(WakingParticles.ring(CEREMONY_VIOLET, 1.2f), p.getX(), p.getY() + 0.1, p.getZ(), 1, 0, 0, 0, 0);
+            level.sendParticles(WakingParticles.ember(CEREMONY_VIOLET, 0.8f), p.getX(), p.getY() + 0.5, p.getZ(), 40, 0.5, 0.6, 0.5, 0.08);
+            level.playSound(null, p.getX(), p.getY(), p.getZ(), WakingSounds.SPEAR_CLAIM.get(), SoundSource.PLAYERS, CLAIM_VOLUME, 1.0f);
+            ceremonyVolume = CLAIM_VOLUME;
+            ceremonySounds++;
+            it.remove();
+        }
     }
 
     /** A stack of a copy as the ledger has it now: its mark with the current token, and its state. */

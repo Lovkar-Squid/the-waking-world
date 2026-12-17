@@ -196,6 +196,7 @@ public class WakingWorld {
         modBus.addListener(me.lovkar.wakingworld.network.WakingNet::register);
         modBus.addListener(me.lovkar.wakingworld.entity.WakingSpawns::register);
         NeoForge.EVENT_BUS.addListener(WakingCommands::register);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.command.TitanSpearCommands::register);
         NeoForge.EVENT_BUS.addListener(WakingWorld::onMount);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.ruin.RuinLedger::onLevelTick);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.ruin.RuinLedger::onEntityJoin);
@@ -233,6 +234,7 @@ public class WakingWorld {
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onServerTick);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onLogin);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onRespawn);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.TitanSpears::onServerStopped);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onJoin);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onLeave);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onEquipmentChange);
