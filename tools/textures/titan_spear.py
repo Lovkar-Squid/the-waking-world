@@ -184,9 +184,10 @@ def paint_atlas():
     put("edge_w", t)
     t = Tile(1, 6); [t.set(0, y, RIM if y % 3 else OBS) for y in range(6)]
     put("edge_e", t)
-    t = Tile(5, 1); [t.set(x, 0, GRAIN) for x in range(5)]
+    # the 1 px end caps of the blade pieces: lit on top, shaded below, never one flat colour
+    t = Tile(5, 1); [t.set(x, 0, OBS if x % 2 else GRAIN) for x in range(5)]
     put("cap_top", t)
-    t = Tile(5, 1); [t.set(x, 0, RIM) for x in range(5)]
+    t = Tile(5, 1); [t.set(x, 0, OBS if x == 2 else RIM) for x in range(5)]
     put("cap_bottom", t)
 
     # --- the vein: rib faces and floating chips
@@ -212,7 +213,7 @@ def paint_atlas():
             t.set(face * 2, y, SHAFT_D if groove else SHAFT_L)
             t.set(face * 2 + 1, y, SHAFT_D)
     put("shaft", t)
-    t = Tile(2, 2); t.fill(SHAFT_D)
+    t = Tile(2, 2); t.fill(SHAFT_D); t.set(0, 0, SHAFT_L)                # the lit corner, top left
     put("shaft_cap", t)
 
     # --- grip: a purpur wrap in diagonal rows that runs on round the four faces (12 columns, 4 | 12)
