@@ -87,7 +87,7 @@ import java.util.UUID;
  *       and it ends within 2 blocks, on sneak, or when the line is blocked; a miss costs 2 seconds;</li>
  *   <li>a slam: no ground within 40 blocks, in water, riding or flying is refused and costs nothing; an impact at box distance
  *       0, 3, 5.5 and 7 deals 14, 10.5, 7.6 and nothing, throws outward, slows, leaves a villager alone, adds the fall bonus,
- *       is 3 blocks wide in water, hurts a Titan through its main entity only; a death or a logout mid-slam clears it.</li>
+ *       is 3 blocks wide in water, hurts a Titan through its main entity only and never below the floor of its cores; a death or a logout mid-slam clears it.</li>
  * </ol>
  * Prints CHECK lines, then RESULT, then stops the server.
  */
@@ -127,6 +127,8 @@ public class SpearSkillsProbe {
     private ColossusEntity titan;
     private float coresBefore;
     private float titanHealth;
+    private float titanFloor, slamDealt;
+    private double nearAtFire;
     private Vec3 titanAt;
     private ItemStack held;
     private Zombie zKill, zOther;
@@ -1191,7 +1193,10 @@ public class SpearSkillsProbe {
                 ph = 9;
             }
             case 9 -> {
-                if (!srun.impacted()) return now > t0 + 30;
+                if (!srun.impacted()) {
+                    if (now > t0 + 30) check("15 bonus: the impact comes once the server sees ground", false, "no impact by tick " + (now - t0));
+                    return now > t0 + 30;
+                }
                 check("15 bonus: a leap that peaked 14 blocks up adds 4 to the damage at box distance 3: 10.5 + 4 = 14.5 (20 -> 5.5)",
                         Math.abs(srun.apexY() - (FLOOR + 15)) < 0.01 && Math.abs(zD3.getHealth() - (20F - 14.5F)) < 0.05F,
                         "apex " + round(srun.apexY()) + ", health " + zD3.getHealth() + ", d " + round(dBefore[1]));
@@ -1327,11 +1332,59 @@ public class SpearSkillsProbe {
                 ph = 4;
             }
             case 4 -> {
-                if (!srun.impacted()) return now > t0 + 30;
+                if (!srun.impacted()) {
+                    if (now > t0 + 30) check("17 titan slam: the impact comes once the server sees ground", false, "no impact by tick " + (now - t0));
+                    return now > t0 + 30;
+                }
                 final Vec3 dm = titan.getDeltaMovement();
                 check("17 titan slam: its parts are met (as their parent): the Titan is hurt through its main entity, the cores keep their damage, and it is not moved",
                         titan.getHealth() < titanHealth && titan.getHealth() > 0F && coreSum() == coresBefore && titan.position().distanceTo(titanAt) < 0.05 && Math.abs(dm.x) < 0.05 && srun.hurtCount() >= 1,
                         "health " + round(titanHealth) + " -> " + round(titan.getHealth()) + ", cores " + coresBefore + " -> " + coreSum() + ", moved " + round(titan.position().distanceTo(titanAt)));
+                // the floor of the cores (plan 2 section 10.3): the Titan a hair above it, and a second slam may not take it below
+                titanFloor = titan.getMaxHealth() * 0.10F * (titan.intactCores() - 2);
+                slamDealt = titanHealth - titan.getHealth();
+                titan.setHealth(titanFloor + 0.5F);
+                titanHealth = titan.getHealth();
+                titan.invulnerableTime = 0;
+                SpearSkills.clear(a.getUUID());
+                stand(a, a.getX(), a.getZ(), -90F);
+                stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                t0 = now;
+                fire(level, a, stackA, Ability.SLAM);
+                srun = (Slam.Run) SpearSkills.running(a.getUUID(), "slam");
+                ph = 5;
+            }
+            case 5 -> {
+                if (now < t0 + 17) return false;
+                // its health fell into the next phase and it rears up (its parts move away): his dive lands 1.5 blocks from its nearest part as it is now
+                AABB nearest = null;
+                double best = Double.MAX_VALUE;
+                for (AABB hb : SpearSkills.hitBoxes(titan)) {
+                    final double d = SpearMotion.distanceToBox(hb, a.position());
+                    if (d < best) {
+                        best = d;
+                        nearest = hb;
+                    }
+                }
+                final Vec3 p = a.position();
+                final Vec3 c = new Vec3(net.minecraft.util.Mth.clamp(p.x, nearest.minX, nearest.maxX), net.minecraft.util.Mth.clamp(p.y, nearest.minY, nearest.maxY),
+                        net.minecraft.util.Mth.clamp(p.z, nearest.minZ, nearest.maxZ));
+                final Vec3 out = p.subtract(c).lengthSqr() < 1.0E-6 ? new Vec3(-1.0, 0.0, 0.0) : p.subtract(c).normalize();
+                final Vec3 land = c.add(out.scale(1.5));
+                a.moveTo(land.x, land.y, land.z, -90F, 0F);
+                nearAtFire = SpearMotion.distanceToBox(nearest, a.position());
+                a.setOnGround(true);
+                ph = 6;
+            }
+            case 6 -> {
+                if (srun == null || !srun.impacted()) {
+                    if (now > t0 + 30) check("17 titan floor: the second slam lands", false, "run " + (srun != null) + ", no impact by tick " + (now - t0));
+                    return now > t0 + 30;
+                }
+                check("17 titan floor: a slam (it dealt " + round(slamDealt) + " before) on a Titan 0.5 above its core floor stops at the floor, max x 0.10 x (intact cores - 2), and the cores still keep their damage",
+                        titan.intactCores() > 2 && slamDealt > 0.5F && Math.abs(titan.getHealth() - titanFloor) < 0.01F && titan.isAlive() && coreSum() == coresBefore && srun.hurtCount() >= 1,
+                        "floor " + round(titanFloor) + ", health " + round(titanHealth) + " -> " + round(titan.getHealth()) + ", intact cores " + titan.intactCores() + ", cores " + coresBefore + " -> " + coreSum()
+                                + ", hurt " + srun.hurtCount() + ", landed " + round(nearAtFire) + " from a part, now " + round(nearestBox(titan, a.position())) + ", invulnerable " + titan.invulnerableTime + ", alive " + titan.isAlive());
                 SpearSkills.clear(a.getUUID());
                 titan.discard();
                 for (Entity en : level.getEntitiesOfClass(net.minecraft.world.entity.item.FallingBlockEntity.class,
@@ -1427,6 +1480,13 @@ public class SpearSkillsProbe {
         } catch (ReflectiveOperationException ex) {
             throw new ExceptionInInitializerError(ex);
         }
+    }
+
+    /** The box distance from {@code at} to the nearest of an entity's hit boxes (its own and its parts'). */
+    private static double nearestBox(final net.minecraft.world.entity.LivingEntity e, final Vec3 at) {
+        double d = Double.MAX_VALUE;
+        for (AABB box : SpearSkills.hitBoxes(e)) d = Math.min(d, SpearMotion.distanceToBox(box, at));
+        return d;
     }
 
     /** The sum of the Titan's core damage: the one number a part's hit would move. */
