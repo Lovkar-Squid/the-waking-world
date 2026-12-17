@@ -19,6 +19,13 @@ public interface ClientHooks {
     default void shakeAt(Vec3 at, float strength, double range) {
     }
 
+    /**
+     * The Titan's Void Spear in the air, once a client tick: the trail, the rift swirl and the sound loops that follow it
+     * (the real work is in client/TitanSpearClient, so this interface stays free of client classes).
+     */
+    default void spearFlight(net.minecraft.world.entity.Entity spear) {
+    }
+
     /** A tremor right here, whatever the distance. */
     default void shake(float strength) {
     }

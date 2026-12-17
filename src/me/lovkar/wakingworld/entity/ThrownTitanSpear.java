@@ -59,6 +59,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.entity.PartEntity;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -128,6 +129,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     private static final EntityDataAccessor<ItemStack> DATA_ITEM = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<Byte> DATA_STATE = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Integer> DATA_RIFT_TICK = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.INT);
+    /** The rift's centre, synced so the client can draw the swirl round the right spot from the first tick (C4). */
+    private static final EntityDataAccessor<Vector3f> DATA_CENTRE = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.VECTOR3);
 
     /** The server's own reference to the stack (the very object that was taken from the hand). */
     private ItemStack held = ItemStack.EMPTY;
@@ -193,9 +196,14 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         return slot;
     }
 
-    /** The rift's centre (valid from the impact on). */
+    /** The rift's centre (valid from the impact on; the client reads the synced copy). */
     public Vec3 centre() {
-        return centre;
+        return this.level().isClientSide ? new Vec3(this.entityData.get(DATA_CENTRE)) : centre;
+    }
+
+    private void setCentre(Vec3 at) {
+        this.centre = at;
+        this.entityData.set(DATA_CENTRE, new Vector3f((float) at.x, (float) at.y, (float) at.z));
     }
 
     /** How many ticks the way home takes (valid from the start of the return). */
@@ -223,6 +231,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         builder.define(DATA_ITEM, ItemStack.EMPTY);
         builder.define(DATA_STATE, (byte) State.FLYING.ordinal());
         builder.define(DATA_RIFT_TICK, 0);
+        builder.define(DATA_CENTRE, new Vector3f());
     }
 
     // ---- closed doors -----------------------------------------------------------------------------------------
@@ -310,6 +319,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
 
     /** The client only carries a flying spear along between the server's position updates. */
     private void clientTick() {
+        WakingWorld.hooks.spearFlight(this);                                     // the trail, the rift swirl and the loops of sound live in client/
         if (state() != State.FLYING) return;
         Vec3 motion = this.getDeltaMovement();
         this.setPos(this.position().add(motion));
@@ -351,7 +361,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     }
 
     private void openRift(ServerLevel level, Vec3 at, boolean impact) {
-        this.centre = at;
+        setCentre(at);
         this.from = this.position();
         this.age = 0;
         this.setDeltaMovement(Vec3.ZERO);
@@ -591,7 +601,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         setState(state);
         age = tag.getInt("Age");
         setRiftTick(tag.getInt("RiftTick"));
-        centre = tag.contains("Centre") ? vec(tag.getList("Centre", Tag.TAG_DOUBLE)) : this.position().subtract(0, HOVER, 0);
+        setCentre(tag.contains("Centre") ? vec(tag.getList("Centre", Tag.TAG_DOUBLE)) : this.position().subtract(0, HOVER, 0));
         from = tag.contains("From") ? vec(tag.getList("From", Tag.TAG_DOUBLE)) : this.position();
         returnTicks = tag.getInt("ReturnTicks");
         this.noPhysics = state == State.RETURNING;
