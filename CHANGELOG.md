@@ -80,6 +80,14 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   Colossi and the like are only hurt. It needs ground (or water) within 40 blocks below and is refused in water or lava,
   while riding, gliding or flying; no fall damage from the leap until 2 seconds after the landing. Your own client does the
   moving, as for the dash; a grapple or a slam still going on keeps the next moving ability waiting ("settling").
+- **The ability wheel.** With a working spear in your main hand, tap the grave accent key (left of 1; rebindable in Controls under
+  The Waking World) to pick the next unlocked power, or hold it to open the wheel: five slices, the Rift Throw on top and the rest
+  clockwise, drawn in our own art. Move the mouse to a slice and let go of the key to choose it; a left click chooses and closes,
+  Esc or a right click closes without a change, and a power that has not awakened yet is greyed with its padlock and answers with
+  its own sound. The game does not pause and WASD keeps working. Each slice shows its cooldown as a clock-wipe with the seconds
+  left; the middle shows the name, a line, the damage and the cooldown. Sneak and scroll the mouse wheel changes the power too
+  (`spearSneakScroll`), and there is a "Next spear power" key, unbound until you bind it. The spear's slot in the hotbar and the
+  inventory shows a small glyph of the chosen power and its cooldown as a sweep in the power's colour.
 
 ### Changed
 - The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight
