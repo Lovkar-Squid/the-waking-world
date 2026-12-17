@@ -88,6 +88,18 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   left; the middle shows the name, a line, the damage and the cooldown. Sneak and scroll the mouse wheel changes the power too
   (`spearSneakScroll`), and there is a "Next spear power" key, unbound until you bind it. The spear's slot in the hotbar and the
   inventory shows a small glyph of the chosen power and its cooldown as a sweep in the power's colour.
+- **Handing a spear over.** A spear is bound to its holder and moves only by a rite: sneak and right-click another player with the
+  spear in your main hand, name a price in Ink (0 to 100,000; the game suggests one from the copy's number, its powers and its
+  enchantments, for example 800 for copy V/5 at Awakening I and 1,350 for copy III/5 at II) or hand it over free, and the other player
+  gets a title and two chat buttons, "Accept for ... Ink" and "Decline" (`/spear accept <id>`, `/spear decline <id>`; `/spear offer
+  <player> [price]` and `/spear cancel` do the rest, for anybody). After the accept both stay within 8 blocks of each other for three
+  seconds with the spear in the giver's inventory and no power in use; then, in one tick, the Ink moves (the receiver pays the giver
+  through Lovkar Hub's `Ink.pay`, no fee) and the very same spear changes holders, keeping its Awakening level, its power and its
+  enchantments, its engraving, and a new token. Any break - a step too far, a dropped or thrown spear, a Titan claim that lands on the
+  receiver, too little Ink - changes nothing. The receiver must hold no other limited copy, an awakening on its way waits, and a spear
+  rests `spearTransferCooldown` (600 s) after each hand-over. Without Ink on the server (no hub, or singleplayer and LAN) only free
+  hand-overs work. Offers live 60 seconds, one per giver and one for a receiver at a time; their ids are random; only the named receiver
+  can answer. Every step is logged and the copy remembers its last 16 hand-overs (`/wakingworld titanspear history`).
 
 ### Changed
 - The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight
