@@ -6,9 +6,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
@@ -68,12 +69,13 @@ public final class SpearGuard {
     // ---- a mob holding one -------------------------------------------------------------------------------
 
     /**
-     * A mob cannot keep a spear (a zombie with an empty hand, a fox: they pick up anything): it is dropped at
-     * once, protected, as the very same stack. The owner is the copy's, or nobody's for a stack the ledger does not
-     * know. Armour stands are not mobs: a player may show it there (the item entity is guarded when it drops).
+     * No non-player can keep a spear (a zombie with an empty hand, a fox: they pick up anything; an armour stand,
+     * which the scan never sees and which can be pushed into the void): it is dropped at once, protected, as the
+     * very same stack. The owner is the copy's, or nobody's for a stack the ledger does not know.
      */
     public static void onEquipmentChange(LivingEquipmentChangeEvent event) {
-        if (!(event.getEntity() instanceof Mob mob) || !(mob.level() instanceof ServerLevel level)) return;
+        LivingEntity mob = event.getEntity();
+        if (mob instanceof Player || !(mob.level() instanceof ServerLevel level)) return;
         ItemStack held = event.getTo();
         if (!isSpear(held)) return;
         mob.setItemSlot(event.getSlot(), ItemStack.EMPTY);
@@ -120,9 +122,13 @@ public final class SpearGuard {
 
     // ---- the sweep (read by the item's hit effect) -----------------------------------------------------------
 
-    /** Remembers that this player's attack in this tick is a sweep, once the other mods have had their say. */
+    /**
+     * Remembers that this player's attack in this tick is a sweep, once the other mods have had their say. Server
+     * side only: in singleplayer the client's own attack fires this event too, on the client thread.
+     */
     public static void onSweep(SweepAttackEvent event) {
-        if (event.isCanceled() || !event.isSweeping() || !isSpear(event.getEntity().getMainHandItem())) return;
+        if (event.getEntity().level().isClientSide() || event.isCanceled() || !event.isSweeping()
+                || !isSpear(event.getEntity().getMainHandItem())) return;
         SWEEPS.put(event.getEntity().getUUID(), event.getEntity().level().getGameTime());
     }
 

@@ -96,6 +96,7 @@ public class SpearGuardProbe {
     private final List<ItemEntity> overworldItems = new ArrayList<>();
     private final List<String> overworldWhat = new ArrayList<>();
     private Zombie holder;
+    private net.minecraft.world.entity.decoration.ArmorStand stand;
     private long mobCopyToken;
     private ServerLevel end;
     private int edge;
@@ -469,6 +470,11 @@ public class SpearGuardProbe {
         final ItemStack given = TitanSpears.makeStack(server, c1);
         mobCopyToken = c1.token();
         holder.setItemSlot(EquipmentSlot.MAINHAND, given);
+        // an armour stand is no player either: the scan never sees it, and it can be pushed into the void
+        stand = EntityType.ARMOR_STAND.create(level);
+        stand.moveTo(SX - 8.5, FLOOR + 1, SZ + 24.5, 0F, 0F);
+        level.addFreshEntity(stand);
+        stand.setItemSlot(EquipmentSlot.MAINHAND, TitanSpears.makeStack(server, c1));
     }
 
     private ItemEntity add(final ServerLevel level, final String what, final Vec3 at) {
@@ -503,6 +509,13 @@ public class SpearGuardProbe {
                 "main hand empty " + empty + ", drops " + drops.size() + ", invulnerable " + (drop != null && drop.isInvulnerable())
                         + ", zombie alive " + holder.isAlive() + " ticked " + holder.tickCount + " times, holds " + holder.getMainHandItem());
         holder.discard();
+        final List<ItemEntity> standDrops = level.getEntitiesOfClass(ItemEntity.class, stand.getBoundingBox().inflate(3),
+                ie -> ie.getItem().is(WakingItems.TITAN_SPEAR.get()) && !overworldItems.contains(ie));
+        final boolean standEmpty = stand.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty();
+        check("5 mob: an armour stand given a spear drops it too, as one protected item entity",
+                standEmpty && standDrops.size() == 1 && standDrops.get(0).isInvulnerable(),
+                "main hand empty " + standEmpty + ", drops " + standDrops.size());
+        stand.discard();
     }
 
     // ---- 3. indestructible: the End ---------------------------------------------------------------------------
