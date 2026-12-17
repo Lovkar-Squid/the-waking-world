@@ -67,6 +67,18 @@ public final class WakingNet {
         }
     }
 
+    /** Client -> server: select ability {@code index} (0-4) on the Titan's Void Spear in the main hand. The server checks everything. */
+    public record SetSpearAbility(int index) implements CustomPacketPayload {
+        public static final Type<SetSpearAbility> TYPE = new Type<>(id("set_spear_ability"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SetSpearAbility> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, SetSpearAbility::index, SetSpearAbility::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Client -> server: the screen closed. */
     public record Leave(int entityId) implements CustomPacketPayload {
         public static final Type<Leave> TYPE = new Type<>(id("leave_trade"));
@@ -326,6 +338,10 @@ public final class WakingNet {
         registrar.playToClient(OpenTrade.TYPE, OpenTrade.CODEC, WakingNet::handleOpen);
         registrar.playToServer(Buy.TYPE, Buy.CODEC, WakingNet::handleBuy);
         registrar.playToServer(Leave.TYPE, Leave.CODEC, WakingNet::handleLeave);
+        registrar.playToServer(SetSpearAbility.TYPE, SetSpearAbility.CODEC,
+                (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.titanspear.TitanSpears.setAbility(sp, p.index()); });
+        registrar.playToClient(me.lovkar.wakingworld.titanspear.SpearFx.TYPE, me.lovkar.wakingworld.titanspear.SpearFx.CODEC,
+                (p, ctx) -> WakingWorld.hooks.spearFx(p));
         registrar.playToServer(MageOrder.TYPE, MageOrder.CODEC, WakingNet::handleOrder);
         registrar.playToClient(CineSetup.TYPE, CineSetup.CODEC, (p, ctx) -> WakingWorld.hooks.cineSetup(p.renderDistance()));
         registrar.playToClient(CineStart.TYPE, CineStart.CODEC, (p, ctx) -> WakingWorld.hooks.cineStart(p.keys(), p.fadeIn(), p.fadeOut(), p.bossBar()));
@@ -352,6 +368,16 @@ public final class WakingNet {
         registrar.playToServer(RequestAtlas.TYPE, RequestAtlas.CODEC, (p, ctx) -> {
             if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.land.Lands.sendAtlas(sp);
         });
+    }
+
+    /** Client: ask the server to select ability {@code index} on the spear in my main hand. */
+    public static void setSpearAbility(int index) {
+        PacketDistributor.sendToServer(new SetSpearAbility(index));
+    }
+
+    /** Server: tells every player within 96 blocks of {@code fx.a()} to play a spear effect (plan 2 section 2.4). */
+    public static void sendSpearFx(net.minecraft.server.level.ServerLevel level, me.lovkar.wakingworld.titanspear.SpearFx fx) {
+        PacketDistributor.sendToPlayersNear(level, null, fx.a().x, fx.a().y, fx.a().z, 96.0, fx);
     }
 
     /** Client: my cosmetics changed on the service. */

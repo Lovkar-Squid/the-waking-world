@@ -31,6 +31,14 @@ public final class WakingConfig {
     private static final ModConfigSpec.DoubleValue SPEAR_MIN_SHARE;
     private static final ModConfigSpec.IntValue SPEAR_COOLDOWN;
     private static final ModConfigSpec.BooleanValue SPEAR_RIFT_HITS_PLAYERS;
+    private static final ModConfigSpec.IntValue SPEAR_DASH_COOLDOWN;
+    private static final ModConfigSpec.IntValue SPEAR_VOLLEY_COOLDOWN;
+    private static final ModConfigSpec.IntValue SPEAR_CHAIN_COOLDOWN;
+    private static final ModConfigSpec.IntValue SPEAR_SLAM_COOLDOWN;
+    private static final ModConfigSpec.DoubleValue SPEAR_PVP_SCALE;
+    private static final ModConfigSpec.IntValue SPEAR_RECALL_DISTANCE;
+    private static final ModConfigSpec.IntValue SPEAR_PRICE_BASE;
+    private static final ModConfigSpec.IntValue SPEAR_TRANSFER_COOLDOWN;
     private static final ModConfigSpec.BooleanValue TITAN_NEEDS_SIGIL;
     private static final ModConfigSpec.BooleanValue TITAN_NEEDS_EGG;
     private static final ModConfigSpec.IntValue RITE_EMBERS;
@@ -211,8 +219,21 @@ public final class WakingConfig {
                 .defineInRange("spearMinShare", 0.10, 0.0, 1.0);
         SPEAR_COOLDOWN = b.comment("Seconds before the spear can be thrown again after a throw.")
                 .defineInRange("spearCooldown", 8, 2, 60);
-        SPEAR_RIFT_HITS_PLAYERS = b.comment("The spear's void rift pulls and its burst hurts other players too (only with PvP on).")
-                .define("spearRiftHitsPlayers", false);
+        SPEAR_RIFT_HITS_PLAYERS = b.comment("The spear's abilities (the rift, the dash, the shards, the chain, the slam) hurt other players too",
+                "(only with PvP on).").define("spearRiftHitsPlayers", false);
+        SPEAR_DASH_COOLDOWN = b.comment("Seconds before the Void Dash can be used again.").defineInRange("spearDashCooldown", 6, 1, 120);
+        SPEAR_VOLLEY_COOLDOWN = b.comment("Seconds before the Shard Volley can be used again.").defineInRange("spearVolleyCooldown", 7, 1, 120);
+        SPEAR_CHAIN_COOLDOWN = b.comment("Seconds before the Void Chain can be used again (it is 2 seconds after a miss).")
+                .defineInRange("spearChainCooldown", 8, 1, 120);
+        SPEAR_SLAM_COOLDOWN = b.comment("Seconds before the Sky Slam can be used again.").defineInRange("spearSlamCooldown", 12, 1, 120);
+        SPEAR_PVP_SCALE = b.comment("The factor on every spear ability's damage against another player (0.7 = 30 percent less).")
+                .defineInRange("spearPvpScale", 0.7, 0.0, 2.0);
+        SPEAR_RECALL_DISTANCE = b.comment("A spear lying forgotten comes back to its holder once he is this many blocks away (0 = never).")
+                .defineInRange("spearRecallDistance", 32, 0, 256);
+        SPEAR_PRICE_BASE = b.comment("The Ink the game suggests as the base price when a spear is handed over (the giver may set any price).")
+                .defineInRange("spearPriceBase", 800, 0, 100000);
+        SPEAR_TRANSFER_COOLDOWN = b.comment("Seconds a copy cannot be handed over again after a hand-over.")
+                .defineInRange("spearTransferCooldown", 600, 0, 86400);
         b.pop();
         b.push("cataclysms");
         METEOR_SHOWERS = b.comment("The Falling Sky: on a rare night the stars come down around whoever is out in the open.",
@@ -394,6 +415,9 @@ public final class WakingConfig {
     private static final ModConfigSpec.BooleanValue READ_LETTERS;
     private static final ModConfigSpec.BooleanValue SHOW_AURAS;
     private static final ModConfigSpec.BooleanValue LAND_WAYPOINTS;
+    private static final ModConfigSpec.BooleanValue SPEAR_SCREEN_EFFECTS;
+    private static final ModConfigSpec.BooleanValue SPEAR_SCREEN_DISTORTION;
+    private static final ModConfigSpec.BooleanValue SPEAR_SNEAK_SCROLL;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -418,6 +442,13 @@ public final class WakingConfig {
         b.push("supporters");
         SHOW_AURAS = b.comment("Draw the supporters' auras (yours and other players'). Off hides them on this client only; it changes nothing about who has one.")
                 .define("showAuras", true);
+        b.pop();
+        b.push("spear");
+        SPEAR_SCREEN_EFFECTS = b.comment("The Titan's Void Spear's screen effects: the white flash, the void vignette and the speed lines.")
+                .define("spearScreenEffects", true);
+        SPEAR_SCREEN_DISTORTION = b.comment("The ripple that runs through the picture where a rift bursts. Off if it makes you unwell or a shader pack fights it.")
+                .define("spearScreenDistortion", true);
+        SPEAR_SNEAK_SCROLL = b.comment("Sneak and scroll the mouse wheel to change the spear's ability.").define("spearSneakScroll", true);
         b.pop();
         CLIENT_SPEC = b.build();
     }
@@ -710,6 +741,21 @@ public final class WakingConfig {
         return CLIENT_SPEC.isLoaded() ? LAND_WAYPOINTS.get() : true;
     }
 
+    /** Client: the spear's flash, vignette and speed lines. */
+    public static boolean spearScreenEffects() {
+        return CLIENT_SPEC.isLoaded() ? SPEAR_SCREEN_EFFECTS.get() : true;
+    }
+
+    /** Client: the ripple through the picture at a rift's burst. */
+    public static boolean spearScreenDistortion() {
+        return CLIENT_SPEC.isLoaded() ? SPEAR_SCREEN_DISTORTION.get() : true;
+    }
+
+    /** Client: sneak and scroll changes the spear's ability. */
+    public static boolean spearSneakScroll() {
+        return CLIENT_SPEC.isLoaded() ? SPEAR_SNEAK_SCROLL.get() : true;
+    }
+
     public static String geminiApiKey() {
         return loaded() ? GEMINI_API_KEY.get() : "";
     }
@@ -805,6 +851,42 @@ public final class WakingConfig {
 
     public static boolean spearRiftHitsPlayers() {
         return loaded() ? SPEAR_RIFT_HITS_PLAYERS.get() : false;
+    }
+
+    /** Seconds before the Void Dash can be used again. */
+    public static int spearDashCooldown() {
+        return loaded() ? SPEAR_DASH_COOLDOWN.get() : 6;
+    }
+
+    public static int spearVolleyCooldown() {
+        return loaded() ? SPEAR_VOLLEY_COOLDOWN.get() : 7;
+    }
+
+    public static int spearChainCooldown() {
+        return loaded() ? SPEAR_CHAIN_COOLDOWN.get() : 8;
+    }
+
+    public static int spearSlamCooldown() {
+        return loaded() ? SPEAR_SLAM_COOLDOWN.get() : 12;
+    }
+
+    /** The factor on the abilities' damage against another player. */
+    public static double spearPvpScale() {
+        return loaded() ? SPEAR_PVP_SCALE.get() : 0.7;
+    }
+
+    /** Blocks from his holder at which a forgotten spear returns (0 = off). */
+    public static int spearRecallDistance() {
+        return loaded() ? SPEAR_RECALL_DISTANCE.get() : 32;
+    }
+
+    public static int spearPriceBase() {
+        return loaded() ? SPEAR_PRICE_BASE.get() : 800;
+    }
+
+    /** Seconds before a copy can be handed over again. */
+    public static int spearTransferCooldown() {
+        return loaded() ? SPEAR_TRANSFER_COOLDOWN.get() : 600;
     }
 
     public static int collapseBlocks() {

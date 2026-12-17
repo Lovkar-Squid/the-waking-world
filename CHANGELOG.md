@@ -36,6 +36,23 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
 - The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight
   loses nothing. Creative and spectator players are not counted where the limit applies, so an operator
   trying the Titan out takes no copy.
+- **The cores' floor now holds.** While more than two of a colossus' cores still beat, its health cannot fall below
+  a tenth of its maximum for each core beyond two (the Titan's five cores: 30 %). The old clamp never took effect
+  on NeoForge 21.1, so a strong enough hit could take a colossus past the floor before its cores were broken; every
+  colossus with three or more intact cores is now held at the designed floor, which makes the fight harder.
+- A rift's death message now names the thrower ("... was torn apart by Name's void rift"); a rift whose thrower is
+  gone says "a void rift". Against another player (with PvP and `spearRiftHitsPlayers`) the spear's damage is scaled
+  by `spearPvpScale` (0.7).
+
+- **The spear's ability frame.** Five abilities (Rift Throw, Void Dash, Shard Volley, Void Chain, Sky Slam) with an
+  Awakening level (I-IV) that unlocks them in that order; only the Rift Throw fires so far, the rest answer
+  "has not awakened" until they are built. Each ability has its own cooldown and every use adds a 10-tick lock; both
+  are kept on the spear itself and follow it through a throw, a drop and a catch. Operators can set a copy's level
+  and pick an ability with `/wakingworld titanspear level [free] <n> <level>` and `ability <i>`. New `[titan]` keys:
+  `spearDashCooldown`, `spearVolleyCooldown`, `spearChainCooldown`, `spearSlamCooldown`, `spearPvpScale`,
+  `spearRecallDistance`, `spearPriceBase` and `spearTransferCooldown`; new client keys `spearScreenEffects`,
+  `spearScreenDistortion` and `spearSneakScroll`. The entity tag `wakingworld:spear_safe` (empty) lists entities no
+  spear ability may touch, and the spear is listed in `lovkar_hub:unsellable` for a hub that honours it.
 
 Checked headless (`tools/titanspear`, `tools/spearguard`, `tools/spearthrow`) on a dedicated test server:
 the Titan's death gave copy I/5 to the top player once, delivered 489 ticks later; five copies were

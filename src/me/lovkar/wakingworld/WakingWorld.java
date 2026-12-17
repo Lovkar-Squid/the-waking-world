@@ -198,6 +198,7 @@ public class WakingWorld {
         NeoForge.EVENT_BUS.addListener(WakingCommands::register);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.command.TitanSpearCommands::register);
         NeoForge.EVENT_BUS.addListener(WakingWorld::onMount);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.entity.ColossusEntity::holdTheFloor);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.ruin.RuinLedger::onLevelTick);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.ruin.RuinLedger::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.entity.VoidGuard::onLevelTick);
