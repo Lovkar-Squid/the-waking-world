@@ -65,7 +65,7 @@ import java.util.UUID;
  *   <li>{@code SetSpearAbility} ({@code TitanSpears.setAbility}): refuses a locked index, a hollow spear, a repeat within 4 ticks,
  *       takes the unlocks from the ledger and not from the stack, and sets the very same stack object; the operator commands;</li>
  *   <li>a throw writes {@code readyAt[0] = now + 160} and {@code lockUntil = now + 10} onto the stack, a second use is refused,
- *       the other abilities answer "locked", an off-hand spear only throws; the burst's death line names the thrower, and a
+ *       the Chain and the Slam answer "locked", an off-hand spear only throws; the burst's death line names the thrower, and a
  *       husk in this probe's own {@code spear_safe} tag is left alone;</li>
  *   <li>an ownerless burst uses {@code void_rift_wild};</li>
  *   <li>the direct hit flies through what no ability may hit (a husk in the probe's {@code spear_safe} tag, a villager) and
@@ -460,12 +460,12 @@ public class SpearAbilities {
                 check("3 spear_safe: a husk is hostile, but this probe's own spear_safe tag makes its role NONE; a zombie is still PULL",
                         husk.getType().is(SpearTargets.SAFE) && SpearTargets.roleOf(husk, a) == SpearTargets.Role.NONE && SpearTargets.roleOf(control, a) == SpearTargets.Role.PULL,
                         "husk in the tag " + husk.getType().is(SpearTargets.SAFE) + ", husk role " + SpearTargets.roleOf(husk, a) + ", zombie role " + SpearTargets.roleOf(control, a));
-                // the selected ability is not the Rift and cannot fire yet: nothing is thrown
-                stackT.set(WakingComponents.TITAN_SPEAR_ABILITY.get(), Ability.DASH.index());
+                // the selected ability is not the Rift and cannot fire yet (the Chain: not unlocked at Awakening I, not built): nothing is thrown
+                stackT.set(WakingComponents.TITAN_SPEAR_ABILITY.get(), Ability.CHAIN.index());
                 item.releaseUsing(stackT, level, a, TitanSpearItem.USE_DURATION - 20);
                 final InteractionResultHolder<ItemStack> useDash = item.use(level, a, InteractionHand.MAIN_HAND);
                 a.stopUsingItem();
-                check("3 locked: with the Dash selected (not built yet) a release throws nothing and use() is refused; the stack stays and no cooldown is written",
+                check("3 locked: with the Chain selected (locked at Awakening I) a release throws nothing and use() is refused; the stack stays and no cooldown is written",
                         spearsOf(level, a).isEmpty() && a.getInventory().getItem(3) == stackT && useDash.getResult() == InteractionResult.FAIL
                                 && !stackT.has(WakingComponents.TITAN_SPEAR_READY.get()),
                         "entities " + spearsOf(level, a).size() + ", use " + useDash.getResult() + ", ready " + stackT.get(WakingComponents.TITAN_SPEAR_READY.get()));
@@ -478,7 +478,7 @@ public class SpearAbilities {
                 a.getInventory().setItem(3, stackT);
                 a.startUsingItem(InteractionHand.MAIN_HAND);                       // the used hand is the main one again (stopUsingItem keeps the last)
                 a.stopUsingItem();
-                check("3 off-hand: a spear in the off-hand with the Dash selected still starts the throw", useOff.getResult() == InteractionResult.CONSUME, "result " + useOff.getResult());
+                check("3 off-hand: a spear in the off-hand with the Chain selected still starts the throw", useOff.getResult() == InteractionResult.CONSUME, "result " + useOff.getResult());
                 stackT.set(WakingComponents.TITAN_SPEAR_ABILITY.get(), Ability.RIFT.index());
                 // the throw
                 throwTime = TitanSpears.now(server);

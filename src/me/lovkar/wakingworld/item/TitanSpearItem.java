@@ -12,7 +12,11 @@ import me.lovkar.wakingworld.titanspear.SpearReady;
 import me.lovkar.wakingworld.titanspear.SpearRules;
 import me.lovkar.wakingworld.titanspear.SpearState;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
+import me.lovkar.wakingworld.titanspear.SpearMotion;
+import me.lovkar.wakingworld.titanspear.SpearSkills;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
+import me.lovkar.wakingworld.titanspear.skill.Dash;
+import me.lovkar.wakingworld.titanspear.skill.Volley;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
@@ -185,6 +189,8 @@ public class TitanSpearItem extends Item implements IItemExtension {
         SpearPower power = level instanceof ServerLevel server ? TitanSpears.powerOf(stack, server.getServer()) : mirror(stack);
         if (power.holder().isPresent() && !power.holder().get().equals(player.getUUID())) return "chat.wakingworld.titan_spear.foreign";
         if (!power.has(ability) || !ability.fires()) return "chat.wakingworld.titan_spear.locked";
+        // the dash is a lunge on the ground or in the air; a saddle or an elytra would only fight it (plan 2 section 4.2)
+        if (ability == Ability.DASH && (player.isPassenger() || player.isFallFlying())) return "chat.wakingworld.titan_spear.riding";
         long now = level instanceof ServerLevel server ? TitanSpears.now(server.getServer()) : level.getGameTime();
         return switch (stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).check(ability, now)) {
             case BUSY -> "chat.wakingworld.titan_spear.busy";
@@ -229,31 +235,49 @@ public class TitanSpearItem extends Item implements IItemExtension {
             case "chat.wakingworld.titan_spear.foreign" -> Component.translatable("chat.wakingworld.titan_spear.foreign");
             case "chat.wakingworld.titan_spear.locked" -> Component.translatable("chat.wakingworld.titan_spear.locked");
             case "chat.wakingworld.titan_spear.busy" -> Component.translatable("chat.wakingworld.titan_spear.busy");
+            case "chat.wakingworld.titan_spear.riding" -> Component.translatable("chat.wakingworld.titan_spear.riding");
+            case "chat.wakingworld.titan_spear.no_room" -> Component.translatable("chat.wakingworld.titan_spear.no_room");
             default -> Component.translatable("chat.wakingworld.titan_spear.cooling");
         };
         player.displayClientMessage(line, true);
     }
 
     /**
-     * The release: after the ability's minimum of ticks held the Rift's stack leaves the inventory (in creative too, through
-     * {@link TitanSpears#takeForThrow}, so a throw can never duplicate it) and flies out at 2.5 blocks a tick. The cooldown
-     * is written onto that very stack ({@code readyAt} for the ability, the global lock), so it follows the spear home.
+     * The release, after the ability's minimum of ticks held. The Rift's stack leaves the inventory (in creative too, through
+     * {@link TitanSpears#takeForThrow}, so a throw can never duplicate it) and flies out at 2.5 blocks a tick; the cooldown is
+     * written onto that very stack ({@code readyAt} for the ability, the global lock), so it follows the spear home. The Dash
+     * and the Volley keep the spear in the hand and write the cooldown onto the stack in it. On a client the Dash starts the
+     * holder's predicted motion; the server decides whether it counts and sends an ABORT when it does not (plan 2.4).
      */
     @Override
     public void releaseUsing(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
+        if (level.isClientSide) {
+            clientRelease(stack, level, entity, timeLeft);
+            return;
+        }
         if (!(level instanceof ServerLevel server) || !(entity instanceof ServerPlayer player)) return;
         InteractionHand hand = player.getUsedItemHand();
         Ability ability = abilityIn(hand, stack);
         if (getUseDuration(stack, entity) - timeLeft < ability.minCharge()) return;
         if (hollow(stack)) {
             refuseHollow(level, player);
+            if (ability == Ability.DASH) SpearSkills.abort(player);
             return;
         }
         String refused = refusal(level, player, stack, ability);
         if (refused != null) {
             refuse(player, refused);
+            if (ability == Ability.DASH) SpearSkills.abort(player);
             return;
         }
+        switch (ability) {
+            case DASH -> releaseDash(server, player, hand, stack);
+            case VOLLEY -> releaseVolley(server, player, hand, stack);
+            default -> releaseThrow(server, player, hand, stack, ability);
+        }
+    }
+
+    private void releaseThrow(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, Ability ability) {
         int slot = TitanSpears.slotOf(player, hand);
         ItemStack taken = TitanSpears.takeForThrow(player, hand, stack);
         if (taken == null) return;
@@ -264,6 +288,47 @@ public class TitanSpearItem extends Item implements IItemExtension {
         server.addFreshEntity(spear);
         server.playSound(null, player.getX(), player.getY(), player.getZ(), WakingSounds.SPEAR_THROW.get(), SoundSource.PLAYERS, 1.0F,
                 0.95F + server.random.nextFloat() * 0.1F);
+    }
+
+    /** The stack in the hand that used the ability (the same object the use started on, by the identity rule), else the one handed in. */
+    private ItemStack inHand(ServerPlayer player, InteractionHand hand, ItemStack fallback) {
+        ItemStack live = player.getItemInHand(hand);
+        return live.is(this) ? live : fallback;
+    }
+
+    /** Writes the ability's cooldown and the global lock onto the stack that fired it. */
+    private static void spend(ServerLevel server, ItemStack onStack, Ability ability) {
+        onStack.set(WakingComponents.TITAN_SPEAR_READY.get(), onStack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE)
+                .used(ability, TitanSpears.now(server.getServer()), ability.cooldownTicks()));
+    }
+
+    private void releaseDash(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        if (Dash.plan(server, player).length() < SpearMotion.MIN_DASH) {
+            refuse(player, "chat.wakingworld.titan_spear.no_room");
+            SpearSkills.abort(player);
+            return;
+        }
+        spend(server, inHand(player, hand, stack), Ability.DASH);
+        Dash.start(server, player);
+    }
+
+    private void releaseVolley(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        spend(server, inHand(player, hand, stack), Ability.VOLLEY);
+        Volley.start(server, player);
+    }
+
+    /**
+     * Client side of a release: only the Dash does anything here. The holder's own client moves him (the server never sets his
+     * velocity), so it runs the same plan from the same synced components; if the server then refuses, it sends an ABORT.
+     */
+    private void clientRelease(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
+        if (!(entity instanceof Player player) || hollow(stack)) return;
+        Ability ability = abilityIn(player.getUsedItemHand(), stack);
+        if (ability != Ability.DASH || getUseDuration(stack, entity) - timeLeft < ability.minCharge()) return;
+        if (refusal(level, player, stack, ability) != null) return;
+        Dash.Plan plan = Dash.plan(level, player);
+        if (plan.length() < SpearMotion.MIN_DASH) return;
+        WakingWorld.hooks.spearDash(player, plan.start(), plan.dir(), plan.length());
     }
 
     /**

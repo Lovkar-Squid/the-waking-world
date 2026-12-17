@@ -32,8 +32,8 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
 - **Seven new `[titan]` config keys:** `spear`, `spearMaxCopies`, `spearLimitOn`, `spearPassDown`,
   `spearMinShare`, `spearCooldown` and `spearRiftHitsPlayers`.
 - **The spear's ability frame.** Five abilities (Rift Throw, Void Dash, Shard Volley, Void Chain, Sky Slam) with an
-  Awakening level (I-IV) that unlocks them in that order; only the Rift Throw fires so far, the rest answer
-  "has not awakened" until they are built. Each ability has its own cooldown and every use adds a 10-tick lock; both
+  Awakening level (I-IV) that unlocks them in that order; Void Chain and Sky Slam answer "has not awakened" until they
+  are built. Each ability has its own cooldown and every use adds a 10-tick lock; both
   are kept on the spear itself and follow it through a throw, a drop and a catch. Operators can set a copy's level
   and pick an ability with `/wakingworld titanspear level [free] <n> <level>` and `ability <i>`. New `[titan]` keys:
   `spearDashCooldown`, `spearVolleyCooldown`, `spearChainCooldown`, `spearSlamCooldown`, `spearPvpScale`,
@@ -58,6 +58,17 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
 - **More operator commands:** `/wakingworld titanspear history [free] <n>` (claim, Awakening, holder and the last 16
   hand-overs) and `awaken [free] <n>` (one Awakening level, landing when the holder is here); `list` shows each copy's
   Awakening, its holder, levels on their way and where a spear lies.
+- **Void Dash and Shard Volley.** Select them with the spear's ability and hold right-click, as for the throw. *Void Dash*
+  (Awakening I, 6 s): hold 6 ticks and let go to lunge up to 8 blocks along your look (the pitch is held within 30 degrees);
+  a wall stops it, a step does not. Every hostile mob within a block of the path takes 8 as you pass and is pushed aside;
+  at the end of a second the rift you left behind snaps shut for 4 within 2.5 blocks of where you started, and no fall
+  damage hurts you for 1.3 seconds. *Shard Volley* (Awakening II, 7 s): hold 8 ticks and let go to loose five shards in three
+  waves at up to five mobs in front of you (20 blocks, 60 degrees, in sight, nearest first), 4 each and at most three to
+  one; with nothing to aim at they fizzle after 16 blocks and the cooldown is spent anyway. Shards land through a mob's
+  hurt-immunity and leave that immunity as it was. Neither moves or hurts villagers, golems, pets, the kingdom's people or
+  anything in `wakingworld:spear_safe`; a colossus is hurt through its main body only, never a core, and is not moved.
+  Your own client does the moving (the server never sets your velocity) and the server runs the same clock for the
+  hits; a refused dash tells your client to stop. Refused while riding or gliding, and with a wall right in front.
 
 ### Changed
 - The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight

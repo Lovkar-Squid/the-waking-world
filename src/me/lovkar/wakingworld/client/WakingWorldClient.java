@@ -64,6 +64,16 @@ public final class WakingWorldClient {
             }
 
             @Override
+            public void spearFx(me.lovkar.wakingworld.titanspear.SpearFx fx) {
+                TitanSpearClient.fx(fx);
+            }
+
+            @Override
+            public void spearDash(net.minecraft.world.entity.player.Player player, Vec3 start, Vec3 dir, double length) {
+                me.lovkar.wakingworld.client.spear.SpearMotionClient.startDash(player, start, dir, length);
+            }
+
+            @Override
             public void shakeAt(Vec3 at, float strength, double range) {
                 ScreenShake.impact(at, strength, range);
             }

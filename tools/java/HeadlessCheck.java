@@ -40,6 +40,7 @@ public class HeadlessCheck {
         checkShelter();
         checkSpearRules();
         checkSpearAbilities();
+        checkSpearMotion();
         System.out.println("OK");
     }
 
@@ -249,6 +250,99 @@ public class HeadlessCheck {
         }
         if (!refused) throw new IllegalStateException("a SpearFx with six ids must be refused");
         System.out.println("spear abilities: the largest SpearFx is " + size + " bytes (limit 100), round trip and forged list OK");
+    }
+
+    /**
+     * Void Dash and Shard Volley without a game (titanspear.SpearMotion, plan 2 sections 4.2 and 4.3): the dash covers 8.0 blocks in
+     * 5 ticks (less when clipped), the pitch of its look is clamped to 30 degrees, the volley gives its five shards to k = 0..5
+     * targets with at most three to one, the waves and landing ticks, and the geometry of the hit tests.
+     */
+    private static void checkSpearMotion() {
+        // 8.0 blocks in 5 ticks, 1.6 each, then the 0.3 coast on tick 6
+        double sum = 0;
+        for (int t = 1; t <= 5; t++) {
+            double v = me.lovkar.wakingworld.titanspear.SpearMotion.dashSpeed(t, 8.0);
+            if (Math.abs(v - 1.6) > 1.0E-9) throw new IllegalStateException("dash tick " + t + " moves " + v + ", not 1.6");
+            sum += v;
+        }
+        if (Math.abs(sum - 8.0) > 1.0E-9 || Math.abs(me.lovkar.wakingworld.titanspear.SpearMotion.dashDistance(5, 8.0) - 8.0) > 1.0E-9
+                || Math.abs(me.lovkar.wakingworld.titanspear.SpearMotion.dashSpeed(6, 8.0) - 0.3) > 1.0E-9
+                || me.lovkar.wakingworld.titanspear.SpearMotion.dashSpeed(7, 8.0) != 0.0 || me.lovkar.wakingworld.titanspear.SpearMotion.dashSpeed(0, 8.0) != 0.0) {
+            throw new IllegalStateException("the dash is not 8.0 blocks in 5 ticks and a 0.3 coast: " + sum);
+        }
+        // a clipped plan of 4.7 blocks: 1.6, 1.6, 1.5, then nothing, and no coast into the wall
+        double clipped = 0;
+        for (int t = 1; t <= 6; t++) clipped += me.lovkar.wakingworld.titanspear.SpearMotion.dashSpeed(t, 4.7);
+        if (Math.abs(clipped - 4.7) > 1.0E-9 || Math.abs(me.lovkar.wakingworld.titanspear.SpearMotion.dashSpeed(3, 4.7) - 1.5) > 1.0E-9
+                || me.lovkar.wakingworld.titanspear.SpearMotion.dashSpeed(4, 4.7) != 0.0) {
+            throw new IllegalStateException("a clipped dash does not stop where the plan does: " + clipped);
+        }
+        var v3 = me.lovkar.wakingworld.titanspear.SpearMotion.dashVelocity(new net.minecraft.world.phys.Vec3(1, 0, 0), 2, 8.0);
+        if (Math.abs(v3.x - 1.6) > 1.0E-9 || v3.y != 0.0 || v3.z != 0.0) throw new IllegalStateException("dash velocity " + v3);
+        // the pitch clamp: 30 either way, and the direction is a unit vector that leans no further than that
+        float[] pitches = {-90F, -45F, -30F, -10F, 0F, 10F, 30F, 45F, 90F};
+        float[] clamped = {-30F, -30F, -30F, -10F, 0F, 10F, 30F, 30F, 30F};
+        for (int i = 0; i < pitches.length; i++) {
+            if (me.lovkar.wakingworld.titanspear.SpearMotion.clampPitch(pitches[i]) != clamped[i]) {
+                throw new IllegalStateException("pitch " + pitches[i] + " clamps to " + me.lovkar.wakingworld.titanspear.SpearMotion.clampPitch(pitches[i]));
+            }
+            var d = me.lovkar.wakingworld.titanspear.SpearMotion.dashDirection(-90F, pitches[i]);
+            double lean = Math.toDegrees(Math.asin(-d.y));
+            if (Math.abs(d.length() - 1.0) > 1.0E-4 || Math.abs(lean) > 30.0 + 1.0E-3 || d.x <= 0.0) {
+                throw new IllegalStateException("dash direction for pitch " + pitches[i] + " is " + d + " (leans " + lean + ")");
+            }
+        }
+        var straight = me.lovkar.wakingworld.titanspear.SpearMotion.dashDirection(-90F, 0F);
+        var south = me.lovkar.wakingworld.titanspear.SpearMotion.dashDirection(0F, 0F);
+        if (Math.abs(straight.x - 1.0) > 1.0E-4 || Math.abs(south.z - 1.0) > 1.0E-4) throw new IllegalStateException("yaw -90 is +x and yaw 0 is +z: " + straight + " " + south);
+        // the hit test: a segment and a box
+        var box = new net.minecraft.world.phys.AABB(3.0, 0.0, -0.3, 3.6, 1.9, 0.3);
+        double onLine = me.lovkar.wakingworld.titanspear.SpearMotion.segmentBoxDistance(new net.minecraft.world.phys.Vec3(0, 0.9, 0), new net.minecraft.world.phys.Vec3(8, 0.9, 0), box);
+        double aside = me.lovkar.wakingworld.titanspear.SpearMotion.segmentBoxDistance(new net.minecraft.world.phys.Vec3(0, 0.9, 2.5), new net.minecraft.world.phys.Vec3(8, 0.9, 2.5), box);
+        double behind = me.lovkar.wakingworld.titanspear.SpearMotion.segmentBoxDistance(new net.minecraft.world.phys.Vec3(0, 0.9, 0), new net.minecraft.world.phys.Vec3(1.5, 0.9, 0), box);
+        if (onLine != 0.0 || Math.abs(aside - 2.2) > 0.11 || Math.abs(behind - 1.5) > 0.11) {
+            throw new IllegalStateException("segment-box distances: on the line " + onLine + ", aside " + aside + ", short of it " + behind);
+        }
+        var right = me.lovkar.wakingworld.titanspear.SpearMotion.sideAway(new net.minecraft.world.phys.Vec3(1, 0, 0), net.minecraft.world.phys.Vec3.ZERO, new net.minecraft.world.phys.Vec3(3, 0, 2), 1);
+        var left = me.lovkar.wakingworld.titanspear.SpearMotion.sideAway(new net.minecraft.world.phys.Vec3(1, 0, 0), net.minecraft.world.phys.Vec3.ZERO, new net.minecraft.world.phys.Vec3(3, 0, -2), 1);
+        if (right.z <= 0.99 || left.z >= -0.99 || Math.abs(right.x) > 1.0E-9) throw new IllegalStateException("sideAway: " + right + " " + left);
+        System.out.println("spear motion: dash 8.0 blocks in 5 ticks, clipped plans, pitch clamp 30, hit geometry OK");
+
+        // the volley: shard s goes to target s mod k, at most three to one, the rest fizzle (-1)
+        int[][] expect = {
+                {-1, -1, -1, -1, -1},          // k = 0
+                {0, 0, 0, -1, -1},             // k = 1
+                {0, 1, 0, 1, 0},               // k = 2
+                {0, 1, 2, 0, 1},               // k = 3
+                {0, 1, 2, 3, 0},               // k = 4
+                {0, 1, 2, 3, 4}                // k = 5
+        };
+        for (int k = 0; k <= 5; k++) {
+            int[] got = me.lovkar.wakingworld.titanspear.SpearMotion.assign(5, k);
+            if (!java.util.Arrays.equals(got, expect[k])) throw new IllegalStateException("volley assignment for k = " + k + ": " + java.util.Arrays.toString(got));
+        }
+        int[] waves = {0, 0, 4, 4, 8};
+        for (int s = 0; s < 5; s++) {
+            if (me.lovkar.wakingworld.titanspear.SpearMotion.waveTick(s) != waves[s]) throw new IllegalStateException("shard " + s + " leaves on tick " + me.lovkar.wakingworld.titanspear.SpearMotion.waveTick(s));
+        }
+        // landing tick = wave + 2 + ceil(distance / 1.6)
+        if (me.lovkar.wakingworld.titanspear.SpearMotion.hitTick(0, 4.4) != 5 || me.lovkar.wakingworld.titanspear.SpearMotion.hitTick(4, 11.5) != 4 + 2 + 8
+                || me.lovkar.wakingworld.titanspear.SpearMotion.hitTick(0, 3.2) != 4 || me.lovkar.wakingworld.titanspear.SpearMotion.hitTick(8, 0.0) != 10
+                || me.lovkar.wakingworld.titanspear.SpearMotion.hitTick(0, 16.0) != 12) {
+            throw new IllegalStateException("landing ticks are not wave + 2 + ceil(distance / 1.6)");
+        }
+        double[] fan = {-25, 25, -25, 25, 0};
+        for (int s = 0; s < 5; s++) {
+            if (me.lovkar.wakingworld.titanspear.SpearMotion.fanDegrees(s) != fan[s]) throw new IllegalStateException("shard " + s + " fans at " + me.lovkar.wakingworld.titanspear.SpearMotion.fanDegrees(s));
+        }
+        var look = new net.minecraft.world.phys.Vec3(1, 0, 0);
+        if (Math.abs(me.lovkar.wakingworld.titanspear.SpearMotion.angleDegrees(look, new net.minecraft.world.phys.Vec3(1, 1, 0)) - 45.0) > 1.0E-6
+                || me.lovkar.wakingworld.titanspear.SpearMotion.angleDegrees(look, net.minecraft.world.phys.Vec3.ZERO) != 180.0
+                || Math.abs(me.lovkar.wakingworld.titanspear.SpearMotion.angleDegrees(look, new net.minecraft.world.phys.Vec3(-1, 0, 0)) - 180.0) > 1.0E-6
+                || Math.abs(me.lovkar.wakingworld.titanspear.SpearMotion.turnedAboutY(look, 90.0).length() - 1.0) > 1.0E-9) {
+            throw new IllegalStateException("angleDegrees or turnedAboutY is off");
+        }
+        System.out.println("spear motion: volley assignment for k = 0..5, waves 0/4/8, landing ticks, fan OK");
     }
 
     private static me.lovkar.wakingworld.titanspear.SpearRules.Entry spear(java.util.UUID id, double damage, long first) {

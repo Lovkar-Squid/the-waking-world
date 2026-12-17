@@ -7,6 +7,7 @@ import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.particle.WakingParticles;
+import me.lovkar.wakingworld.titanspear.SpearFx;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -60,6 +61,28 @@ public final class TitanSpearClient {
         modBus.addListener(TitanSpearClient::registerExtensions);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::clientTick);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::computeFov);
+        me.lovkar.wakingworld.client.spear.SpearMotionClient.register();
+        me.lovkar.wakingworld.client.spear.SpearFallbackFx.register();
+    }
+
+    /**
+     * A spear effect from the server (plan 2 section 2.4), routed here from {@code ClientHooks.spearFx}. The holder's own client
+     * played his Dash at once, so it ignores the dash packet; a volley is played for everyone, the holder too, because only
+     * the server knows who the shards are for. An ABORT only ever comes to the holder. The kinds of the other abilities are
+     * theirs to add.
+     */
+    public static void fx(SpearFx fx) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) return;
+        switch (fx.kind()) {
+            case SpearFx.DASH -> {
+                if (fx.entityId() != mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearFallbackFx.dash(fx.a(), fx.b(), fx.seed(), false);
+            }
+            case SpearFx.VOLLEY -> me.lovkar.wakingworld.client.spear.SpearFallbackFx.volley(fx);
+            case SpearFx.ABORT -> me.lovkar.wakingworld.client.spear.SpearMotionClient.abort();
+            default -> {
+            }
+        }
     }
 
     /** A working spear (the client judges "hollow" only from the synced state component). */

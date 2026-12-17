@@ -246,6 +246,12 @@ public class WakingWorld {
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onEquipmentChange);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearGuard::onServerTick);
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, me.lovkar.wakingworld.titanspear.SpearGuard::onSweep);
+        // the abilities that run over several ticks (Void Dash, Shard Volley): the timelines, the dash's fall protection, and their cleanup
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearSkills::onServerTick);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearSkills::onLogout);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearSkills::onDeath);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearSkills::onFall);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearSkills::onServerStopped);
         if (FMLEnvironment.dist.isClient()) {
             container.registerConfig(ModConfig.Type.CLIENT, WakingConfig.CLIENT_SPEC);
             WakingWorldClient.init(modBus, container);

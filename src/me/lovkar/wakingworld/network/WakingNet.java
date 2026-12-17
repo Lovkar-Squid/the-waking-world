@@ -380,6 +380,11 @@ public final class WakingNet {
         PacketDistributor.sendToPlayersNear(level, null, fx.a().x, fx.a().y, fx.a().z, 96.0, fx);
     }
 
+    /** Server: one spear effect for one player only (the holder's own ABORT, plan 2 section 2.4). */
+    public static void sendSpearFxTo(net.minecraft.server.level.ServerPlayer player, me.lovkar.wakingworld.titanspear.SpearFx fx) {
+        PacketDistributor.sendToPlayer(player, fx);
+    }
+
     /** Client: my cosmetics changed on the service. */
     public static void cosmeticsChanged() {
         PacketDistributor.sendToServer(new CosmeticsChanged());

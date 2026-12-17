@@ -1,0 +1,203 @@
+package me.lovkar.wakingworld.titanspear.skill;
+
+import me.lovkar.wakingworld.WakingSounds;
+import me.lovkar.wakingworld.network.WakingNet;
+import me.lovkar.wakingworld.particle.WakingParticles;
+import me.lovkar.wakingworld.titanspear.Ability;
+import me.lovkar.wakingworld.titanspear.SpearDamage;
+import me.lovkar.wakingworld.titanspear.SpearFx;
+import me.lovkar.wakingworld.titanspear.SpearMotion;
+import me.lovkar.wakingworld.titanspear.SpearSkills;
+import me.lovkar.wakingworld.titanspear.SpearTargets;
+import me.lovkar.wakingworld.titanspear.TitanSpears;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Void Dash (plan 2 section 4.2). The plan: along the look (pitch clamped to 30 degrees) up to 8 blocks, clipped by sweeping
+ * the player's box in 0.25-block steps, at 1.6 blocks a tick on ticks 1-5. This class is that plan ({@link #plan}, run by the
+ * holder's client to move and by the server to know the path) and the server's timeline ({@link Run}): every mob within 1.2
+ * blocks of the path takes 8 once as the plan passes it and is pushed 0.4 sideways and 0.2 up; at tick 20 the rift behind
+ * snaps shut for 4 within 2.5 blocks of the start and a 0.3 tug inward; no fall damage until tick 26.
+ */
+public final class Dash {
+    private Dash() {
+    }
+
+    /** Test seam: the last plan the server made (the probes read how far the wall let it go). */
+    public static volatile Plan lastPlan;
+
+    /**
+     * A dash plan: where it starts (the middle of the player's body), the unit direction, and how many blocks of the 8 the world
+     * lets it go. The motion each tick comes from {@link SpearMotion#dashVelocity}.
+     */
+    public record Plan(Vec3 start, Vec3 dir, double length) {
+        /** Where the plan ends. */
+        public Vec3 end() {
+            return start.add(dir.scale(length));
+        }
+
+        /** The point {@code distance} blocks along the plan. */
+        public Vec3 at(double distance) {
+            return start.add(dir.scale(distance));
+        }
+    }
+
+    /**
+     * Works the plan out for a player on either side (the holder's client moves by it, the server hits along it). A look
+     * downward from the ground is flattened, so a dash never digs into the floor; the player's box is then swept along the
+     * line, and a step the box can get over by climbing 0.6 blocks does not stop it. A wall ends the plan at the last step
+     * that was free.
+     */
+    public static Plan plan(Level level, Player player) {
+        float pitch = SpearMotion.clampPitch(player.getXRot());
+        Vec3 dir = SpearMotion.dashDirection(player.getYRot(), pitch);
+        if (player.onGround() && dir.y < 0.0) {
+            dir = new Vec3(dir.x, 0.0, dir.z);
+            double l = dir.length();
+            dir = l < 1.0E-6 ? new Vec3(0.0, 0.0, 1.0) : dir.scale(1.0 / l);
+        }
+        AABB box = player.getBoundingBox();
+        double length = 0.0;
+        for (double s = SpearMotion.CLIP_STEP; s <= SpearMotion.DASH_RANGE + 1.0E-9; s += SpearMotion.CLIP_STEP) {
+            AABB at = box.move(dir.scale(s));
+            boolean free = isFree(level, player, at) || isFree(level, player, at.move(0.0, SpearMotion.CLIP_LIFT, 0.0));
+            if (!free) break;
+            length = Math.min(s, SpearMotion.DASH_RANGE);
+        }
+        return new Plan(player.position().add(0.0, player.getBbHeight() * 0.5, 0.0), dir, length);
+    }
+
+    private static boolean isFree(Level level, Player player, AABB box) {
+        return !level.getBlockCollisions(player, box).iterator().hasNext();
+    }
+
+    /**
+     * Starts a dash on the server: the sounds, the effect for everyone near, and the timeline. The cooldown is the caller's
+     * (the item writes it onto the stack in hand). Returns the running skill.
+     */
+    public static Run start(ServerLevel level, ServerPlayer player) {
+        Plan plan = plan(level, player);
+        lastPlan = plan;
+        long now = TitanSpears.now(level.getServer());
+        Run run = new Run(player, level, now, plan);
+        // t0: the zip at the holder, the tearing behind him at the start point; the effect for everybody near
+        level.playSound(null, player.getX(), player.getY(), player.getZ(), WakingSounds.SPEAR_DASH.get(), SoundSource.PLAYERS, 1.0F, 0.95F + level.random.nextFloat() * 0.1F);
+        level.playSound(null, plan.start().x, plan.start().y, plan.start().z, WakingSounds.SPEAR_DASH_RIFT.get(), SoundSource.PLAYERS, 0.9F, 1.0F);
+        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.DASH, player.getId(), plan.start(), plan.end(), level.random.nextLong()));
+        SpearSkills.add(run);
+        return run;
+    }
+
+    /** The server's timeline of one dash. */
+    public static final class Run extends Skill {
+        private final Plan plan;
+        private final Set<UUID> hit = new HashSet<>();
+        private boolean snapped;
+
+        Run(ServerPlayer player, ServerLevel level, long t0, Plan plan) {
+            super(player, level, t0);
+            this.plan = plan;
+        }
+
+        public Plan plan() {
+            return plan;
+        }
+
+        /** Who the passing dash has hurt so far (test seam). */
+        public Set<UUID> hit() {
+            return hit;
+        }
+
+        @Override
+        public String name() {
+            return "dash";
+        }
+
+        @Override
+        public boolean noFall(long now) {
+            return now - t0 <= SpearMotion.NO_FALL_UNTIL;
+        }
+
+        @Override
+        protected void at(int t) {
+            if (t >= 1 && t <= SpearMotion.DASH_TICKS) sweep(t);
+            if (t == SpearMotion.SNAP_TICK) snap();
+        }
+
+        @Override
+        protected boolean over(int t) {
+            return t > SpearMotion.NO_FALL_UNTIL || t > SpearMotion.DASH_TICKS + SpearMotion.STATE_GRACE;
+        }
+
+        /** The stretch of the path the plan covers on tick {@code t}: everything within 1.2 blocks of it that has not been hit takes the blow. */
+        private void sweep(int t) {
+            Vec3 from = plan.at(SpearMotion.dashDistance(t - 1, plan.length()));
+            Vec3 to = plan.at(SpearMotion.dashDistance(t, plan.length()));
+            if (from.distanceToSqr(to) < 1.0E-9 && t > 1) return;
+            AABB area = new AABB(from, to).inflate(SpearMotion.DASH_HIT_RADIUS + 0.5);
+            DamageSource source = SpearSkills.source(level, SpearDamage.VOID_DASH, player);
+            for (LivingEntity e : SpearSkills.parentsIn(level, player, area)) {
+                if (hit.contains(e.getUUID())) continue;
+                SpearTargets.Role role = SpearTargets.roleOf(e, player);
+                if (role == SpearTargets.Role.NONE) continue;
+                double d = Double.MAX_VALUE;
+                for (AABB box : SpearSkills.hitBoxes(e)) d = Math.min(d, SpearMotion.segmentBoxDistance(from, to, box));
+                if (d > SpearMotion.DASH_HIT_RADIUS) continue;
+                hit.add(e.getUUID());                                            // once, hurt or not: a blocked blow is still the plan passing it
+                Vec3 centre = e.getBoundingBox().getCenter();
+                Vec3 before = e.getDeltaMovement();
+                if (SpearSkills.hurt(e, source, SpearMotion.DASH_DAMAGE * SpearTargets.damageScale(e))) {
+                    // the plan's shove replaces the knockback hurt() gave (as the R1 burst and the snap do); the bosses are only ever damaged
+                    e.setDeltaMovement(before);
+                    if (role != SpearTargets.Role.BURST_ONLY && e.isAlive()) {
+                        Vec3 side = SpearMotion.sideAway(plan.dir(), from, e.getBoundingBox().getCenter(), (e.getId() & 1) == 0 ? 1 : -1);
+                        SpearSkills.push(e, new Vec3(side.x * SpearMotion.DASH_SIDEWAYS, SpearMotion.DASH_UP, side.z * SpearMotion.DASH_SIDEWAYS));
+                    }
+                    SpearSkills.hitFx(level, centre, Ability.DASH.accent());
+                }
+            }
+        }
+
+        /** Tick 20: the rift behind snaps shut - 4 damage and a 0.3 tug inward within 2.5 blocks of the start. */
+        private void snap() {
+            if (snapped) return;
+            snapped = true;
+            Vec3 at = plan.start();
+            level.playSound(null, at.x, at.y, at.z, WakingSounds.SPEAR_DASH_SNAP.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+            level.sendParticles(WakingParticles.ring(Ability.DASH.accent(), 1.6F), at.x, at.y, at.z, 1, 0, 0, 0, 0);
+            level.sendParticles(ParticleTypes.FLASH, at.x, at.y, at.z, 1, 0, 0, 0, 0);
+            DamageSource source = SpearSkills.source(level, SpearDamage.VOID_DASH, player);
+            AABB area = new AABB(at, at).inflate(SpearMotion.SNAP_RADIUS + 0.5);
+            for (LivingEntity e : SpearSkills.parentsIn(level, player, area)) {
+                SpearTargets.Role role = SpearTargets.roleOf(e, player);
+                if (role == SpearTargets.Role.NONE) continue;
+                double d = Double.MAX_VALUE;
+                for (AABB box : SpearSkills.hitBoxes(e)) d = Math.min(d, SpearMotion.distanceToBox(box, at));
+                if (d > SpearMotion.SNAP_RADIUS) continue;
+                Vec3 centre = e.getBoundingBox().getCenter();
+                Vec3 before = e.getDeltaMovement();
+                if (SpearSkills.hurt(e, source, SpearMotion.SNAP_DAMAGE * SpearTargets.damageScale(e))) {
+                    e.setDeltaMovement(before);                                  // hurt() knocked it outwards; the rift pulls it in, and the bosses are not moved
+                    if (role != SpearTargets.Role.BURST_ONLY && e.isAlive()) {
+                        Vec3 in = at.subtract(centre);
+                        if (in.lengthSqr() > 1.0E-6) SpearSkills.push(e, in.normalize().scale(SpearMotion.SNAP_TUG));
+                    }
+                    SpearSkills.hitFx(level, centre, Ability.DASH.accent());
+                }
+            }
+        }
+    }
+}
