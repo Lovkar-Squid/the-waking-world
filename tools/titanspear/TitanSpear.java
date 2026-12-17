@@ -251,6 +251,16 @@ public class TitanSpear {
                 titan.getHealth() >= floor ? "it holds" : "it does not hold");
         titan.setHealth(700F);
 
+        // the brief's own case: the health does not move, the core still takes the hit. A second hit of the same size
+        // inside the body's i-frames is refused by hurt(), while hurtPart has already put it into the core.
+        hit(core0, a, 5F);
+        final float held = titan.getHealth();
+        final double aHeld = dealt(m, a);
+        titan.hurtPart(core0, titan.level().damageSources().playerAttack(a), 5F);
+        final double heldGain = dealt(m, a) - aHeld;
+        check("1 map: A's credit includes the core damage when the health did not move", titan.getHealth() == held && Math.abs(heldGain - 5) < 0.01,
+                "health " + round(held) + " -> " + round(titan.getHealth()) + ", i-frames " + titan.invulnerableTime + ", A gained " + round(heldGain));
+
         // a creative player is not counted under the limited scope; the same hit by a survival player is
         c.setGameMode(GameType.CREATIVE);
         final double bBefore = dealt(m, b);
@@ -544,6 +554,30 @@ public class TitanSpear {
                         && copy3.state() == TitanSpearLedger.State.DELIVERED,
                 "rotated " + (copy3.token() != r0) + ", old stack " + oldBefore + " -> " + TitanSpears.stateOf(oldStack3, server)
                         + ", D's stack " + (dm == null ? "none" : dm.label() + " current " + (dm.token() == copy3.token())) + ", " + copy3.state());
+
+        // full hands in creative: vanilla's Inventory.add deletes what a creative player cannot fit; the copy must lie at their feet
+        final BlockPos stand = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, new BlockPos(SX + 30, 0, SZ + 30));
+        c.setGameMode(GameType.CREATIVE);
+        c.setPos(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5);
+        for (int i = 0; i < c.getInventory().items.size(); i++) c.getInventory().items.set(i, new ItemStack(Blocks.DIRT));
+        TitanSpears.reissue(server, true, 4, c);
+        chat("reissue to full hands");
+        final TitanSpearLedger.Copy copy4 = ledger.copy(true, 4);
+        final List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, c.getBoundingBox().inflate(4), ie -> {
+            final SpearMark m = ie.getItem().get(WakingComponents.TITAN_SPEAR_MARK.get());
+            return m != null && m.limited() && m.n() == 4;
+        });
+        final SpearMark fm = drops.size() == 1 ? drops.get(0).getItem().get(WakingComponents.TITAN_SPEAR_MARK.get()) : null;
+        check("8 full hands: a reissue to a creative player with a full inventory lays the copy at their feet, not into nothing",
+                copy4.state() == TitanSpearLedger.State.DELIVERED && fm != null && fm.token() == copy4.token() && spears(c).isEmpty(),
+                copy4.state() + ", drops of IV/5 near C " + drops.size() + ", current token " + (fm != null && fm.token() == copy4.token())
+                        + ", spears in C's inventory " + spears(c).size());
+        // C's own II/5, due since step 5, went to the ground with it: clear both away
+        for (ItemEntity dropped : level.getEntitiesOfClass(ItemEntity.class, c.getBoundingBox().inflate(4),
+                ie -> ie.getItem().is(WakingItems.TITAN_SPEAR.get()))) {
+            dropped.discard();
+        }
+        c.setGameMode(GameType.SURVIVAL);
 
         // the void fallback: a point far under the world floor comes up onto the ground of its column
         final BlockPos column = new BlockPos(SX - 40, 0, SZ - 40);

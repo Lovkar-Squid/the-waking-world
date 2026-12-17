@@ -298,7 +298,7 @@ public final class TitanSpears {
             ledger.rotate(c.limited(), c.n());
             ledger.markSeen(c, player.getUUID(), player.getGameProfile().getName(), now);
             ItemStack stack = makeStack(server, c);
-            if (!player.getInventory().add(stack) && !stack.isEmpty()) {
+            if (!place(player, stack, -1)) {
                 dropProtected(player.serverLevel(), player.position(), stack, player.getUUID());
                 player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.full"), true);
             }
@@ -443,21 +443,24 @@ public final class TitanSpears {
         if (stack == null || stack.isEmpty()) return false;
         rotateWith(player.server, stack, player);
         if (player.isAlive() && !player.hasDisconnected()) {
-            Inventory inv = player.getInventory();
-            boolean slotOk = (slot >= 0 && slot < inv.items.size()) || slot == Inventory.SLOT_OFFHAND;
-            if (slotOk && inv.getItem(slot).isEmpty()) {
-                inv.setItem(slot, stack);
-                return true;
-            }
-            int free = inv.getFreeSlot();
-            if (free >= 0) {
-                inv.setItem(free, stack);
-                return true;
-            }
+            if (place(player, stack, slot)) return true;
             player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.full"), true);
         }
         dropProtected(player.serverLevel(), player.position(), stack, player.getUUID());
         return false;
+    }
+
+    /**
+     * Puts the very same stack into the inventory: into {@code slot} if that is empty, else into any free slot. Never
+     * through {@code Inventory.add}, which deletes a stack it cannot fit when the player is in creative mode.
+     */
+    private static boolean place(ServerPlayer player, ItemStack stack, int slot) {
+        Inventory inv = player.getInventory();
+        boolean slotOk = (slot >= 0 && slot < inv.items.size()) || slot == Inventory.SLOT_OFFHAND;
+        if (!slotOk || !inv.getItem(slot).isEmpty()) slot = inv.getFreeSlot();
+        if (slot < 0) return false;
+        inv.setItem(slot, stack);
+        return true;
     }
 
     /**
@@ -473,7 +476,7 @@ public final class TitanSpears {
         item.setInvulnerable(true);
         item.setUnlimitedLifetime();
         if (owner != null) item.setTarget(owner);
-        if (!solidColumn(level, at.x, at.z) || at.y < level.getMinBuildHeight()) item.setNoGravity(true);
+        if (!solidBelow(level, at)) item.setNoGravity(true);
         level.addFreshEntity(item);
         return item;
     }
@@ -481,7 +484,8 @@ public final class TitanSpears {
     /**
      * The one void fallback used everywhere (plan 2.3): where a spear may safely lie near {@code pos}.
      * <ol>
-     *   <li>In the world with ground somewhere under it: the point itself.</li>
+     *   <li>In the world with ground under it (not only somewhere in its column: under an End island is the void):
+     *       the point itself.</li>
      *   <li>Else the nearest ground within 48 blocks ({@link VoidGuard#nearestGround}) - for a point under the world
      *       floor that is the surface of its own column.</li>
      *   <li>Else in the End the exit portal island (it always exists; the End's spawn point is over the void until
@@ -490,7 +494,7 @@ public final class TitanSpears {
      * </ol>
      */
     public static Vec3 safeGround(ServerLevel level, Vec3 pos) {
-        if (pos.y >= level.getMinBuildHeight() && solidColumn(level, pos.x, pos.z)) return pos;
+        if (solidBelow(level, pos)) return pos;
         Vec3 near = VoidGuard.nearestGround(level, pos, 48, null);
         if (near != null) return near;
         BlockPos column = level.dimension() == Level.END ? EndPodiumFeature.getLocation(BlockPos.ZERO) : level.getSharedSpawnPos();
@@ -498,8 +502,18 @@ public final class TitanSpears {
         return new Vec3(top.getX() + 0.5, Math.max(top.getY(), level.getMinBuildHeight()) + 1, top.getZ() + 0.5);
     }
 
-    /** True when the column holds ground to land on. */
-    private static boolean solidColumn(ServerLevel level, double x, double z) {
-        return VoidGuard.groundUnder(level, x, z);
+    /**
+     * True when something to land on lies at or under {@code pos} in its column. Above the column's top that is the
+     * top; below it (a cave, or under a floating End island) the blocks under the point are looked at.
+     */
+    private static boolean solidBelow(ServerLevel level, Vec3 pos) {
+        int min = level.getMinBuildHeight();
+        if (pos.y < min || !VoidGuard.groundUnder(level, pos.x, pos.z)) return false;
+        BlockPos.MutableBlockPos p = BlockPos.containing(pos).mutable();
+        if (p.getY() >= level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ())) return true;
+        for (int y = p.getY(); y >= min; y--) {
+            if (!level.getBlockState(p.setY(y)).getCollisionShape(level, p).isEmpty()) return true;
+        }
+        return false;
     }
 }
