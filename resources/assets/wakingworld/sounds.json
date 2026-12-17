@@ -622,6 +622,16 @@
     ],
     "subtitle": "subtitles.wakingworld.horn"
   },
+  "item.titan_spear.awaken": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/awaken",
+        "volume": 1.0
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.awaken"
+  },
   "item.titan_spear.burst": {
     "category": "player",
     "sounds": [
@@ -642,6 +652,46 @@
     ],
     "subtitle": "subtitles.wakingworld.item.titan_spear.catch"
   },
+  "item.titan_spear.chain_hook": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/chain_hook",
+        "volume": 0.9
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.chain_hook"
+  },
+  "item.titan_spear.chain_pull": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/chain_pull",
+        "volume": 0.6
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.chain_pull"
+  },
+  "item.titan_spear.chain_release": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/chain_release",
+        "volume": 0.6
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.chain_release"
+  },
+  "item.titan_spear.chain_throw": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/chain_throw",
+        "volume": 0.8
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.chain_throw"
+  },
   "item.titan_spear.charge": {
     "category": "player",
     "sounds": [
@@ -661,6 +711,36 @@
       }
     ],
     "subtitle": "subtitles.wakingworld.item.titan_spear.claim"
+  },
+  "item.titan_spear.dash": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/dash",
+        "volume": 0.9
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.dash"
+  },
+  "item.titan_spear.dash_rift": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/dash_rift",
+        "volume": 0.8
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.dash_rift"
+  },
+  "item.titan_spear.dash_snap": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/dash_snap",
+        "volume": 0.8
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.dash_snap"
   },
   "item.titan_spear.flight": {
     "category": "player",
@@ -736,6 +816,74 @@
     ],
     "subtitle": "subtitles.wakingworld.item.titan_spear.rift_open"
   },
+  "item.titan_spear.rite": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/rite",
+        "volume": 0.8
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.rite"
+  },
+  "item.titan_spear.rite_seal": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/rite_seal",
+        "volume": 0.9
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.rite_seal"
+  },
+  "item.titan_spear.shard_fire": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/shard_fire1",
+        "volume": 0.7
+      },
+      {
+        "name": "wakingworld:item/titan_spear/shard_fire2",
+        "volume": 0.7
+      },
+      {
+        "name": "wakingworld:item/titan_spear/shard_fire3",
+        "volume": 0.7
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.shard_fire"
+  },
+  "item.titan_spear.shard_hit": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/shard_hit",
+        "volume": 0.9
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.shard_hit"
+  },
+  "item.titan_spear.slam_impact": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/slam_impact",
+        "volume": 1.0
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.slam_impact"
+  },
+  "item.titan_spear.slam_lift": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/slam_lift",
+        "volume": 0.8
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.slam_lift"
+  },
   "item.titan_spear.sweep": {
     "category": "player",
     "sounds": [
@@ -755,6 +903,45 @@
       }
     ],
     "subtitle": "subtitles.wakingworld.item.titan_spear.throw"
+  },
+  "item.titan_spear.wheel_locked": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/wheel_locked",
+        "volume": 0.45
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.wheel_locked"
+  },
+  "item.titan_spear.wheel_open": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/wheel_open",
+        "volume": 0.45
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.wheel_open"
+  },
+  "item.titan_spear.wheel_select": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/wheel_select",
+        "volume": 0.6
+      }
+    ],
+    "subtitle": "subtitles.wakingworld.item.titan_spear.wheel_select"
+  },
+  "item.titan_spear.wheel_tick": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "wakingworld:item/titan_spear/wheel_tick",
+        "volume": 0.35
+      }
+    ]
   },
   "music.colossus.awakening": {
     "category": "music",

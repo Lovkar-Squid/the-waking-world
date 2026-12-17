@@ -121,6 +121,43 @@ public final class WakingSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_RETURN = sound("item.titan_spear.return");
     public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CATCH = sound("item.titan_spear.catch");
     public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CLAIM = sound("item.titan_spear.claim");
+    // round 2 (tools/sfx/titan_spear.py --round2; sounds.json carries the base volume of each, the call sites the rest)
+    /** The wheel opens (soft whoosh). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_WHEEL_OPEN = sound("item.titan_spear.wheel_open");
+    /** Hovering a slice. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_WHEEL_TICK = sound("item.titan_spear.wheel_tick");
+    /** A power is picked. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_WHEEL_SELECT = sound("item.titan_spear.wheel_select");
+    /** A locked slice is tried. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_WHEEL_LOCKED = sound("item.titan_spear.wheel_locked");
+    /** Void Dash release. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_DASH = sound("item.titan_spear.dash");
+    /** The rift left behind at the start point. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_DASH_RIFT = sound("item.titan_spear.dash_rift");
+    /** That rift snapping shut. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_DASH_SNAP = sound("item.titan_spear.dash_snap");
+    /** A Shard Volley wave: three variants. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SHARD_FIRE = sound("item.titan_spear.shard_fire");
+    /** A shard lands. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SHARD_HIT = sound("item.titan_spear.shard_hit");
+    /** Void Chain thrown. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CHAIN_THROW = sound("item.titan_spear.chain_throw");
+    /** The hook bites. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CHAIN_HOOK = sound("item.titan_spear.chain_hook");
+    /** Seamless loop while pulling (chain_pull, a WAV). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CHAIN_PULL = sound("item.titan_spear.chain_pull");
+    /** The chain lets go. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CHAIN_RELEASE = sound("item.titan_spear.chain_release");
+    /** Sky Slam rising. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SLAM_LIFT = sound("item.titan_spear.slam_lift");
+    /** Sky Slam landing, long tail. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SLAM_IMPACT = sound("item.titan_spear.slam_impact");
+    /** The awakening ceremony. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_AWAKEN = sound("item.titan_spear.awaken");
+    /** The hand-over rite, rising hum. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_RITE = sound("item.titan_spear.rite");
+    /** The rite sealed. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_RITE_SEAL = sound("item.titan_spear.rite_seal");
 
     private static DeferredHolder<SoundEvent, SoundEvent> sound(String name) {
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, name);
