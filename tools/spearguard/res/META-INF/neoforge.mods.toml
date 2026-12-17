@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="wwspearguard"
+version="1.0.0"
+displayName="Waking World Titan's Void Spear test (the spear in hand)"
+description="Headless test: does the spear hit, reach and sweep with the right numbers, does a hollow copy hit like a fist, can a dropped spear not be destroyed, and are duplicates and lost copies found?"
+[[dependencies.wwspearguard]]
+modId="wakingworld"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="SERVER"
