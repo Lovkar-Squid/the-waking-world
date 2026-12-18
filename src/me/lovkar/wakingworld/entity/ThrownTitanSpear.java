@@ -171,6 +171,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     /** This throw's element cast: made at the throw, or again from {@link #elements} after a load (its caps start afresh). */
     private ElementHooks.Cast cast;
     private boolean castTried;
+    /** The relics the copy carried when it was thrown (round 3 plan 3.7: bit 0 the Void Sigil, bit 1 the Heart); saved, never synced. */
+    private int relics;
 
     public ThrownTitanSpear(EntityType<? extends ThrownTitanSpear> type, Level level) {
         super(type, level);
@@ -211,6 +213,15 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     /** The elements this spear carries (test seam). */
     public int elements() {
         return elements;
+    }
+
+    /** The relics this throw carries, as the item read them from the ledger when it was thrown. */
+    public int relics() {
+        return relics;
+    }
+
+    public void setRelics(int relics) {
+        this.relics = relics & TitanSpearLedger.RELIC_MASK;
     }
 
     /** The cast of this throw, or null when its thrower is gone (a burst with no owner gets no riders). */
@@ -901,6 +912,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         tag.put("From", vec(from));
         tag.putInt("ReturnTicks", returnTicks);
         if (elements != 0) tag.putInt("Elements", elements);
+        if (relics != 0) tag.putInt("Relics", relics);
         if (state() == State.LYING) {
             tag.putInt("PickupDelay", pickupDelay);
             tag.putInt("LyingAge", lyingAge);
@@ -927,6 +939,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         from = tag.contains("From") ? vec(tag.getList("From", Tag.TAG_DOUBLE)) : this.position();
         returnTicks = tag.getInt("ReturnTicks");
         elements = tag.getInt("Elements") & 0x3F;
+        relics = tag.getInt("Relics") & TitanSpearLedger.RELIC_MASK;              // a spear saved before round 3 carries none
         pickupDelay = tag.getInt("PickupDelay");
         lyingAge = tag.getInt("LyingAge");
         farTicks = tag.getInt("FarTicks");

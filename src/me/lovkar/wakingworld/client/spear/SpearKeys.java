@@ -115,9 +115,14 @@ public final class SpearKeys {
         return stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).remaining(ability, mc.level.getGameTime());
     }
 
-    /** The whole cooldown of an ability, in ticks, as far as this client knows the server's setting. */
+    /**
+     * The whole cooldown of an ability, in ticks: the total its last use got (round 3: the stack's {@code spans}, with the dual surcharge,
+     * a chain's miss and later the Heart in it), else as far as this client knows the server's setting.
+     */
     public static long cooldownTotal(ItemStack stack, Ability ability) {
-        return Math.max(ability.cooldownTicks(), cooldownLeft(stack, ability));
+        long left = cooldownLeft(stack, ability);
+        int span = stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).spans(ability);
+        return span > 0 ? Math.max(span, left) : Math.max(ability.cooldownTicks(), left);
     }
 
     // ---- the tick ---------------------------------------------------------------------------------------------

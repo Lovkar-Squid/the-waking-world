@@ -35,6 +35,20 @@ public final class WakingConfig {
     private static final ModConfigSpec.IntValue SPEAR_DASH_COOLDOWN;
     private static final ModConfigSpec.IntValue SPEAR_VOLLEY_COOLDOWN;
     private static final ModConfigSpec.IntValue SPEAR_CHAIN_COOLDOWN;
+    private static final ModConfigSpec.IntValue SPEAR_FULL_CHARGE_TICKS;
+    private static final ModConfigSpec.DoubleValue SPEAR_CHARGE_MOVE_SPEED;
+    private static final ModConfigSpec.DoubleValue SPEAR_DASH_RANGE_FULL;
+    private static final ModConfigSpec.DoubleValue SPEAR_CHAIN_RANGE_FULL;
+    private static final ModConfigSpec.IntValue SPEAR_VOLLEYS_FULL;
+    private static final ModConfigSpec.DoubleValue SPEAR_VOLLEY_RANGE_FULL;
+    private static final ModConfigSpec.DoubleValue SPEAR_RIFT_RANGE_FULL;
+    private static final ModConfigSpec.DoubleValue SPEAR_COMBO_SECONDS;
+    private static final ModConfigSpec.IntValue SPEAR_OVERCHARGE_TICKS;
+    private static final ModConfigSpec.DoubleValue SPEAR_OVERCHARGE_COOLDOWN_SCALE;
+    private static final ModConfigSpec.DoubleValue SPEAR_HEART_COOLDOWN_CUT;
+    private static final ModConfigSpec.DoubleValue SPEAR_LIFE_STEAL;
+    private static final ModConfigSpec.DoubleValue SPEAR_LIFE_STEAL_CAP;
+    private static final ModConfigSpec.BooleanValue SPEAR_RELICS;
     private static final ModConfigSpec.IntValue SPEAR_SLAM_COOLDOWN;
     private static final ModConfigSpec.DoubleValue SPEAR_PVP_SCALE;
     private static final ModConfigSpec.IntValue SPEAR_RECALL_DISTANCE;
@@ -236,6 +250,33 @@ public final class WakingConfig {
         SPEAR_VOLLEY_COOLDOWN = b.comment("Seconds before the Shard Volley can be used again.").defineInRange("spearVolleyCooldown", 7, 1, SpearReady.MAX_ABILITY_COOLDOWN_SECONDS);
         SPEAR_CHAIN_COOLDOWN = b.comment("Seconds before the Void Chain can be used again (it is 2 seconds after a miss).")
                 .defineInRange("spearChainCooldown", 8, 1, SpearReady.MAX_ABILITY_COOLDOWN_SECONDS);
+        // round 3 (plan 3 section 3.14): the charge, the combos and the two relics
+        SPEAR_FULL_CHARGE_TICKS = b.comment("Ticks the spear must be held for a full charge (60 = 3 seconds). Between an ability's minimum and this,",
+                "the Dash, the Chain, the Volley and the Rift reach further the longer they are held; at full charge they reach the ...RangeFull keys.")
+                .defineInRange("spearFullChargeTicks", 60, 20, 200);
+        SPEAR_CHARGE_MOVE_SPEED = b.comment("How fast the holder walks while charging the spear, as a share of walking speed (vanilla's use slows to 0.2).")
+                .defineInRange("spearChargeMoveSpeed", 0.5, 0.2, 1.0);
+        SPEAR_DASH_RANGE_FULL = b.comment("Blocks the Void Dash carries at full charge.").defineInRange("spearDashRangeFull", 40.0, 8.0, 64.0);
+        SPEAR_CHAIN_RANGE_FULL = b.comment("Blocks the Void Chain reaches at full charge.").defineInRange("spearChainRangeFull", 64.0, 20.0, 96.0);
+        SPEAR_VOLLEYS_FULL = b.comment("Volleys the Shard Volley fires at full charge (one at its minimum charge).").defineInRange("spearVolleysFull", 4, 1, 6);
+        SPEAR_VOLLEY_RANGE_FULL = b.comment("Blocks the Shard Volley's shards fly at full charge.").defineInRange("spearVolleyRangeFull", 60.0, 20.0, 96.0);
+        SPEAR_RIFT_RANGE_FULL = b.comment("Blocks the thrown spear flies at full charge before the Rift bursts.").defineInRange("spearRiftRangeFull", 150.0, 25.0, 160.0);
+        SPEAR_COMBO_SECONDS = b.comment("Seconds after an ability in which a different ability can follow at once: it skips the half-second lock and fires",
+                "from 2 ticks of charge (0 = no combos).")
+                .defineInRange("spearComboSeconds", 1.5, 0.0, SpearReady.MAX_COMBO_TICKS / 20.0);
+        SPEAR_OVERCHARGE_TICKS = b.comment("With the Void Sigil bound: ticks the spear must be held past full charge before a release overcharges.")
+                .defineInRange("spearOverchargeTicks", 20, 10, 100);
+        SPEAR_OVERCHARGE_COOLDOWN_SCALE = b.comment("The factor on the cooldown of an overcharged ability (1.5 = half as long again).")
+                .defineInRange("spearOverchargeCooldownScale", 1.5, 1.0, 3.0);
+        SPEAR_HEART_COOLDOWN_CUT = b.comment("With the Heart of the End bound: the share taken off every ability's cooldown (0.25 = a quarter).")
+                .defineInRange("spearHeartCooldownCut", 0.25, 0.0, 0.5);
+        SPEAR_LIFE_STEAL = b.comment("With the Heart of the End bound: the share of the spear's damage that heals its holder (0.1 = a tenth).")
+                .defineInRange("spearLifeSteal", 0.10, 0.0, 0.5);
+        SPEAR_LIFE_STEAL_CAP = b.comment("The most health life steal heals a holder in 2 seconds, in half-hearts (0 = no cap).")
+                .defineInRange("spearLifeStealCap", 0.0, 0.0, 40.0);
+        SPEAR_RELICS = b.comment("The spear's two relics, bound for good at a Sigil Altar: the Void Sigil (overcharge) and the Heart of the End",
+                "(shorter cooldowns, life steal). Off: neither relic does anything; what is bound stays bound (it is the spear's, in the ledger).")
+                .define("spearRelics", true);
         SPEAR_SLAM_COOLDOWN = b.comment("Seconds before the Sky Slam can be used again.").defineInRange("spearSlamCooldown", 12, 1, SpearReady.MAX_ABILITY_COOLDOWN_SECONDS);
         SPEAR_PVP_SCALE = b.comment("The factor on every spear ability's damage against another player (0.7 = 30 percent less).")
                 .defineInRange("spearPvpScale", 0.7, 0.0, 2.0);
@@ -456,6 +497,8 @@ public final class WakingConfig {
     private static final ModConfigSpec.BooleanValue SPEAR_ELEMENT_GLYPHS;
     private static final ModConfigSpec.BooleanValue SPEAR_ELEMENT_HALOS;
     private static final ModConfigSpec.BooleanValue SIGIL_RITE_CAMERA;
+    private static final ModConfigSpec.BooleanValue SPEAR_CHARGE_RING;
+    private static final ModConfigSpec.BooleanValue SPEAR_CHARGE_MARKERS;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -504,6 +547,11 @@ public final class WakingConfig {
         SIGIL_RITE_CAMERA = b.comment("During the binding ritual at a Sigil Altar, let the camera slowly orbit the altar at 4 blocks instead of staying in your own view",
                 "(own view, a slight zoom and a faint rumble). spearScreenEffects also switches the zoom and the rumble off.")
                 .define("sigilRiteCamera", false);
+        SPEAR_CHARGE_RING = b.comment("The ring round the crosshair that fills while you charge the Titan's Void Spear.")
+                .define("spearChargeRing", true);
+        SPEAR_CHARGE_MARKERS = b.comment("While you charge the spear: the markers that show where the dash will end, what the chain will hook",
+                "and how far the volley and the rift will reach.")
+                .define("spearChargeMarkers", true);
         b.pop();
         CLIENT_SPEC = b.build();
     }
@@ -831,6 +879,16 @@ public final class WakingConfig {
         return CLIENT_SPEC.isLoaded() && SIGIL_RITE_CAMERA.get();
     }
 
+    /** Client: the charge ring round the crosshair (default on). */
+    public static boolean spearChargeRing() {
+        return CLIENT_SPEC.isLoaded() ? SPEAR_CHARGE_RING.get() : true;
+    }
+
+    /** Client: the charge markers (the dash's end, the chain's target, the volley's and the rift's reach; default on). */
+    public static boolean spearChargeMarkers() {
+        return CLIENT_SPEC.isLoaded() ? SPEAR_CHARGE_MARKERS.get() : true;
+    }
+
     /** Client: the spear's flashes and soft glows drawn smooth (off: in pixel steps, the default). */
     public static boolean spearSmoothGlow() {
         return CLIENT_SPEC.isLoaded() && SPEAR_SMOOTH_GLOW.get();
@@ -953,6 +1011,72 @@ public final class WakingConfig {
 
     public static int spearSlamCooldown() {
         return loaded() ? SPEAR_SLAM_COOLDOWN.get() : 12;
+    }
+
+    // ---- round 3: the charge, the combos and the relics (plan 3 section 3.14) ----------------------------------------
+
+    /** Ticks held for a full charge. */
+    public static int spearFullChargeTicks() {
+        return loaded() ? SPEAR_FULL_CHARGE_TICKS.get() : 60;
+    }
+
+    /** The holder's walking speed while charging, as a share of walking. */
+    public static double spearChargeMoveSpeed() {
+        return loaded() ? SPEAR_CHARGE_MOVE_SPEED.get() : 0.5;
+    }
+
+    public static double spearDashRangeFull() {
+        return loaded() ? SPEAR_DASH_RANGE_FULL.get() : 40.0;
+    }
+
+    public static double spearChainRangeFull() {
+        return loaded() ? SPEAR_CHAIN_RANGE_FULL.get() : 64.0;
+    }
+
+    public static int spearVolleysFull() {
+        return loaded() ? SPEAR_VOLLEYS_FULL.get() : 4;
+    }
+
+    public static double spearVolleyRangeFull() {
+        return loaded() ? SPEAR_VOLLEY_RANGE_FULL.get() : 60.0;
+    }
+
+    public static double spearRiftRangeFull() {
+        return loaded() ? SPEAR_RIFT_RANGE_FULL.get() : 150.0;
+    }
+
+    /** Seconds of the combo window after an ability (0 = none). */
+    public static double spearComboSeconds() {
+        return loaded() ? SPEAR_COMBO_SECONDS.get() : 1.5;
+    }
+
+    /** Ticks past full charge an overcharge needs (with the Void Sigil). */
+    public static int spearOverchargeTicks() {
+        return loaded() ? SPEAR_OVERCHARGE_TICKS.get() : 20;
+    }
+
+    public static double spearOverchargeCooldownScale() {
+        return loaded() ? SPEAR_OVERCHARGE_COOLDOWN_SCALE.get() : 1.5;
+    }
+
+    /** The share the Heart of the End takes off every cooldown. */
+    public static double spearHeartCooldownCut() {
+        return loaded() ? SPEAR_HEART_COOLDOWN_CUT.get() : 0.25;
+    }
+
+    /** The share of the spear's damage the Heart of the End heals its holder. */
+    public static double spearLifeSteal() {
+        return loaded() ? SPEAR_LIFE_STEAL.get() : 0.10;
+    }
+
+    /** The most HP life steal heals in 40 ticks (0 = no cap). */
+    public static double spearLifeStealCap() {
+        return loaded() ? SPEAR_LIFE_STEAL_CAP.get() : 0.0;
+    }
+
+    /** Whether the relics work at all; false with no config loaded, like every switch that turns something on for others. */
+    public static boolean spearRelics() {
+        return loaded() && SPEAR_RELICS.get();
     }
 
     /** The factor on the abilities' damage against another player. */

@@ -203,7 +203,112 @@ public final class ConfigCheck {
             throw new AssertionError("a sigil setting with no config loaded is not its default");
         }
         System.out.println("config: sigil keys " + sigils.length + " OK");
+        round3a1(server, client, empty, emptyClient);
         System.out.println("config: OK");
+    }
+
+    /**
+     * Round 3, R3a1 (plan 3 sections 3.14 and 4.2): the charge, combo and relic keys in [titan] and the two charge display keys in the
+     * client's [spear]; each default on a corrected empty file, each range kept at both ends and enforced just outside, the defaults with no
+     * config loaded (spearRelics off), the cooldown rule on those defaults, and every key's two lang lines.
+     */
+    private static void round3a1(List<String> server, List<String> client, com.electronwill.nightconfig.core.CommentedConfig empty,
+                                 com.electronwill.nightconfig.core.CommentedConfig emptyClient) {
+        Object[][] keys = {
+                // path, default, min, max
+                {"titan.spearFullChargeTicks", 60, 20, 200},
+                {"titan.spearChargeMoveSpeed", 0.5, 0.2, 1.0},
+                {"titan.spearDashRangeFull", 40.0, 8.0, 64.0},
+                {"titan.spearChainRangeFull", 64.0, 20.0, 96.0},
+                {"titan.spearVolleysFull", 4, 1, 6},
+                {"titan.spearVolleyRangeFull", 60.0, 20.0, 96.0},
+                {"titan.spearRiftRangeFull", 150.0, 25.0, 160.0},
+                {"titan.spearComboSeconds", 1.5, 0.0, 5.0},
+                {"titan.spearOverchargeTicks", 20, 10, 100},
+                {"titan.spearOverchargeCooldownScale", 1.5, 1.0, 3.0},
+                {"titan.spearHeartCooldownCut", 0.25, 0.0, 0.5},
+                {"titan.spearLifeSteal", 0.10, 0.0, 0.5},
+                {"titan.spearLifeStealCap", 0.0, 0.0, 40.0},
+                {"titan.spearRelics", Boolean.TRUE, null, null},
+        };
+        for (Object[] k : keys) {
+            String path = (String) k[0];
+            if (!server.contains(path)) throw new AssertionError("missing: " + path);
+            if (!k[1].equals(empty.get(path))) throw new AssertionError("an empty config was corrected to " + path + " = " + empty.get(path) + ", not " + k[1]);
+            if (k[2] == null) continue;
+            for (Object end : new Object[]{k[2], k[3]}) {
+                com.electronwill.nightconfig.core.CommentedConfig c = com.electronwill.nightconfig.core.CommentedConfig.inMemory();
+                WakingConfig.SPEC.correct(c);
+                c.set(path, end);
+                WakingConfig.SPEC.correct(c);
+                if (!end.equals(c.get(path))) throw new AssertionError(path + " does not keep its own end " + end + ": " + c.get(path));
+            }
+            Object below = k[2] instanceof Integer i ? (Object) (i - 1) : (Object) ((Double) k[2] - 0.05);
+            Object above = k[3] instanceof Integer i ? (Object) (i + 1) : (Object) ((Double) k[3] + 0.05);
+            for (Object out : new Object[]{below, above}) {
+                com.electronwill.nightconfig.core.CommentedConfig c = com.electronwill.nightconfig.core.CommentedConfig.inMemory();
+                WakingConfig.SPEC.correct(c);
+                c.set(path, out);
+                WakingConfig.SPEC.correct(c);
+                double got = ((Number) c.get(path)).doubleValue();
+                if (got < ((Number) k[2]).doubleValue() || got > ((Number) k[3]).doubleValue() || got == ((Number) out).doubleValue()) {
+                    throw new AssertionError(path + " took " + out + " (outside its range): " + c.get(path));
+                }
+            }
+        }
+        // the largest minimum charge is 12 (the Slam): a full charge at or below it would leave no span to charge across
+        int largestMin = 0;
+        for (me.lovkar.wakingworld.titanspear.Ability a : me.lovkar.wakingworld.titanspear.Ability.values()) largestMin = Math.max(largestMin, a.minCharge());
+        if (largestMin != 12 || (Integer) keys[0][1] <= largestMin || (Integer) keys[0][2] <= largestMin) {
+            throw new AssertionError("spearFullChargeTicks' default and minimum must be above the largest min charge " + largestMin);
+        }
+        // the combo window's maximum is SpearReady's
+        if (Math.round((Double) keys[7][3] * 20) != me.lovkar.wakingworld.titanspear.SpearReady.MAX_COMBO_TICKS) {
+            throw new AssertionError("spearComboSeconds' maximum is not SpearReady.MAX_COMBO_TICKS");
+        }
+        if ((Double) keys[12][1] != 0.0) throw new AssertionError("spearLifeStealCap's default must be 0 (no cap)");
+        // with no config loaded: the defaults, and the relics off
+        if (WakingConfig.spearFullChargeTicks() != 60 || WakingConfig.spearChargeMoveSpeed() != 0.5 || WakingConfig.spearDashRangeFull() != 40.0
+                || WakingConfig.spearChainRangeFull() != 64.0 || WakingConfig.spearVolleysFull() != 4 || WakingConfig.spearVolleyRangeFull() != 60.0
+                || WakingConfig.spearRiftRangeFull() != 150.0 || WakingConfig.spearComboSeconds() != 1.5 || WakingConfig.spearOverchargeTicks() != 20
+                || WakingConfig.spearOverchargeCooldownScale() != 1.5 || WakingConfig.spearHeartCooldownCut() != 0.25 || WakingConfig.spearLifeSteal() != 0.10
+                || WakingConfig.spearLifeStealCap() != 0.0) {
+            throw new AssertionError("a round 3 setting with no config loaded is not its default");
+        }
+        if (WakingConfig.spearRelics()) throw new AssertionError("spearRelics answered true with no config loaded");
+        // the cooldown rule on the unloaded defaults: Rift 8 s over + Heart = 180, a two-element Rift 200, a Chain miss 40, the combo 30 ticks
+        var rift = me.lovkar.wakingworld.titanspear.Ability.RIFT;
+        if (me.lovkar.wakingworld.titanspear.SpearCooldowns.total(rift, 0, true, true, false) != 180
+                || me.lovkar.wakingworld.titanspear.SpearCooldowns.total(rift, 0b11, false, false, false) != 200
+                || me.lovkar.wakingworld.titanspear.SpearCooldowns.total(rift, 0, false, false, false) != 160
+                || me.lovkar.wakingworld.titanspear.SpearCooldowns.total(me.lovkar.wakingworld.titanspear.Ability.CHAIN, 0, false, false, true) != 40
+                || me.lovkar.wakingworld.titanspear.SpearCooldowns.comboTicks(WakingConfig.spearComboSeconds()) != 30) {
+            throw new AssertionError("SpearCooldowns.total on the defaults: over + Heart " + me.lovkar.wakingworld.titanspear.SpearCooldowns.total(rift, 0, true, true, false)
+                    + ", dual " + me.lovkar.wakingworld.titanspear.SpearCooldowns.total(rift, 0b11, false, false, false));
+        }
+        // the client's two charge display keys, on
+        for (String path : new String[]{"spear.spearChargeRing", "spear.spearChargeMarkers"}) {
+            if (!client.contains(path)) throw new AssertionError("missing: " + path);
+            if (!Boolean.TRUE.equals(emptyClient.get(path))) throw new AssertionError("an empty client config was corrected to " + path + " = " + emptyClient.get(path));
+        }
+        if (!WakingConfig.spearChargeRing() || !WakingConfig.spearChargeMarkers()) throw new AssertionError("a charge display setting with no config loaded is not on");
+        // every key has its configuration line and its tooltip in en_us.json
+        com.google.gson.JsonObject lang;
+        try (java.io.Reader r = java.nio.file.Files.newBufferedReader(java.nio.file.Path.of("resources/assets/wakingworld/lang/en_us.json"))) {
+            lang = com.google.gson.JsonParser.parseReader(r).getAsJsonObject();
+        } catch (java.io.IOException e) {
+            throw new AssertionError("en_us.json: " + e);
+        }
+        List<String> names = new ArrayList<>();
+        for (Object[] k : keys) names.add(((String) k[0]).substring("titan.".length()));
+        names.add("spearChargeRing");
+        names.add("spearChargeMarkers");
+        for (String name : names) {
+            for (String key : new String[]{"wakingworld.configuration." + name, "wakingworld.configuration." + name + ".tooltip"}) {
+                if (!lang.has(key) || lang.get(key).getAsString().isBlank()) throw new AssertionError("en_us.json has no " + key);
+            }
+        }
+        System.out.println("config: round 3 keys " + keys.length + " + 2 client, unloaded defaults, cooldown rule and lang OK");
     }
 
     private static List<String> walk(UnmodifiableConfig config) {

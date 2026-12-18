@@ -116,17 +116,71 @@ public final class WakingNet {
     }
 
     /**
+     * Client -> server (round 3 plan 3.1): how many ticks the holder's client held the Titan spear it is about to release. Sent in the client
+     * tick before the release, so it reaches the server before vanilla's release packet; the server reconciles it with its own count.
+     */
+    public record SpearChargeReport(int held) implements CustomPacketPayload {
+        public static final Type<SpearChargeReport> TYPE = new Type<>(id("spear_charge_report"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SpearChargeReport> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, SpearChargeReport::held, SpearChargeReport::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Client -> server (round 3 plan 3.3): a use of the Titan spear in the main hand fires {@code ability} (0-4, what the client shows), and
+     * whether the client claims a combo. Sent before vanilla's use packet; the server checks everything.
+     */
+    public record SpearUseIntent(byte ability, boolean combo) implements CustomPacketPayload {
+        public static final Type<SpearUseIntent> TYPE = new Type<>(id("spear_use_intent"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SpearUseIntent> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BYTE, SpearUseIntent::ability, ByteBufCodecs.BOOL, SpearUseIntent::combo, SpearUseIntent::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Client -> server (round 3 plan 3.4): the holder cancelled the charge in his hand (the wheel key while charging). */
+    public record SpearChargeCancel() implements CustomPacketPayload {
+        public static final Type<SpearChargeCancel> TYPE = new Type<>(id("spear_charge_cancel"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SpearChargeCancel> CODEC = StreamCodec.unit(new SpearChargeCancel());
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Client -> server (round 3 plan 3.7): begin binding relic {@code relic} (0 the Void Sigil, 1 the Heart of the End) at the Sigil Altar. */
+    public record RelicBegin(byte relic) implements CustomPacketPayload {
+        public static final Type<RelicBegin> TYPE = new Type<>(id("relic_begin"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RelicBegin> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BYTE, RelicBegin::relic, RelicBegin::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
      * Server -> client, to the holder alone (sigil plan 5.6): the screen's state. {@code mode} is {@link #SIGIL_OPEN}, {@link #SIGIL_REFRESH}
      * or {@link #SIGIL_CLOSE} (OPEN shows the screen: at the open, after the settle, after a refused Begin and after a broken ritual whose
      * session goes on; REFRESH updates a screen; CLOSE ends the session); {@code socketed} and {@code assign} are the ledger's (the {@code SpearSigils} bits), {@code unlocked} the
-     * ability mask, {@code calmLeft} the ticks before elements may be moved, {@code altar} the altar he kneels at.
+     * ability mask, {@code calmLeft} the ticks before elements may be moved, {@code altar} the altar he kneels at, {@code relics} the ledger's
+     * relics (round 3 plan 3.7: bit 0 the Void Sigil, bit 1 the Heart of the End).
      */
-    public record SigilState(byte mode, int socketed, int assign, int unlocked, int calmLeft, BlockPos altar) implements CustomPacketPayload {
+    public record SigilState(byte mode, int socketed, int assign, int unlocked, int calmLeft, BlockPos altar, int relics) implements CustomPacketPayload {
         public static final Type<SigilState> TYPE = new Type<>(id("sigil_state"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, SigilState> CODEC = StreamCodec.composite(
+        public static final StreamCodec<RegistryFriendlyByteBuf, SigilState> CODEC = net.neoforged.neoforge.network.codec.NeoForgeStreamCodecs.composite(
                 ByteBufCodecs.BYTE, SigilState::mode, ByteBufCodecs.VAR_INT, SigilState::socketed, ByteBufCodecs.VAR_INT, SigilState::assign,
                 ByteBufCodecs.VAR_INT, SigilState::unlocked, ByteBufCodecs.VAR_INT, SigilState::calmLeft,
-                BlockPos.STREAM_CODEC, SigilState::altar, SigilState::new);
+                BlockPos.STREAM_CODEC, SigilState::altar, ByteBufCodecs.VAR_INT, SigilState::relics, SigilState::new);
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -416,7 +470,8 @@ public final class WakingNet {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("1");
+        // "2" since round 3 (plan 3.10): a client from before it is refused at login with NeoForge's version message, not halfway in
+        PayloadRegistrar registrar = event.registrar("2");
         registrar.playToServer(RequestVoice.TYPE, RequestVoice.CODEC, WakingNet::handleRequestVoice);
         registrar.playToClient(VoiceData.TYPE, VoiceData.CODEC, (p, ctx) -> WakingWorld.hooks.voiceData(p.id(), p.status(), p.index(), p.total(), p.data()));
         registrar.playToClient(OpenLetter.TYPE, OpenLetter.CODEC, (p, ctx) -> {
@@ -435,6 +490,14 @@ public final class WakingNet {
         registrar.playToServer(SigilCancel.TYPE, SigilCancel.CODEC,
                 (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.titanspear.sigil.SigilSessions.cancel(sp); });
         registrar.playToClient(SigilState.TYPE, SigilState.CODEC, (p, ctx) -> WakingWorld.hooks.sigilState(p));
+        registrar.playToServer(SpearChargeReport.TYPE, SpearChargeReport.CODEC,
+                (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) chargeReport(sp, p.held()); });
+        registrar.playToServer(SpearUseIntent.TYPE, SpearUseIntent.CODEC,
+                (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) useIntent(sp, p.ability(), p.combo()); });
+        registrar.playToServer(SpearChargeCancel.TYPE, SpearChargeCancel.CODEC,
+                (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) chargeCancel(sp); });
+        registrar.playToServer(RelicBegin.TYPE, RelicBegin.CODEC,
+                (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) relicBegin(sp, p.relic()); });
         registrar.playToClient(me.lovkar.wakingworld.titanspear.SpearFx.TYPE, me.lovkar.wakingworld.titanspear.SpearFx.CODEC,
                 (p, ctx) -> WakingWorld.hooks.spearFx(p));
         registrar.playToClient(HandoverOpen.TYPE, HandoverOpen.CODEC,
@@ -467,6 +530,52 @@ public final class WakingNet {
         registrar.playToServer(RequestAtlas.TYPE, RequestAtlas.CODEC, (p, ctx) -> {
             if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.land.Lands.sendAtlas(sp);
         });
+    }
+
+    // ---- round 3's client -> server payloads (plan 3.10): the handlers store or only log until their chunks fill them ---------------
+
+    /** Server: a holder's charge report, kept only while he is using a Titan spear (clamped to the use's length) for its release to take. */
+    public static void chargeReport(ServerPlayer player, int held) {
+        if (!player.isUsingItem() || !(player.getUseItem().getItem() instanceof me.lovkar.wakingworld.item.TitanSpearItem)) return;
+        int h = Math.max(0, Math.min(me.lovkar.wakingworld.item.TitanSpearItem.USE_DURATION, held));
+        me.lovkar.wakingworld.titanspear.SpearChargeReports.put(player.getUUID(), h, me.lovkar.wakingworld.titanspear.TitanSpears.now(player.server));
+    }
+
+    /** Server: a use intent, kept for the combo chunk (R3c) when its ability is 0-4; anything else is dropped. */
+    public static void useIntent(ServerPlayer player, int ability, boolean combo) {
+        if (ability < 0 || ability >= me.lovkar.wakingworld.titanspear.Ability.COUNT) return;
+        me.lovkar.wakingworld.titanspear.TitanSpears.putIntent(player.getUUID(), ability, combo, me.lovkar.wakingworld.titanspear.TitanSpears.now(player.server));
+    }
+
+    /** Server: a cancelled charge. Only logged until the cancel chunk (R3g) fills it. */
+    public static void chargeCancel(ServerPlayer player) {
+        WakingWorld.LOGGER.debug("spear charge cancel from {} (not handled yet)", player.getScoreboardName());
+    }
+
+    /** Server: a relic binding asked for. Only checked (0-1) and logged until the relic chunk (R3d) fills it. */
+    public static void relicBegin(ServerPlayer player, int relic) {
+        if (relic < 0 || relic > 1) return;
+        WakingWorld.LOGGER.debug("relic {} binding asked by {} (not handled yet)", relic, player.getScoreboardName());
+    }
+
+    /** Client: how many ticks I held the Titan spear I am about to release (plan 3 section 3.1). */
+    public static void sendChargeReport(int held) {
+        PacketDistributor.sendToServer(new SpearChargeReport(held));
+    }
+
+    /** Client: the use I am starting fires ability {@code ability} (0-4); {@code combo} is my combo claim (plan 3 section 3.3). */
+    public static void sendUseIntent(int ability, boolean combo) {
+        PacketDistributor.sendToServer(new SpearUseIntent((byte) ability, combo));
+    }
+
+    /** Client: I cancelled the charge in my hand (plan 3 section 3.4). */
+    public static void sendChargeCancel() {
+        PacketDistributor.sendToServer(new SpearChargeCancel());
+    }
+
+    /** Client: bind relic {@code relic} (0 the Void Sigil, 1 the Heart of the End) at the altar I kneel at (plan 3 section 3.7). */
+    public static void sendRelicBegin(int relic) {
+        PacketDistributor.sendToServer(new RelicBegin((byte) relic));
     }
 
     /** Client: offer the spear in my hand to {@code target} for {@code price} Ink; the server checks everything. */
@@ -513,22 +622,65 @@ public final class WakingNet {
     public record SigilStateSent(java.util.UUID to, SigilState state) {
     }
 
+    /** How far a spear effect is seen: every player within this many blocks of its place (or of either end of a span). */
+    public static final double SPEAR_FX_RANGE = 96.0;
+
     /**
      * Server: tells every player within 96 blocks of {@code fx.a()} to play a spear effect (plan 2 section 2.4). {@code mask} is the
      * elements of the cast (0 for none): it goes into the top bits of the seed ({@link me.lovkar.wakingworld.titanspear.SpearFx#tag}), so
-     * every send says what element it is, and there is no send without one.
+     * every send says what element it is, and there is no send without one. Not overcharged.
      */
     public static void sendSpearFx(net.minecraft.server.level.ServerLevel level, me.lovkar.wakingworld.titanspear.SpearFx fx, int mask) {
-        me.lovkar.wakingworld.titanspear.SpearFx tagged = fx.withSeed(me.lovkar.wakingworld.titanspear.SpearFx.tag(fx.seed(), mask));
-        if (sentForTest != null) sentForTest.add(tagged);
-        PacketDistributor.sendToPlayersNear(level, null, tagged.a().x, tagged.a().y, tagged.a().z, 96.0, tagged);
+        me.lovkar.wakingworld.titanspear.SpearFx tagged = fx.withSeed(me.lovkar.wakingworld.titanspear.SpearFx.tag(fx.seed(), mask, false));
+        near(level, tagged);
+    }
+
+    /** Server: {@link #sendSpearFx(net.minecraft.server.level.ServerLevel, me.lovkar.wakingworld.titanspear.SpearFx, int)}, with the overcharge bit when {@code over} (round 3 plan 3.7). */
+    public static void sendSpearFx(net.minecraft.server.level.ServerLevel level, me.lovkar.wakingworld.titanspear.SpearFx fx, int mask, boolean over) {
+        me.lovkar.wakingworld.titanspear.SpearFx tagged = fx.withSeed(me.lovkar.wakingworld.titanspear.SpearFx.tag(fx.seed(), mask, over));
+        near(level, tagged);
     }
 
     /** Server: one spear effect for one player only (the holder's own ABORT, plan 2 section 2.4), tagged like {@link #sendSpearFx}. */
     public static void sendSpearFxTo(net.minecraft.server.level.ServerPlayer player, me.lovkar.wakingworld.titanspear.SpearFx fx, int mask) {
-        me.lovkar.wakingworld.titanspear.SpearFx tagged = fx.withSeed(me.lovkar.wakingworld.titanspear.SpearFx.tag(fx.seed(), mask));
+        me.lovkar.wakingworld.titanspear.SpearFx tagged = fx.withSeed(me.lovkar.wakingworld.titanspear.SpearFx.tag(fx.seed(), mask, false));
+        one(player, tagged);
+    }
+
+    /** Server: one spear effect for one player only, with the overcharge bit when {@code over}. */
+    public static void sendSpearFxTo(net.minecraft.server.level.ServerPlayer player, me.lovkar.wakingworld.titanspear.SpearFx fx, int mask, boolean over) {
+        me.lovkar.wakingworld.titanspear.SpearFx tagged = fx.withSeed(me.lovkar.wakingworld.titanspear.SpearFx.tag(fx.seed(), mask, over));
+        one(player, tagged);
+    }
+
+    /**
+     * Server (round 3 plan 3.1): a spear effect that spans from {@code a} to {@code b} (a long dash, a chain, a volley's reach), for every
+     * player in the level within 96 blocks of either end, so a 64-block chain is seen from its target's end too. Tagged like the others.
+     */
+    public static void sendSpearFxSpan(net.minecraft.server.level.ServerLevel level, me.lovkar.wakingworld.titanspear.SpearFx fx,
+                                       net.minecraft.world.phys.Vec3 a, net.minecraft.world.phys.Vec3 b, int mask, boolean over) {
+        me.lovkar.wakingworld.titanspear.SpearFx tagged = fx.withSeed(me.lovkar.wakingworld.titanspear.SpearFx.tag(fx.seed(), mask, over));
+        span(level, tagged, a, b);
+    }
+
+    // the three ways out, each fed an already tagged effect; their names do not start with sendSpearFx, so every public send tags itself
+
+    private static void near(net.minecraft.server.level.ServerLevel level, me.lovkar.wakingworld.titanspear.SpearFx tagged) {
+        if (sentForTest != null) sentForTest.add(tagged);
+        PacketDistributor.sendToPlayersNear(level, null, tagged.a().x, tagged.a().y, tagged.a().z, SPEAR_FX_RANGE, tagged);
+    }
+
+    private static void one(net.minecraft.server.level.ServerPlayer player, me.lovkar.wakingworld.titanspear.SpearFx tagged) {
         if (sentForTest != null) sentForTest.add(tagged);
         PacketDistributor.sendToPlayer(player, tagged);
+    }
+
+    private static void span(net.minecraft.server.level.ServerLevel level, me.lovkar.wakingworld.titanspear.SpearFx tagged,
+                             net.minecraft.world.phys.Vec3 a, net.minecraft.world.phys.Vec3 b) {
+        if (sentForTest != null) sentForTest.add(tagged);
+        for (ServerPlayer p : level.players()) {
+            if (me.lovkar.wakingworld.titanspear.SpearFx.spanReaches(p.position(), a, b, SPEAR_FX_RANGE)) PacketDistributor.sendToPlayer(p, tagged);
+        }
     }
 
     /** Server: the sigil screen's state for the holder alone (sigil plan 5.6). */

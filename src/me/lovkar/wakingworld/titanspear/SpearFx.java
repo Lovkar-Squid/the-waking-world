@@ -17,6 +17,19 @@ import net.minecraft.world.phys.Vec3;
  * holder's own client ignores its own start kinds (it played them at once) except {@link #CHAIN_THROW},
  * {@link #SLAM_IMPACT} and {@link #ABORT}.</p>
  *
+ * <p>The seed (round 3 plan 3.7, 3.10): its low 57 bits are the effect's own random seed, bit 57 ({@link #OVER_BIT}) says the use was
+ * overcharged, and the top six bits are the elements of the cast ({@link #MASK_SHIFT}). Only {@link #tag} sets them, inside every
+ * {@code WakingNet.sendSpearFx*}.</p>
+ *
+ * <p>The layouts round 3 adds (each kind keeps its round-2 fields; the chunks named fill them):</p>
+ * <ul>
+ *   <li>{@link #CHAIN_THROW}: {@code ticks[1] = round(1000 f)}, the charge fraction of the throw (R3b);</li>
+ *   <li>{@link #DASH}: {@code ticks = {dashTicks, round(1000 f)}} (R3b);</li>
+ *   <li>{@link #SLAM_IMPACT}: {@code ids[0] = water ? 1 : 0} (R3e);</li>
+ *   <li>{@link #SOUL}: {@code a} = the holder, {@code ids} = up to 5 victims, {@code ticks} = 0 for a hit or 1 for a kill, one per id (R3d);</li>
+ *   <li>{@link #CHAIN_GROUP}: {@code ids} = the extra targets of an overcharged chain, {@code ticks = {hookTick}} (R3e).</li>
+ * </ul>
+ *
  * @param kind     one of the kind constants below
  * @param entityId the entity the effect is about (the holder, a target, a spear), or -1
  * @param a        the first point (a start, a place)
@@ -33,10 +46,17 @@ public record SpearFx(byte kind, int entityId, Vec3 a, Vec3 b, int[] ids, int[] 
             /** The statuses a cast landed (up to 5 targets, with their durations); a = the cast's place. */
             ELEMENT_APPLY = 13,
             /** A sigil ritual that broke: never the ability {@link #ABORT}, which the holder's motion prediction reacts to. */
-            SOCKET_ABORT = 14;
+            SOCKET_ABORT = 14,
+            /** Life steal (round 3 plan 3.8): the souls torn from up to five victims fly to the holder. */
+            SOUL = 15,
+            /** An overcharged chain's group (round 3 plan 3.7): thinner chains from the hook to the extra targets. */
+            CHAIN_GROUP = 16;
     /** The bits of {@code seed} the element mask takes: the top six. */
     public static final int MASK_SHIFT = 58;
-    private static final long SEED_BITS = (1L << MASK_SHIFT) - 1L;
+    /** The bit of {@code seed} that says the use was overcharged (round 3 plan 3.7). */
+    public static final int OVER_BIT = 57;
+    /** The effect's own random part of the seed: the low 57 bits. */
+    private static final long SEED_BITS = (1L << OVER_BIT) - 1L;
     /** The most ids or ticks one payload carries. */
     public static final int MAX_LIST = 5;
 
@@ -80,11 +100,30 @@ public record SpearFx(byte kind, int entityId, Vec3 a, Vec3 b, int[] ids, int[] 
     }
 
     /**
-     * The seed with the elements of the cast in its top six bits (sigil plan 7): the low 58 bits are the effect's own random seed and
-     * keep their value, so a cast with no elements reads as 0 and draws what it always drew. Every send goes through this.
+     * The seed with the elements of the cast in its top six bits (sigil plan 7), not overcharged: the low 57 bits are the effect's own
+     * random seed and keep their value, so a cast with no elements reads as 0 and draws what it always drew.
      */
     public static long tag(long seed, int mask) {
-        return (seed & SEED_BITS) | ((long) (mask & 63) << MASK_SHIFT);
+        return tag(seed, mask, false);
+    }
+
+    /**
+     * The seed with the elements of the cast in its top six bits and, when {@code over}, the overcharge bit 57 (round 3 plan 3.7): the low
+     * 57 bits are the effect's own random seed and keep their value. Every send goes through this.
+     */
+    public static long tag(long seed, int mask, boolean over) {
+        return (seed & SEED_BITS) | (over ? 1L << OVER_BIT : 0L) | ((long) (mask & 63) << MASK_SHIFT);
+    }
+
+    /** Whether a tagged seed says the use was overcharged. */
+    public static boolean isOver(long seed) {
+        return ((seed >>> OVER_BIT) & 1L) != 0L;
+    }
+
+    /** Whether {@code p} is within {@code r} blocks of {@code a} or of {@code b}: who sees an effect that spans from one to the other. */
+    public static boolean spanReaches(Vec3 p, Vec3 a, Vec3 b, double r) {
+        double rr = r * r;
+        return p.distanceToSqr(a) <= rr || p.distanceToSqr(b) <= rr;
     }
 
     /** The element mask a tagged seed carries. */

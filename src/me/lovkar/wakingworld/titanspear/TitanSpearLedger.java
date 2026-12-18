@@ -1,5 +1,7 @@
 package me.lovkar.wakingworld.titanspear;
 
+import com.mojang.serialization.Codec;
+import io.netty.buffer.ByteBuf;
 import me.lovkar.wakingworld.titanspear.sigil.SpearSigils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -7,6 +9,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
 
@@ -95,7 +99,10 @@ public final class TitanSpearLedger extends SavedData {
     /** How many hand-overs a copy remembers. */
     public static final int TRANSFERS_KEPT = 16;
 
-    /** One sigil bound to a copy (sigil plan 6): when (game time), which element (0-5) and whose spear it was then. */
+    /**
+     * One sigil or relic bound to a copy (sigil plan 6, round 3 plan 3.7): when (game time), what (0-5 an element; 6 the Void Sigil, 7 the
+     * Heart of the End) and whose spear it was then.
+     */
     public record SigEntry(long time, int element, UUID holder) {
         CompoundTag save() {
             CompoundTag t = new CompoundTag();
@@ -112,6 +119,15 @@ public final class TitanSpearLedger extends SavedData {
 
     /** How many sigil bindings a copy remembers. */
     public static final int SIG_LOG_KEPT = 16;
+
+    /** The relics a copy can carry (round 3 plan 3.7), one bit each: the Void Sigil (overcharge) and the Heart of the End. */
+    public static final int RELIC_VOID = 1, RELIC_HEART = 2, RELIC_MASK = RELIC_VOID | RELIC_HEART;
+    /**
+     * The codecs of the stack's relic mirror ({@code WakingComponents.TITAN_SPEAR_RELICS}): kept here, where the headless check can load
+     * them. A plain int, so a bad value never voids the stack; the ledger masks what it reads.
+     */
+    public static final Codec<Integer> RELICS_CODEC = Codec.INT;
+    public static final StreamCodec<ByteBuf, Integer> RELICS_STREAM_CODEC = ByteBufCodecs.VAR_INT;
 
     /** One copy of the spear, as the ledger knows it. */
     public static final class Copy {
@@ -162,6 +178,11 @@ public final class TitanSpearLedger extends SavedData {
         private int sigAssign;
         /** The last {@link #SIG_LOG_KEPT} bindings, oldest first. */
         private final List<SigEntry> sigLog = new ArrayList<>();
+        /**
+         * The relics bound for good ({@link #RELIC_VOID}, {@link #RELIC_HEART}): kept apart from the sigils, so no sigil change can reset
+         * them. Written only by {@link TitanSpearLedger#setRelics}.
+         */
+        private int relics;
 
         Copy(boolean limited, int n, int cap, UUID owner, String ownerName, long claimedGameTime, long claimedDay, long token,
              State state, long deliverAfter, UUID holder, String holderName) {
@@ -347,6 +368,15 @@ public final class TitanSpearLedger extends SavedData {
             return Collections.unmodifiableList(sigLog);
         }
 
+        /** The relics bound to the copy: bit 0 the Void Sigil, bit 1 the Heart of the End. */
+        public int relics() {
+            return relics;
+        }
+
+        void setRelics(int relics) {
+            this.relics = relics & RELIC_MASK;
+        }
+
         void setSigils(SpearSigils s) {
             this.sigSocketed = s.socketed();
             this.sigAssign = s.assign();
@@ -450,6 +480,7 @@ public final class TitanSpearLedger extends SavedData {
             m.put("sigSocketed", sigSocketed);
             m.put("sigAssign", sigAssign);
             m.put("sigLog", List.copyOf(sigLog));
+            m.put("relics", relics);
             return m;
         }
 
@@ -500,6 +531,7 @@ public final class TitanSpearLedger extends SavedData {
                 for (SigEntry x : sigLog) list.add(x.save());
                 t.put("SigLog", list);
             }
+            if (relics != 0) t.putInt("Relics", relics);
             return t;
         }
 
@@ -549,6 +581,7 @@ public final class TitanSpearLedger extends SavedData {
             for (int i = 0; i < sigs.size(); i++) c.sigLog.add(SigEntry.load(sigs.getCompound(i)));
             while (c.sigLog.size() > SIG_LOG_KEPT) c.sigLog.remove(0);
             c.sanitizeSigils();
+            c.relics = t.getInt("Relics") & RELIC_MASK;                          // a ledger from before round 3 has none
             return c;
         }
     }
@@ -763,6 +796,15 @@ public final class TitanSpearLedger extends SavedData {
     /** Writes what a copy carries (a socketed element, a move). Saved by the caller. */
     public void setSigils(Copy c, SpearSigils sigils) {
         c.setSigils(sigils.sanitize(c.unlocked));
+        setDirty();
+    }
+
+    /**
+     * Writes the relics a copy carries (round 3 plan 3.7; {@code TitanSpears.bindRelic} is its one caller). Only the two relic bits are
+     * kept. Saved by the caller.
+     */
+    public void setRelics(Copy c, int relics) {
+        c.setRelics(relics);
         setDirty();
     }
 

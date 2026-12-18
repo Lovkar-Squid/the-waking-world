@@ -55,6 +55,13 @@ public class HeadlessCheck {
         checkSigilAltar();
         checkSigils();
         checkSigilClient();
+        round3a1();
+        round3b();
+        round3c();
+        round3d();
+        round3e();
+        round3f();
+        round3g();
         System.out.println("OK");
     }
 
@@ -1834,11 +1841,11 @@ public class HeadlessCheck {
         for (int i = 0; i < 2000; i++) {
             long seed = rnd.nextLong();
             sigExpect(me.lovkar.wakingworld.titanspear.SpearFx.elementsOf(me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, 0)) == 0
-                    && (me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, 0) & ((1L << 58) - 1)) == (seed & ((1L << 58) - 1))
+                    && (me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, 0) & ((1L << 57) - 1)) == (seed & ((1L << 57) - 1))
                     && me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, 0) >= 0L, "tag with mask 0");
             int mask = rnd.nextInt(256);
             long t = me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, mask);
-            sigExpect(me.lovkar.wakingworld.titanspear.SpearFx.elementsOf(t) == (mask & 63) && (t & ((1L << 58) - 1)) == (seed & ((1L << 58) - 1)), "tag with a mask");
+            sigExpect(me.lovkar.wakingworld.titanspear.SpearFx.elementsOf(t) == (mask & 63) && (t & ((1L << 57) - 1)) == (seed & ((1L << 57) - 1)), "tag with a mask");
         }
 
         // the ritual: phase starts in order, the commit twenty ticks before the end, the commit is its own phase
@@ -2129,7 +2136,7 @@ public class HeadlessCheck {
             cliExpect(me.lovkar.wakingworld.titanspear.sigil.SigilTimeline.spin(rise) == 0.0F && Math.abs(me.lovkar.wakingworld.titanspear.sigil.SigilTimeline.spin(rise + 10) - 40.0F) < 1.0E-4F
                     && me.lovkar.wakingworld.titanspear.sigil.SigilTimeline.spin(total) == me.lovkar.wakingworld.titanspear.sigil.SigilTimeline.spin(commit), "the ghost's spin is not 4 degrees a tick from the Rise to the commit");
             for (int mask = 0; mask < 64; mask++) {
-                for (long seed : new long[]{0L, 123456789L, (1L << 58) - 1L, Long.MIN_VALUE >>> 6}) {
+                for (long seed : new long[]{0L, 123456789L, (1L << 57) - 1L, Long.MIN_VALUE >>> 6}) {
                     me.lovkar.wakingworld.titanspear.SpearFx fx = me.lovkar.wakingworld.titanspear.SpearFx.of((byte) 0, -1, net.minecraft.world.phys.Vec3.ZERO, net.minecraft.world.phys.Vec3.ZERO,
                             me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, mask));
                     cliExpect(me.lovkar.wakingworld.client.fx.SpearFxClient.elementsOf(fx) == mask && me.lovkar.wakingworld.client.spear.ElementFx.elementsOf(fx) == mask, "a seed tagged " + mask + " reads back as " + me.lovkar.wakingworld.client.fx.SpearFxClient.elementsOf(fx));
@@ -2281,5 +2288,265 @@ public class HeadlessCheck {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("sigil client: " + effect.getClass().getSimpleName() + "." + field + ": " + e, e);
         }
+    }
+
+    // ---- round 3 (docs/PLAN-TITAN-SPEAR-3.md section 4.1); each chunk fills only its own method ----------------------------------
+
+    private static void r3Expect(boolean ok, String what) {
+        if (!ok) throw new IllegalStateException("round 3: " + what);
+    }
+
+    /** R3a1: the charge's rules, the report, SpearReady's new fields, the cooldowns, the relic codecs and the over bit (cases 1, 2, 8, 9, 10, 11). */
+    private static void round3a1() {
+        var rift = me.lovkar.wakingworld.titanspear.Ability.RIFT;
+        var dash = me.lovkar.wakingworld.titanspear.Ability.DASH;
+        var slam = me.lovkar.wakingworld.titanspear.Ability.SLAM;
+
+        // case 1: SpearCharge
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.COMBO_MIN_CHARGE == 2 && me.lovkar.wakingworld.titanspear.SpearCharge.CHARGE_TOLERANCE == 3
+                && me.lovkar.wakingworld.titanspear.SpearCharge.REPORT_MAX_AGE == 5, "the charge constants");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.minCharge(rift, false) == 10 && me.lovkar.wakingworld.titanspear.SpearCharge.minCharge(rift, true) == 2
+                && me.lovkar.wakingworld.titanspear.SpearCharge.minCharge(slam, false) == 12, "minCharge");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fraction(9, rift, false, 60) == -1.0F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(10, rift, false, 60) == 0.0F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(35, rift, false, 60) == 0.5F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(60, rift, false, 60) == 1.0F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(200, rift, false, 60) == 1.0F, "fraction: -1 below the minimum, 0 at it, 1 at full and beyond");
+        // in a combo the minimum is 2 and full comes as many ticks sooner as the minimum moved
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fraction(1, rift, true, 60) == -1.0F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(2, rift, true, 60) == 0.0F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(27, rift, true, 60) == 0.5F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(52, rift, true, 60) == 1.0F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(51, rift, true, 60) < 1.0F, "fraction in a combo");
+        // a full charge at or below the minimum never divides by zero or runs backwards
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fullPrime(slam, 5) == 13 && me.lovkar.wakingworld.titanspear.SpearCharge.fullPrime(slam, 60) == 60
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(12, slam, false, 12) == 0.0F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(13, slam, false, 5) == 1.0F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(12, slam, false, 0) == 0.0F, "a full charge at or below the minimum is guarded");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.overcharged(80, rift, false, 60, 20, true)
+                && !me.lovkar.wakingworld.titanspear.SpearCharge.overcharged(79, rift, false, 60, 20, true)
+                && !me.lovkar.wakingworld.titanspear.SpearCharge.overcharged(2000, rift, false, 60, 20, false)
+                && me.lovkar.wakingworld.titanspear.SpearCharge.overcharged(72, rift, true, 60, 20, true)
+                && !me.lovkar.wakingworld.titanspear.SpearCharge.overcharged(71, rift, true, 60, 20, true), "overcharged only with the Void Sigil and full + over held");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.moveScale(0.5) == 2.5F && me.lovkar.wakingworld.titanspear.SpearCharge.moveScale(0.2) == 1.0F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.moveScale(0.0) == 1.0F && me.lovkar.wakingworld.titanspear.SpearCharge.moveScale(1.0) == 5.0F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.moveScale(3.0) == 5.0F, "moveScale 0.5 -> 2.5, clamped to 0.2-1.0");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.lerp(4.0, 40.0, 0.5F) == 22.0 && me.lovkar.wakingworld.titanspear.SpearCharge.lerp(4.0, 40.0, 0.0F) == 4.0, "lerp");
+        System.out.println("round 3: SpearCharge OK");
+
+        // case 2: reconcile, and the store a release takes its report from
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.reconcile(50, 0, 49) == 50 && me.lovkar.wakingworld.titanspear.SpearCharge.reconcile(52, 5, 49) == 52
+                && me.lovkar.wakingworld.titanspear.SpearCharge.reconcile(46, 0, 49) == 46, "a report within 3 ticks is used");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.reconcile(58, 0, 49) == 52 && me.lovkar.wakingworld.titanspear.SpearCharge.reconcile(30, 0, 49) == 46,
+                "a report further off is clamped to 3 ticks of the server's count");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.reconcile(null, 0, 49) == 49 && me.lovkar.wakingworld.titanspear.SpearCharge.reconcile(58, 6, 49) == 49
+                && me.lovkar.wakingworld.titanspear.SpearCharge.reconcile(58, -1, 49) == 49, "no report, or one older than 5 ticks: the server's count");
+        java.util.UUID who = new java.util.UUID(3L, 4L);
+        me.lovkar.wakingworld.titanspear.SpearChargeReports.clear();
+        me.lovkar.wakingworld.titanspear.SpearChargeReports.put(who, 50, 100L);
+        me.lovkar.wakingworld.titanspear.SpearChargeReports.put(who, 51, 100L);
+        r3Expect(Integer.valueOf(51).equals(me.lovkar.wakingworld.titanspear.SpearChargeReports.take(who, 105L))
+                && me.lovkar.wakingworld.titanspear.SpearChargeReports.take(who, 105L) == null, "a report is the newest, taken once, at age 5");
+        me.lovkar.wakingworld.titanspear.SpearChargeReports.put(who, 50, 100L);
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearChargeReports.take(who, 106L) == null && me.lovkar.wakingworld.titanspear.SpearChargeReports.size() == 0,
+                "a report 6 ticks old is not used, and is gone");
+        me.lovkar.wakingworld.titanspear.SpearChargeReports.put(who, 50, 100L);
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearChargeReports.take(who, 99L) == null, "a report from the future is not used");
+        me.lovkar.wakingworld.titanspear.SpearChargeReports.put(who, 58, 98L);
+        var held = me.lovkar.wakingworld.titanspear.SpearChargeReports.reconcile(who, 49, 100L);
+        r3Expect(held.report() == 58 && held.held() == 52 && held.equals(me.lovkar.wakingworld.titanspear.SpearChargeReports.lastForTest)
+                && me.lovkar.wakingworld.titanspear.SpearChargeReports.reconcile(who, 49, 100L).equals(new me.lovkar.wakingworld.titanspear.SpearChargeReports.Held(null, 49)),
+                "reconcile takes the report once: 58 against 49 is 52, then the server's 49");
+        me.lovkar.wakingworld.titanspear.SpearChargeReports.put(who, 50, 100L);
+        me.lovkar.wakingworld.titanspear.SpearChargeReports.forget(who);
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearChargeReports.size() == 0, "forget drops the report");
+        me.lovkar.wakingworld.titanspear.SpearChargeReports.clear();
+        System.out.println("round 3: reconcile and the report store OK");
+
+        // case 8 (R3a1's part): SpearReady's round-3 fields
+        long now = 2_000_000L;
+        var noSpans = me.lovkar.wakingworld.titanspear.SpearReady.NO_SPANS;
+        var twoArg = new me.lovkar.wakingworld.titanspear.SpearReady(java.util.List.of(1L, 2L, 3L, 4L, 5L), 7L);
+        r3Expect(twoArg.lastAbility() == -1 && twoArg.comboUntil() == 0L && twoArg.spans().equals(noSpans) && noSpans.equals(java.util.List.of(0, 0, 0, 0, 0))
+                && twoArg.equals(new me.lovkar.wakingworld.titanspear.SpearReady(java.util.List.of(1L, 2L, 3L, 4L, 5L), 7L, -1, 0L, noSpans)), "the 2-argument constructor gives -1, 0 and five zeros");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearReady.COMBO_GRACE == 4 && me.lovkar.wakingworld.titanspear.SpearReady.MAX_COMBO_TICKS == 100, "the combo constants");
+        var combo = me.lovkar.wakingworld.titanspear.SpearReady.NONE.used(rift, now, 160, 30);
+        r3Expect(combo.readyAt(rift) == now + 160 && combo.lockUntil() == now + 10 && combo.lastAbility() == 0 && combo.comboUntil() == now + 30
+                && combo.spans(rift) == 160 && combo.spans(dash) == 0, "used(.., 30) writes the cooldown, the lock, the last ability, the window and the span: " + combo);
+        var plain = me.lovkar.wakingworld.titanspear.SpearReady.NONE.used(rift, now, 160, 0);
+        r3Expect(plain.comboUntil() == 0L && plain.lastAbility() == 0 && plain.spans(rift) == 160
+                && plain.equals(me.lovkar.wakingworld.titanspear.SpearReady.NONE.used(rift, now, 160)), "a window of 0 writes 0, and the 3-argument used is that");
+        // the lock and the combo
+        r3Expect(combo.check(dash, now + 5) == me.lovkar.wakingworld.titanspear.SpearReady.Check.BUSY
+                && combo.check(dash, now + 5, false) == me.lovkar.wakingworld.titanspear.SpearReady.Check.BUSY
+                && combo.check(dash, now + 5, true) == me.lovkar.wakingworld.titanspear.SpearReady.Check.OK
+                && combo.check(rift, now + 5, true) == me.lovkar.wakingworld.titanspear.SpearReady.Check.BUSY
+                && combo.check(rift, now + 12, true) == me.lovkar.wakingworld.titanspear.SpearReady.Check.COOLING, "a combo skips the lock, not for the same ability, never the cooldown");
+        r3Expect(combo.comboWindow(dash, now + 30, 4) && combo.comboWindow(dash, now + 34, 4) && !combo.comboWindow(dash, now + 35, 4)
+                && !combo.comboWindow(rift, now + 5, 4) && !plain.comboWindow(dash, now + 5, 4)
+                && !me.lovkar.wakingworld.titanspear.SpearReady.NONE.comboWindow(dash, now, 4)
+                && !me.lovkar.wakingworld.titanspear.SpearReady.NONE.used(rift, now + 500, 160, 30).comboWindow(dash, now, 4), "the combo window: grace 4, another ability, no window from another clock");
+        // with... keep every field; the constructor holds bad values in range
+        r3Expect(combo.withLock(0L).comboUntil() == now + 30 && combo.withLock(0L).spans(rift) == 160 && combo.withReadyAt(dash, 9L).lastAbility() == 0
+                && combo.withReadyAt(dash, 9L).comboUntil() == now + 30, "withLock and withReadyAt keep the round-3 fields");
+        var bad = new me.lovkar.wakingworld.titanspear.SpearReady(java.util.List.of(), 0L, 7, -3L, java.util.List.of(-5, 99_999));
+        r3Expect(bad.lastAbility() == -1 && bad.comboUntil() == 0L && bad.spans().equals(java.util.List.of(0, 2600, 0, 0, 0)), "bad values are held in range: " + bad);
+        // through NBT and the wire, with the new fields
+        var nbt = me.lovkar.wakingworld.titanspear.SpearReady.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, combo).getOrThrow();
+        r3Expect(combo.equals(me.lovkar.wakingworld.titanspear.SpearReady.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, nbt).getOrThrow()), "SpearReady's new fields through NBT");
+        for (var r : java.util.List.of(combo, twoArg, me.lovkar.wakingworld.titanspear.SpearReady.NONE, bad)) {
+            io.netty.buffer.ByteBuf wire = io.netty.buffer.Unpooled.buffer();
+            me.lovkar.wakingworld.titanspear.SpearReady.STREAM_CODEC.encode(wire, r);
+            r3Expect(r.equals(me.lovkar.wakingworld.titanspear.SpearReady.STREAM_CODEC.decode(wire)) && !wire.isReadable(), "SpearReady through the wire: " + r);
+        }
+        // a tag written before round 3 (only ready_at and lock_until) reads as -1 / 0 / five zeros; a broken new field reads as its default
+        var oldTag = (net.minecraft.nbt.CompoundTag) me.lovkar.wakingworld.titanspear.SpearReady.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, twoArg).getOrThrow();
+        oldTag.remove("last_ability");
+        oldTag.remove("combo_until");
+        oldTag.remove("spans");
+        r3Expect(oldTag.getAllKeys().equals(java.util.Set.of("ready_at", "lock_until")), "the old shape has only two keys: " + oldTag);
+        r3Expect(twoArg.equals(me.lovkar.wakingworld.titanspear.SpearReady.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, oldTag).getOrThrow()), "an old-shape tag decodes to -1 / 0 / empty");
+        oldTag.putString("spans", "broken");
+        oldTag.putString("last_ability", "broken");
+        r3Expect(twoArg.equals(me.lovkar.wakingworld.titanspear.SpearReady.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, oldTag).getOrThrow()), "a broken new field reads as its default");
+        System.out.println("round 3: SpearReady's fields, combo check and window, NBT, wire and old tags OK");
+
+        // case 9: SpearCooldowns, in the plan's order (base + dual, x over, x (1 - cut), the chain miss, the clamp)
+        int dual = me.lovkar.wakingworld.titanspear.sigil.ElementTable.dualCooldownTicks(0b11, 160, 2);
+        r3Expect(dual == 200, "the dual surcharge on 160 is 200, not " + dual);
+        int[][] table = {
+                // base, over, heart, miss, expected
+                {160, 0, 0, 0, 160}, {dual, 0, 0, 0, 200}, {160, 1, 0, 0, 240}, {160, 0, 1, 0, 120}, {160, 1, 1, 0, 180},
+                {160, 0, 0, 1, 40}, {160, 0, 1, 1, 40}, {20, 0, 0, 1, 20}, {20, 1, 1, 1, 23}, {0, 1, 1, 0, 0}};
+        for (int[] row : table) {
+            int got = me.lovkar.wakingworld.titanspear.SpearCooldowns.ticks(row[0], row[1] == 1, 1.5, row[2] == 1, 0.25, row[3] == 1);
+            r3Expect(got == row[4], "cooldown of " + java.util.Arrays.toString(row) + " is " + got);
+        }
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCooldowns.ticks(2600, true, 3.0, false, 0.0, false) == 2600
+                && me.lovkar.wakingworld.titanspear.SpearCooldowns.ticks(2000, true, 3.0, false, 0.0, false) == 2600, "the cooldown is clamped to MAX_COOLDOWN_TICKS");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCooldowns.comboTicks(1.5) == 30 && me.lovkar.wakingworld.titanspear.SpearCooldowns.comboTicks(0.0) == 0
+                && me.lovkar.wakingworld.titanspear.SpearCooldowns.comboTicks(9.0) == 100 && me.lovkar.wakingworld.titanspear.SpearCooldowns.comboTicks(-1.0) == 0
+                && me.lovkar.wakingworld.titanspear.SpearCooldowns.comboTicks(0.024) == 0, "comboTicks");
+        System.out.println("round 3: SpearCooldowns table OK");
+
+        // case 10: the relics' codecs and the ledger's field ("Relics", kept apart from the sigils)
+        for (int v : new int[]{0, 1, 2, 3}) {
+            var tag = me.lovkar.wakingworld.titanspear.TitanSpearLedger.RELICS_CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, v).getOrThrow();
+            r3Expect(me.lovkar.wakingworld.titanspear.TitanSpearLedger.RELICS_CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, tag).getOrThrow() == v, "relics " + v + " through NBT");
+            io.netty.buffer.ByteBuf wire = io.netty.buffer.Unpooled.buffer();
+            me.lovkar.wakingworld.titanspear.TitanSpearLedger.RELICS_STREAM_CODEC.encode(wire, v);
+            r3Expect(me.lovkar.wakingworld.titanspear.TitanSpearLedger.RELICS_STREAM_CODEC.decode(wire) == v && !wire.isReadable(), "relics " + v + " through the wire");
+        }
+        r3Expect(me.lovkar.wakingworld.titanspear.TitanSpearLedger.RELIC_VOID == 1 && me.lovkar.wakingworld.titanspear.TitanSpearLedger.RELIC_HEART == 2
+                && me.lovkar.wakingworld.titanspear.TitanSpearLedger.RELIC_MASK == 3, "the relic bits");
+        var ledger = new me.lovkar.wakingworld.titanspear.TitanSpearLedger();
+        var copy = ledger.claim(true, who, "A", 5, 0L, 0L, 0L);
+        r3Expect(copy.relics() == 0, "a new copy has no relics");
+        ledger.setSigils(copy, new me.lovkar.wakingworld.titanspear.sigil.SpearSigils(0b000011, 0));
+        ledger.setRelics(copy, 7);
+        r3Expect(copy.relics() == 3, "setRelics keeps the two relic bits only");
+        var sigilsBefore = copy.sigils();
+        ledger.setSigils(copy, new me.lovkar.wakingworld.titanspear.sigil.SpearSigils(0b000111, 0));
+        r3Expect(copy.relics() == 3 && !copy.sigils().equals(sigilsBefore), "a sigil change keeps the relics");
+        ledger.setRelics(copy, me.lovkar.wakingworld.titanspear.TitanSpearLedger.RELIC_HEART);
+        var saved = ledger.save(new net.minecraft.nbt.CompoundTag(), null);
+        var copyTag = saved.getList("Copies", net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0);
+        r3Expect(copyTag.getInt("Relics") == 2, "the copy saves Relics: " + copyTag);
+        var back = me.lovkar.wakingworld.titanspear.TitanSpearLedger.load(saved, null);
+        r3Expect(back.fields().equals(ledger.fields()) && back.copy(true, copy.n()).relics() == 2, "the ledger keeps the relics through a save");
+        ledger.setRelics(copy, 0);
+        var none = ledger.save(new net.minecraft.nbt.CompoundTag(), null).getList("Copies", net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0);
+        r3Expect(!none.contains("Relics"), "no relics write no key");
+        copyTag.putInt("Relics", 0xFF);
+        r3Expect(me.lovkar.wakingworld.titanspear.TitanSpearLedger.load(saved, null).copy(true, copy.n()).relics() == 3, "a loaded Relics is masked to the two bits");
+        System.out.println("round 3: relic codecs and the ledger's Relics OK");
+
+        // case 11: SpearFx's over bit, the new kinds and the span rule
+        java.util.Random rnd = new java.util.Random(31);
+        long low57 = (1L << 57) - 1L;
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearFx.OVER_BIT == 57 && me.lovkar.wakingworld.titanspear.SpearFx.MASK_SHIFT == 58, "the seed layout constants");
+        for (int i = 0; i < 2000; i++) {
+            long seed = rnd.nextLong();
+            int mask = rnd.nextInt(256);
+            long over = me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, mask, true);
+            long notOver = me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, mask);
+            r3Expect(me.lovkar.wakingworld.titanspear.SpearFx.isOver(over) && ((over >>> 57) & 1L) == 1L, "tag with over sets bit 57");
+            r3Expect(!me.lovkar.wakingworld.titanspear.SpearFx.isOver(notOver) && notOver == me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, mask, false), "tag(seed, mask) leaves bit 57 clear");
+            r3Expect((over & low57) == (seed & low57) && (notOver & low57) == (seed & low57), "the low 57 bits are kept");
+            r3Expect(me.lovkar.wakingworld.titanspear.SpearFx.elementsOf(over) == (mask & 63) && me.lovkar.wakingworld.titanspear.SpearFx.elementsOf(notOver) == (mask & 63), "elementsOf ignores the over bit");
+        }
+        r3Expect(!me.lovkar.wakingworld.titanspear.SpearFx.isOver(me.lovkar.wakingworld.titanspear.SpearFx.tag(-1L, 63, false)), "all mask bits and a full seed still read as not over");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearFx.SOUL == 15 && me.lovkar.wakingworld.titanspear.SpearFx.CHAIN_GROUP == 16
+                && me.lovkar.wakingworld.titanspear.SpearFx.MAX_LIST == 5, "the new kind numbers");
+        net.minecraft.world.phys.Vec3 a = new net.minecraft.world.phys.Vec3(10.5, 64.0, -20.5);
+        net.minecraft.world.phys.Vec3 b = new net.minecraft.world.phys.Vec3(74.5, 70.0, -20.5);
+        for (byte kind : new byte[]{me.lovkar.wakingworld.titanspear.SpearFx.SOUL, me.lovkar.wakingworld.titanspear.SpearFx.CHAIN_GROUP}) {
+            var fx = new me.lovkar.wakingworld.titanspear.SpearFx(kind, 4242, a, b, new int[]{1, 2, 3, 4, 5}, new int[]{0, 1, 0, 1, 1},
+                    me.lovkar.wakingworld.titanspear.SpearFx.tag(rnd.nextLong(), 5, true));
+            io.netty.buffer.ByteBuf buf = io.netty.buffer.Unpooled.buffer();
+            me.lovkar.wakingworld.titanspear.SpearFx.CODEC.encode(buf, fx);
+            var fxBack = me.lovkar.wakingworld.titanspear.SpearFx.CODEC.decode(buf);
+            r3Expect(fxBack.kind() == kind && fxBack.seed() == fx.seed() && java.util.Arrays.equals(fxBack.ids(), fx.ids()) && java.util.Arrays.equals(fxBack.ticks(), fx.ticks())
+                    && fxBack.a().equals(a) && fxBack.b().equals(b) && me.lovkar.wakingworld.titanspear.SpearFx.isOver(fxBack.seed()) && !buf.isReadable(), "kind " + kind + " round trips");
+        }
+        io.netty.buffer.ByteBuf six = io.netty.buffer.Unpooled.buffer();
+        six.writeByte(me.lovkar.wakingworld.titanspear.SpearFx.SOUL);
+        net.minecraft.network.VarInt.write(six, 1);
+        for (int i = 0; i < 6; i++) six.writeDouble(0.0);
+        net.minecraft.network.VarInt.write(six, 6);
+        boolean threw = false;
+        try {
+            me.lovkar.wakingworld.titanspear.SpearFx.CODEC.decode(six);
+        } catch (RuntimeException e) {
+            threw = true;
+        }
+        r3Expect(threw, "a list of 6 still throws");
+        net.minecraft.world.phys.Vec3 from = new net.minecraft.world.phys.Vec3(0, 64, 0), to = new net.minecraft.world.phys.Vec3(200, 64, 0);
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearFx.spanReaches(new net.minecraft.world.phys.Vec3(0, 64, 96), from, to, 96.0)
+                && me.lovkar.wakingworld.titanspear.SpearFx.spanReaches(new net.minecraft.world.phys.Vec3(200, 64, 95), from, to, 96.0)
+                && me.lovkar.wakingworld.titanspear.SpearFx.spanReaches(new net.minecraft.world.phys.Vec3(290, 64, 0), from, to, 96.0)
+                && !me.lovkar.wakingworld.titanspear.SpearFx.spanReaches(new net.minecraft.world.phys.Vec3(100, 64, 0), from, to, 96.0)
+                && !me.lovkar.wakingworld.titanspear.SpearFx.spanReaches(new net.minecraft.world.phys.Vec3(-97, 64, 0), from, to, 96.0)
+                && !me.lovkar.wakingworld.titanspear.SpearFx.spanReaches(new net.minecraft.world.phys.Vec3(200, 64, 97), from, to, 96.0), "spanReaches: within 96 of either end, not beyond both");
+        System.out.println("round 3: SpearFx over bit, kinds 15/16, list limit and spanReaches OK");
+
+        // the client's side (no game here, so its sources): the charge report goes out in the tick's Pre, with the use key up, so it reaches
+        // the server before the release packet that tick's key handling sends (plan 3.1); the wheel's wipe starts from the stack's span
+        try {
+            java.nio.file.Path cl = java.nio.file.Paths.get("src", "me", "lovkar", "wakingworld", "client");
+            String spearClient = java.nio.file.Files.readString(cl.resolve("TitanSpearClient.java"));
+            int at = spearClient.indexOf("void reportCharge(");
+            String body = at < 0 ? "" : spearClient.substring(at, spearClient.indexOf("\n    }", at));
+            r3Expect(spearClient.contains("addListener(TitanSpearClient::reportCharge)") && body.startsWith("void reportCharge(ClientTickEvent.Pre ")
+                    && body.contains("keyUse.isDown()") && body.contains("sendChargeReport(holder.getTicksUsingItem())"), "the charge report is not sent from ClientTickEvent.Pre with the use key up");
+            r3Expect(java.nio.file.Files.readString(cl.resolve("spear").resolve("SpearKeys.java")).contains(".spans(ability)"), "SpearKeys.cooldownTotal does not read the stack's span");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("round 3: client sources: " + e, e);
+        }
+        System.out.println("round 3: the charge report in the client tick's Pre, the wipe from the span OK");
+    }
+
+    /** R3b fills this. */
+    private static void round3b() {
+    }
+
+    /** R3c fills this. */
+    private static void round3c() {
+    }
+
+    /** R3d fills this. */
+    private static void round3d() {
+    }
+
+    /** R3e fills this. */
+    private static void round3e() {
+    }
+
+    /** R3f fills this. */
+    private static void round3f() {
+    }
+
+    /** R3g fills this. */
+    private static void round3g() {
     }
 }
