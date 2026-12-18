@@ -298,18 +298,21 @@ public final class TitanSpearClient {
         for (Player player : level.players()) {
             if (player.isSpectator() || player.isInvisible()) continue;
             if (winding(player)) {
-                // two embers spiralling the blade, 0.25 out, half a radian a tick
+                // two embers spiralling the blade, 0.25 out, half a radian a tick, in the colour of the power being drawn
                 Vec3 base = hand(player, 1.0F).add(0.0, 0.55, 0.0);
                 float t = player.getTicksUsingItem();
+                int accent = player.getUsedItemHand() == InteractionHand.MAIN_HAND ? TitanSpearItem.selected(player.getUseItem()).accent() : VIOLET;
                 for (int i = 0; i < 2; i++) {
                     double a = t * 0.5 + i * Math.PI;
                     double h = ((t * 0.08 + i * 0.5) % 1.0 - 0.5) * 0.9;
-                    level.addParticle(WakingParticles.ember(VIOLET, 0.35F), base.x + Math.cos(a) * 0.25, base.y + h, base.z + Math.sin(a) * 0.25, 0.0, 0.01, 0.0);
+                    level.addParticle(WakingParticles.ember(accent, 0.35F), base.x + Math.cos(a) * 0.25, base.y + h, base.z + Math.sin(a) * 0.25, 0.0, 0.01, 0.0);
                 }
             } else if (!player.isUsingItem() && working(player.getMainHandItem()) && (level.getGameTime() + player.getId()) % 10 == 0) {
-                // idle: one ember every ten ticks at a random point along the blade
+                // idle: one ember every ten ticks at a random point along the blade, the selected power's colour, its size breathing over 40 ticks
                 Vec3 at = hand(player, 1.0F).add(0.0, 0.2 + rand.nextDouble() * 0.9, 0.0);
-                level.addParticle(WakingParticles.ember(VIOLET, 0.35F), at.x, at.y, at.z, 0.0, 0.01, 0.0);
+                int accent = TitanSpearItem.selected(player.getMainHandItem()).accent();
+                float size = 0.35F * (0.8F + 0.2F * Mth.sin((level.getGameTime() + player.getId()) * Mth.TWO_PI / 40.0F));
+                level.addParticle(WakingParticles.ember(accent, size), at.x, at.y, at.z, 0.0, 0.01, 0.0);
             }
         }
     }
