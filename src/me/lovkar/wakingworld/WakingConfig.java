@@ -418,6 +418,7 @@ public final class WakingConfig {
     private static final ModConfigSpec.BooleanValue SPEAR_SCREEN_EFFECTS;
     private static final ModConfigSpec.BooleanValue SPEAR_SCREEN_DISTORTION;
     private static final ModConfigSpec.BooleanValue SPEAR_SNEAK_SCROLL;
+    private static final ModConfigSpec.BooleanValue SPEAR_SMOOTH_GLOW;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -449,6 +450,8 @@ public final class WakingConfig {
         SPEAR_SCREEN_DISTORTION = b.comment("The ripple that runs through the picture where a rift bursts. Off if it makes you unwell or a shader pack fights it.")
                 .define("spearScreenDistortion", true);
         SPEAR_SNEAK_SCROLL = b.comment("Sneak and scroll the mouse wheel to change the spear's ability.").define("spearSneakScroll", true);
+        SPEAR_SMOOTH_GLOW = b.comment("Draw the spear's flashes and soft glows smooth instead of in pixel steps like the rest of the mod's art.")
+                .define("spearSmoothGlow", false);
         b.pop();
         CLIENT_SPEC = b.build();
     }
@@ -754,6 +757,11 @@ public final class WakingConfig {
     /** Client: sneak and scroll changes the spear's ability. */
     public static boolean spearSneakScroll() {
         return CLIENT_SPEC.isLoaded() ? SPEAR_SNEAK_SCROLL.get() : true;
+    }
+
+    /** Client: the spear's flashes and soft glows drawn smooth (off: in pixel steps, the default). */
+    public static boolean spearSmoothGlow() {
+        return CLIENT_SPEC.isLoaded() && SPEAR_SMOOTH_GLOW.get();
     }
 
     public static String geminiApiKey() {

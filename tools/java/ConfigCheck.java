@@ -117,7 +117,13 @@ public final class ConfigCheck {
         if (!WakingConfig.spearScreenEffects() || !WakingConfig.spearScreenDistortion() || !WakingConfig.spearSneakScroll()) {
             throw new AssertionError("a spear client setting with no config loaded is not on");
         }
-        System.out.println("config: titan spear round 2 keys " + spear2.length + " + 3 client OK");
+        // the glow switch (W8): there, off in an empty client config, and off with no config loaded (pixel glows by default)
+        if (!client.contains("spear.spearSmoothGlow")) throw new AssertionError("missing: spear.spearSmoothGlow");
+        if (!Boolean.FALSE.equals(emptyClient.get("spear.spearSmoothGlow"))) {
+            throw new AssertionError("an empty client config was corrected to spear.spearSmoothGlow = " + emptyClient.get("spear.spearSmoothGlow"));
+        }
+        if (WakingConfig.spearSmoothGlow()) throw new AssertionError("spearSmoothGlow with no config loaded is not off");
+        System.out.println("config: titan spear round 2 keys " + spear2.length + " + 4 client OK");
         System.out.println("config: OK");
     }
 
