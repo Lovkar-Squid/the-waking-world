@@ -317,7 +317,8 @@ public final class SigilScreen extends Screen {
             refuse("no_sigil");
             return;
         }
-        if (calmLeft > 0) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (calmLeft > 0 || player == null || !player.onGround()) {              // the server refuses a binding to one who is restless or off the ground
             refuse("restless");
             return;
         }
