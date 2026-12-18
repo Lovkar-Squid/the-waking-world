@@ -72,6 +72,7 @@ public final class SigilRiteFx extends Fx {
     private static final Map<BlockPos, SigilRiteFx> BY_ALTAR = new HashMap<>();
     private static Entity orbitStand;
     private static CameraType orbitBefore;
+    private static boolean warnedLength;
 
     private final BlockPos altar;
     private final Vec3 top;
@@ -119,6 +120,11 @@ public final class SigilRiteFx extends Fx {
 
     /** {@code SOCKET_START}: a rite begins at the altar ({@code a} its top centre). */
     public static void start(SpearFx fx, boolean preview) {
+        // SOCKET_START's ticks[0] is the server's rite length: a client of another version plays its own timeline, but says so once
+        if (fx.ticks().length > 0 && fx.ticks()[0] != SigilRite.TICKS && !warnedLength) {
+            warnedLength = true;
+            WakingWorld.LOGGER.warn("The server's sigil rite lasts {} ticks, this client's {}: the mod differs between them", fx.ticks()[0], SigilRite.TICKS);
+        }
         SigilRiteFx old = BY_ALTAR.get(BlockPos.containing(fx.a().x, fx.a().y - 0.5, fx.a().z));
         if (old != null) old.age = 1000;
         SigilRiteFx rite = new SigilRiteFx(fx);
@@ -154,7 +160,7 @@ public final class SigilRiteFx extends Fx {
 
     /** The rite's own time in ticks at a partial tick: it holds at the commit beat until the server's end arrives. */
     public float time(float partial) {
-        if (aborted) return Math.min(SigilRite.COMMIT, Math.max(0, abortedAt)) ;
+        if (aborted) return Math.min(SigilRite.COMMIT, Math.max(0, abortedAt));
         if (committed) return SigilRite.COMMIT + sinceCommit + partial;
         return Math.min(SigilRite.COMMIT - 0.01F, Math.max(0, age) + partial);
     }
@@ -238,6 +244,7 @@ public final class SigilRiteFx extends Fx {
             holderZ = holder.getZ();
         }
         motes.tick();
+        if (!aborted) orbit(mc);
         if (aborted) {
             sinceAbort++;
             if (sinceAbort >= ABORT_TICKS && motes.n == 0) return done();
@@ -271,7 +278,6 @@ public final class SigilRiteFx extends Fx {
             }
             if (holderIsMe() && WakingConfig.spearScreenEffects() && age % 3 == 0) WakingWorld.hooks.shake(0.04F);
         }
-        orbit(mc);
         if (age > SigilRite.COMMIT + LINGER) {                // the end never came: the server's word is the only truth, so this one gives up
             breakRiteQuietly();
         }
@@ -481,17 +487,21 @@ public final class SigilRiteFx extends Fx {
         }
         double a = Math.toRadians(age * 1.5 + 200.0);
         double x = top.x + Math.cos(a) * 4.0, z = top.z + Math.sin(a) * 4.0, y = top.y + 0.6;
+        boolean first = orbitStand.tickCount++ == 0;
+        double px = orbitStand.getX(), py = orbitStand.getY(), pz = orbitStand.getZ();
+        float pYaw = orbitStand.getYRot(), pPitch = orbitStand.getXRot();
         orbitStand.moveTo(x, y - orbitStand.getEyeHeight(), z, 0.0F, 0.0F);
-        orbitStand.xo = orbitStand.xOld = x;
-        orbitStand.yo = orbitStand.yOld = y - orbitStand.getEyeHeight();
-        orbitStand.zo = orbitStand.zOld = z;
+        orbitStand.xo = orbitStand.xOld = first ? x : px;
+        orbitStand.yo = orbitStand.yOld = first ? y - orbitStand.getEyeHeight() : py;
+        orbitStand.zo = orbitStand.zOld = first ? z : pz;
         double dx = top.x - x, dz = top.z - z, dy = top.y + 0.7 - y;
         float yaw = (float) (Math.toDegrees(Math.atan2(-dx, dz)));
+        if (!first) yaw = pYaw + Mth.wrapDegrees(yaw - pYaw);     // continuous, so the turn never lerps the long way round at +-180
         float pitch = (float) (-Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz))));
         orbitStand.setYRot(yaw);
         orbitStand.setXRot(pitch);
-        orbitStand.yRotO = yaw;
-        orbitStand.xRotO = pitch;
+        orbitStand.yRotO = first ? yaw : pYaw;
+        orbitStand.xRotO = first ? pitch : pPitch;
     }
 
     private static void stopOrbit() {

@@ -801,6 +801,11 @@ def decal_vine():
     return grey_img(np.where(idx >= 0, idx, 0), np.where(idx >= 0, 255, 0))
 
 
+# which decal cell each element lays, in Rites.LANDS order: Stone crack, Earth root, Sand dust, Ice frost, Sea ripple, Grove vine
+# (client/spear/ElementFx.DECAL_CELL holds the same table)
+DECAL_CELL = (2, 0, 4, 1, 3, 5)
+
+
 def decals():
     sheet = Image.new("RGBA", (192, 32), (0, 0, 0, 0))
     for k, f in enumerate((decal_root, decal_frost, decal_crack, decal_ripple, decal_dust, decal_vine)):
@@ -1332,7 +1337,7 @@ def element_gifs(out, outdir, stamp=""):
         for i, land in enumerate(LANDS):
             c = glyphs.rgb(land)
             over(bg, big(tint(motes_.crop((16 * k, 16 * i, 16 * k + 16, 16 * i + 16)), c), 5), True, 4 + i * 96, 4)
-            cell = (3, 1, 0, 4, 3, 5)[i] if False else (0, 1, 4, 1, 3, 5)[i]
+            cell = DECAL_CELL[i]
             over(bg, big(tint(decal_.crop((32 * cell, 0, 32 * cell + 32, 32)), c), 3), True, 4 + i * 96, 96 + 12)
         frames.append(bg)
     p = os.path.join(outdir, "sigil-elements%s.gif" % stamp)
