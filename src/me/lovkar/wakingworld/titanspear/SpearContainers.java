@@ -39,8 +39,9 @@ import java.util.List;
  * the handler of the block above (or of a container entity there) and returns its own result whenever there is one - false when
  * nothing moved - so for every container wrapped here the vanilla path never runs. A hopper minecart pulls through the same code.</p>
  *
- * <p>Not covered: the inventories of other mods' containers, whose own providers answer for them; and a hopper or dropper that
- * itself holds a spear the holder put in, which pushes it on into the next container (only he can put it there).</p>
+ * <p>Not covered: the inventories of other mods' containers, whose own providers answer for them; a hopper or dropper that
+ * itself holds a spear the holder put in, which pushes it on into the next container (only he can put it there); and the direct
+ * slot writes of {@code IItemHandlerModifiable}, which are for menus, not automation ({@link GuardedModifiable}).</p>
  */
 public final class SpearContainers {
     private SpearContainers() {
@@ -151,8 +152,10 @@ public final class SpearContainers {
     }
 
     /**
-     * The same for a handler whose slots can be set directly (a sorting mod's way): a slot that holds a working copy is not
-     * overwritten, and a working copy is not written into a slot, so a reorder can neither lose the copy nor make a second one.
+     * The same for a handler whose slots can be set directly. Those writes pass through untouched: NeoForge meant them for menus
+     * built on the handler ({@code SlotItemHandler}, a player's own clicks) and its helpers, not for automation, and a write is
+     * void - one refused in silence leaves the caller sure it happened, so a menu that split the spear off the cursor would lose
+     * it, and a slot-by-slot reorder would double or drop the other stacks.
      */
     private static final class GuardedModifiable extends Guarded implements IItemHandlerModifiable {
         GuardedModifiable(Level level, IItemHandlerModifiable inner) {
@@ -161,7 +164,6 @@ public final class SpearContainers {
 
         @Override
         public void setStackInSlot(int slot, ItemStack stack) {
-            if (working(level, inner.getStackInSlot(slot)) || working(level, stack)) return;
             ((IItemHandlerModifiable) inner).setStackInSlot(slot, stack);
         }
     }

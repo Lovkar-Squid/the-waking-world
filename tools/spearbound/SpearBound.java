@@ -51,6 +51,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.IItemHandlerModifiable;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -94,7 +95,7 @@ import java.util.UUID;
  *   <li>the holder with a full inventory: it stays, one entity, and he gets it once a slot is free;</li>
  *   <li>14: put into a chest by hand (the chest menu's shift-click), a hopper under the chest and a hopper minecart under a
  *       second one take the dirt beside it and never the spear, nor does a pipe through the chest's or a chest minecart's item
- *       handler; it comes out by hand.</li>
+ *       handler; a menu built on that handler moves it within the chest whole; it comes out by hand.</li>
  * </ol>
  * The tick's delivery pass only reaches the server's player list: the probe calls the same {@link TitanSpears#deliver}
  * for its FakePlayers. Prints CHECK lines and every chat line sent, then RESULT, then stops the server; the game rules,
@@ -1054,6 +1055,21 @@ public class SpearBound {
                         && isCopy(pipe.getStackInSlot(slot), c1) && pipe.extractItem(slot == 0 ? 1 : 0, 1, true).is(Blocks.DIRT.asItem()) && spearSlot(chest) == slot;
                 check("14 a pipe: the chest's item handler from below extracts nothing from the spear's slot (simulated or not) and would give the dirt",
                         pipeOk, "handler " + (pipe == null ? "none" : pipe.getClass().getSimpleName()) + ", spear still in slot " + spearSlot(chest));
+                // a menu a mod builds on that handler (SlotItemHandler, a player's own clicks) writes slots directly: the move goes through
+                // whole - the spear is in its new slot, once, the current stack - never refused (lost off the cursor) nor left behind (doubled)
+                final int to = 5;
+                final boolean modifiable = pipe instanceof IItemHandlerModifiable;
+                if (modifiable) {
+                    final IItemHandlerModifiable slots = (IItemHandlerModifiable) pipe;
+                    final ItemStack moving = slots.getStackInSlot(slot);
+                    slots.setStackInSlot(to, moving);
+                    slots.setStackInSlot(slot, ItemStack.EMPTY);
+                }
+                int copies = 0;
+                for (int i = 0; i < chest.getContainerSize(); i++) if (isCopy(chest.getItem(i), c1)) copies++;
+                check("14 a menu on the handler: its direct slot writes move the spear within the chest whole - one stack, the current one, in its new slot",
+                        modifiable && copies == 1 && spearSlot(chest) == to && current(chest.getItem(to)) && countDirt(chest) == 2,
+                        "modifiable " + modifiable + ", copies " + copies + ", slot " + spearSlot(chest) + ", dirt " + countDirt(chest));
                 mark = tick;
                 ph = 1;
             }
