@@ -114,8 +114,11 @@ degrees of it, the six colours 25 delta E apart, Sea greener than the Dash teal:
 
 `python -P tools/textures/sigil_fx.py` writes the textures and `tools/out/sigil_fx_sheet.png` (every asset on one sheet); `--shots <dir>` also writes the
 look sheets that stand in for a look in the game: `docs/screenshots/sigils/` has the screen laid out from the numbers the client uses in its three
-states (nothing bound, two bound with one carried, a refusal), the rite at six moments (a stand-in drawn from the same textures, not the renderer), and
-the elements' motes and decals as a GIF. Nobody has seen them in the game yet; the in-game look check is the orchestrator's, in a "... TEST" world.
+states (nothing bound, two bound with one carried, a refusal), the rite at six moments (a stand-in drawn from the same textures, not the renderer),
+the elements' motes and decals as a GIF, and the bind panel for all six elements (`sigil-confirm-*.png`). The screen's and the panel's text is drawn
+in the game's own font (the vanilla glyph sheet read from the local `libs/mc-extra.jar`, measured and wrapped the way the game does), so a line that
+would not fit shows there; Pillow's font hid a cut-off bind question once. HeadlessCheck splits the six bind questions with the same glyph widths.
+Nobody has seen them in the game yet; the in-game look check is the orchestrator's, in a "... TEST" world.
 
 | Asset (under `textures/`) | Size | What | Status |
 |---|---|---|---|

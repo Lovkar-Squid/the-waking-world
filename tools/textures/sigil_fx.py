@@ -8,7 +8,8 @@ painted from code with numpy + Pillow and fixed seeds.
 resources/assets/wakingworld/textures/{gui/sigil,fx/spear/sigil,item}/ after asserting every one of them, and always the review sheet
 tools/out/sigil_fx_sheet.png (every asset, pixel and smooth side by side where there are two). --shots DIR also writes the look sheets
 that stand in for a look at the game (the screen's three states laid out from the same numbers the client uses, the rite's frames,
-the elements' motes and decals as GIFs); the committed copies live in docs/screenshots/sigils/. Edit this script, not the PNGs
+the elements' motes and decals as GIFs, and the bind panel for all six elements in the game's own font, read from libs/mc-extra.jar
+when it is there); the committed copies live in docs/screenshots/sigils/. Edit this script, not the PNGs
 (BUILDING.md); every asset stays `draft` until the owner's look review.
 
 The six glyphs are not drawn here: tools/textures/sigil_glyphs.py is their one source (the altar's carved band and the screen's glyph
@@ -28,9 +29,12 @@ degrees, y down); the five ability rows are (140, 14 + 32 i) 200x28, each with t
 import argparse
 import colorsys
 import hashlib
+import io
+import json
 import math
 import os
 import sys
+import zipfile
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -1037,6 +1041,139 @@ def _font(size=12):
         return ImageFont.load_default()
 
 
+# ---- the game's own font, for text whose fit matters: Pillow's font is not Minecraft's, which hid a cut-off bind question once
+MC_EXTRA = os.path.join(ROOT, "libs", "mc-extra.jar")
+
+
+class McFont:
+    """Minecraft's default font as the game measures, wraps and draws it, read from the vanilla font files in libs/mc-extra.jar (a local
+    library, not in the repo): a glyph's advance is BitmapProvider's (the rightmost column with alpha, + 1, scaled and rounded, + 1), a
+    space is the space provider's 4, and split() is StringSplitter's wrap (a line breaks at its last space once it passes the width)."""
+
+    def __init__(self, jar=MC_EXTRA):
+        with zipfile.ZipFile(jar) as z:
+            d = json.loads(z.read("assets/minecraft/font/include/default.json"))
+            sheet = Image.open(io.BytesIO(z.read("assets/minecraft/textures/font/ascii.png"))).convert("RGBA")
+        p = [p for p in d["providers"] if p.get("file") == "minecraft:font/ascii.png"][0]
+        rows = p["chars"]
+        gw, gh = sheet.width // len(rows[0]), sheet.height // len(rows)
+        scale = p.get("height", 8) / gh
+        alpha = np.asarray(sheet)[..., 3]
+        self.glyphs, self.adv = {}, {" ": 4}
+        for r, line in enumerate(rows):
+            for c, ch in enumerate(line):
+                if ch == "\u0000" or ch in self.glyphs:
+                    continue
+                cell = alpha[r * gh:(r + 1) * gh, c * gw:(c + 1) * gw]
+                cols = np.nonzero(cell.any(axis=0))[0]
+                width = int(cols[-1]) + 1 if len(cols) else 0
+                self.glyphs[ch] = cell > 0
+                self.adv.setdefault(ch, int(0.5 + width * scale) + 1)
+
+    def width(self, s):
+        return sum(self.adv.get(ch, 6) for ch in s)
+
+    def split(self, s, maxw):
+        lines, start, w, space, i = [], 0, 0, -1, 0
+        while i < len(s):
+            w += self.adv.get(s[i], 6)
+            if s[i] == " ":
+                space = i
+            if w > maxw:
+                if space >= start:
+                    lines.append(s[start:space])
+                    start = space + 1
+                else:
+                    lines.append(s[start:i])
+                    start = i
+                i, w, space = start, 0, -1
+                continue
+            i += 1
+        lines.append(s[start:])
+        return lines
+
+    def draw(self, img, x, y, s, rgb, scale=1.0):
+        """Draws `s` on the RGB image the way GuiGraphics.drawString(..., false) does (no shadow), at `scale` (rounded to pixels)."""
+        a = np.asarray(img).copy()
+        for ch in s:
+            g = self.glyphs.get(ch)
+            if g is not None and ch != " ":
+                ys, xs = np.nonzero(g)
+                for gy, gx in zip(ys, xs):
+                    x0, y0 = int(x + gx * scale), int(y + gy * scale)
+                    x1, y1 = max(x0 + 1, int(x + (gx + 1) * scale)), max(y0 + 1, int(y + (gy + 1) * scale))
+                    a[max(0, y0):max(0, y1), max(0, x0):max(0, x1)] = rgb
+            x += self.adv.get(ch, 6) * scale
+        img.paste(Image.fromarray(a, "RGB"))
+
+
+def mc_font():
+    """The game's font when libs/mc-extra.jar is there, else None (the look sheets that need it are then skipped, loudly)."""
+    try:
+        return McFont()
+    except (OSError, KeyError, IndexError):
+        return None
+
+
+def lang():
+    with open(os.path.join(ROOT, "resources", "assets", "wakingworld", "lang", "en_us.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+# the bind panel, as client/spear/SigilScreen lays it out (CONFIRM_TEXT_X / _W / _LINES, BAR_X / _Y / _W / _H)
+CONFIRM_W, CONFIRM_H = 160, 64
+CONFIRM_TEXT_X, CONFIRM_TEXT_W, CONFIRM_LINES = 6, 160 - 2 * 6, 3
+BAR_X, BAR_Y, BAR_W, BAR_H = 40, 51, 80, 6
+TEXT_RGB, DIM_RGB = (0xE6, 0xD4, 0xFF), (0x9A, 0x8F, 0xB5)
+SIGIL_ITEMS = ["item.wakingworld.sigil_stone", "item.wakingworld.sigil_earth", "item.wakingworld.sigil_sandstone", "item.wakingworld.sigil_ice",
+               "item.wakingworld.sigil_prismarine", "item.wakingworld.sigil_moss"]
+
+
+def confirm_mock(out, font, element, progress=0.0, scale=3):
+    """The bind panel for one element at 1x as drawConfirm draws it, in the game's font: the question wrapped at the screen's text width
+    (all of it: a line the client would not draw is drawn here in red, so a cut shows), the label, the hold bar at `progress`. Returns the
+    image and the line count."""
+    words = lang()
+    ask = words["gui.wakingworld.titan_spear.sigil.confirm"].replace("%1$s", words[SIGIL_ITEMS[element]])
+    pad = 6
+    bg = Image.new("RGB", (CONFIRM_W + 2 * pad, CONFIRM_H + 2 * pad), (11, 8, 18))
+    over(bg, out.img["gui/sigil/confirm"], False, pad, pad)
+    lines = font.split(ask, CONFIRM_TEXT_W)
+    step, top = (8, 5) if len(lines) > CONFIRM_LINES else (10, 8)
+    for i, line in enumerate(lines):
+        font.draw(bg, pad + CONFIRM_TEXT_X, pad + top + i * step, line, TEXT_RGB if i <= CONFIRM_LINES else (255, 60, 60))
+    label = words["gui.wakingworld.titan_spear.sigil.confirm.begin"]
+    holding = progress > 0.0
+    font.draw(bg, pad + (CONFIRM_W - font.width(label)) // 2, pad + 39, label, (255, 255, 255) if holding else DIM_RGB)
+    bar = out.img["gui/sigil/hold_bar"]
+    track = np.asarray(bar).astype(float)
+    track[..., 0] *= 0.35
+    track[..., 1] *= 0.35
+    track[..., 2] *= 0.4
+    over(bg, Image.fromarray(track.astype(np.uint8), "RGBA"), False, pad + BAR_X, pad + BAR_Y)
+    filled = int(round(BAR_W * progress))
+    if filled > 0:
+        over(bg, bar.crop((0, 0, filled, BAR_H)), False, pad + BAR_X, pad + BAR_Y)
+    return big(bg, scale), len(lines)
+
+
+def confirm_sheet(out, font):
+    """The bind panel for all six elements (the Grove, the longest name, half held), at 3x, in the game's font."""
+    cells = []
+    for e in range(6):
+        im, n = confirm_mock(out, font, e, progress=0.5 if e == 5 else 0.0)
+        cells.append((im, n))
+    w, h = cells[0][0].size
+    sheet = Image.new("RGB", (2 * w + 12, 3 * (h + 22) + 4), (12, 10, 18))
+    d = ImageDraw.Draw(sheet)
+    for i, (im, n) in enumerate(cells):
+        x, y = (i % 2) * (w + 12), (i // 2) * (h + 22)
+        d.text((x + 4, y + 4), "%s: %d lines (the panel draws %d)%s" % (NAMES[i], n, CONFIRM_LINES, "  held 50 %" if i == 5 else ""),
+               fill=(230, 212, 255) if n <= CONFIRM_LINES else (255, 80, 80), font=_font(12))
+        sheet.paste(im, (x, y + 20))
+    return sheet, max(n for _, n in cells)
+
+
 def over(bg, im, additive, x, y):
     """Draws `im` (RGBA) on the RGB image `bg` at (x, y) the way the client does: additive world effects add, the rest blend."""
     a = np.asarray(im).astype(float)
@@ -1147,8 +1284,8 @@ def review_sheet(px, sm):
 
 # ---- the three states of the screen, laid out from the same numbers as the client (stand-in for a look in the game)
 def screen_mock(out, state, scale=2):
-    """The screen at 1x as the client lays it out; state: 'empty' (nothing bound), 'two' (Ice and Grove bound, Ice on the Dash and the
-    Shard Volley free, Stone carried), 'refused' (a third element refused: grey line)."""
+    """The screen at 1x as the client lays it out; state: 'empty' (nothing bound), 'two' (Ice and Grove bound, both on the Void Dash,
+    Stone carried), 'refused' (the same, and a third land refused for that power: the grey line)."""
     img = out.img
     bg = Image.new("RGB", (FRAME_W + 40, FRAME_H + 40), (4, 3, 8))
     d = ImageDraw.Draw(bg)
@@ -1184,29 +1321,69 @@ def screen_mock(out, state, scale=2):
             over(bg, tint(g, (255, 255, 255), 0.55), False, x0 + 4, y0 + 4)
         else:
             over(bg, tint(g, (255, 255, 255), 0.22), False, x0 + 4, y0 + 4)
-    names = ["Rift Throw", "Void Dash", "Shard Volley", "Void Chain", "Sky Slam"]
+    # the five rows as drawRows and drawSlot draw them: the ability's icon (24 px, filtered; grey and half-clear when locked, with the
+    # padlock), its name in its accent (grey when locked), under it at 0.75 the lands it carries or "Awakening N", and two slots (the
+    # hatched cell 3 when locked; an element's slot is cell 2 added in its colour with its glyph). Text in the game's font when
+    # libs/mc-extra.jar is there (else Pillow's, which is not Minecraft's: spacing and widths differ).
+    words = lang()
+    font = mc_font()
+    keys = ["item.wakingworld.titan_spear.ability.rift_throw", "item.wakingworld.titan_spear.ability.void_dash",
+            "item.wakingworld.titan_spear.ability.shard_volley", "item.wakingworld.titan_spear.ability.void_chain",
+            "item.wakingworld.titan_spear.ability.sky_slam"]
+    accents = [0xB266FF, 0x5CE1E6, 0xE6D4FF, 0x6B2FD8, 0xB266FF]
+    element_keys = ["stone", "earth", "sand", "ice", "sea", "grove"]
+    locked_rgb, dim_rgb = (0x9A, 0x9A, 0xA6), DIM_RGB
+    spear_gui = os.path.join(TEX, "gui", "spear")
+    lock = Image.open(os.path.join(spear_gui, "lock.png")).convert("RGBA").resize((8, 8), Image.NEAREST)
+
+    def text(x, y, line, rgb, size=1.0):
+        if font is not None:
+            font.draw(bg, x, y, line, rgb, size)
+        else:
+            d.text((x, y - 1), line, fill=rgb, font=_font(int(round(10 * size))))
+
     assign = {"empty": {}, "two": {3: 1, 5: 1}, "refused": {3: 1, 5: 1}}[state]
     locked = {3, 4}
     for r, (rx, ry, rw, rh) in enumerate(ROWS):
-        over(bg, img["gui/sigil/slot"].crop((0, 0, 18, 18)), False, ox + rx + 150, oy + ry + 5)
-        over(bg, img["gui/sigil/slot"].crop((0, 0, 18, 18)), False, ox + rx + 172, oy + ry + 5)
-        icon = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
-        ImageDraw.Draw(icon).ellipse([2, 2, 17, 17], fill=(60, 40, 110, 255), outline=(150, 100, 230, 255))
-        over(bg, icon, False, ox + rx + 4, oy + ry + 4)
-        d.text((ox + rx + 34, oy + ry + 4), names[r], fill=(154, 154, 166) if r in locked else (230, 212, 255), font=_font(10))
-        sub = "Awakening %s" % ("III" if r == 3 else "IV") if r in locked else ", ".join(NAMES[e] for e, ab in sorted(assign.items()) if ab == r)
-        d.text((ox + rx + 34, oy + ry + 16), sub, fill=(154, 154, 166) if r in locked else (154, 143, 181), font=_font(8))
-        slot_i = 0
-        for e, ab in assign.items():
-            if ab == r:
-                x0, y0 = ox + rx + (150 if slot_i == 0 else 172), oy + ry + 5
-                over(bg, tint(px_cell(img["gui/sigil/slot"], 2, 18), glyphs.rgb(LANDS[e])), True, x0, y0)
-                over(bg, img["gui/sigil/glyphs_16"].crop((16 * e, 0, 16 * e + 16, 16)), False, x0 + 1, y0 + 1)
-                slot_i += 1
-    status = {"empty": "Carry a colossus sigil and click its socket to bind it.",
-              "two": "The spear carries Ice and the Grove. Drag one to a power.",
-              "refused": "That power already carries two lands. Give one up first."}[state]
-    d.text((ox + STATUS[0] + 8, oy + STATUS[1] + 11), status, fill=(154, 154, 166) if state == "refused" else (230, 212, 255), font=_font(11))
+        x, y = ox + rx, oy + ry
+        icon = Image.open(os.path.join(spear_gui, "icon_%d.png" % r)).convert("RGBA").resize((24, 24), Image.BILINEAR)
+        if r in locked:
+            a = np.asarray(icon).astype(float)
+            a[..., 0] *= 0.55
+            a[..., 1] *= 0.55
+            a[..., 2] *= 0.6
+            a[..., 3] *= 0.5
+            icon = Image.fromarray(a.astype(np.uint8), "RGBA")
+        over(bg, icon, False, x + 3, y + 2)
+        if r in locked:
+            over(bg, lock, False, x + 11, y + 10)
+        open_ = r not in locked
+        acc = accents[r]
+        text(x + 34, y + 5, words[keys[r]], ((acc >> 16) & 255, (acc >> 8) & 255, acc & 255) if open_ else locked_rgb)
+        if open_:
+            sub = ", ".join(words["gui.wakingworld.titan_spear.sigil.element." + element_keys[e]] for e, ab in sorted(assign.items()) if ab == r)
+        else:
+            sub = words["title.wakingworld.titan_spear.awaken"].replace("%1$s", "III" if r == 3 else "IV")
+        text(x + 34, y + 17, sub, dim_rgb if open_ else locked_rgb, 0.75)
+        on_row = [e for e, ab in sorted(assign.items()) if ab == r]
+        for slot in range(2):
+            sx, sy = x + 150 + 22 * slot, y + 5
+            over(bg, px_cell(img["gui/sigil/slot"], 3 if not open_ else 0, 18), False, sx, sy)
+            if open_ and slot < len(on_row):
+                e = on_row[slot]
+                over(bg, tint(px_cell(img["gui/sigil/slot"], 2, 18), glyphs.rgb(LANDS[e]), 0.8), True, sx, sy)
+                over(bg, img["gui/sigil/glyphs_16"].crop((16 * e, 0, 16 * e + 16, 16)), False, sx + 1, sy + 1)
+    # the status line as drawStatus draws it: the screen's own lang line, word-wrapped at 312 px from (20, 186), grey for a refusal
+    if state == "empty":
+        status = words["gui.wakingworld.titan_spear.sigil.hint.none"]
+    elif state == "two":
+        status = words["gui.wakingworld.titan_spear.sigil.hint.bound"].replace("%1$s", "2")
+    else:
+        status = words["chat.wakingworld.titan_spear.sigil.element_full"]
+    rgb = (0xA0, 0xA0, 0xAE) if state == "refused" else TEXT_RGB
+    lines = font.split(status, STATUS[2] - 16) if font is not None else [status]
+    for i, line in enumerate(lines):
+        text(ox + STATUS[0] + 8, oy + STATUS[1] + 6 + 9 * i, line, rgb)
     return big(bg, scale)
 
 
@@ -1389,6 +1566,15 @@ def main(argv):
         stamp = ("-" + args.date) if args.date else ""
         for state in ("empty", "two", "refused"):
             screen_mock(px, state).save(os.path.join(args.shots, "sigil-screen-%s%s.png" % (state, stamp)), optimize=True)
+        font = mc_font()
+        if font is None:
+            print("skip: the bind panel sheet and the screen's text want the game's font (libs/mc-extra.jar is not there)")
+        else:
+            cs, most = confirm_sheet(px, font)
+            cs.save(os.path.join(args.shots, "sigil-confirm%s.png" % stamp), optimize=True)
+            if most > CONFIRM_LINES:
+                print("FAIL the bind panel's question wraps to %d lines in the game's font; the panel draws %d" % (most, CONFIRM_LINES))
+                return 1
         rs, frames = rite_sheet(px)
         rs.save(os.path.join(args.shots, "sigil-rite-frames%s.png" % stamp), optimize=True)
         gif(os.path.join(args.shots, "sigil-rite%s.gif" % stamp), frames, 600)
