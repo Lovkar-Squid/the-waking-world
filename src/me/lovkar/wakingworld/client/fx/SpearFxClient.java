@@ -171,6 +171,8 @@ public final class SpearFxClient {
      */
     public static boolean add(Fx fx, boolean own) {
         if (fx == null) return false;
+        // a packet handled after a change of level but before the next tick: forget the old level now, not this newcomer then
+        syncLevel();
         fx.setOwn(own);
         if (LIVE.size() < MAX_FX) {
             LIVE.add(fx);
@@ -233,12 +235,8 @@ public final class SpearFxClient {
 
     private static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        ClientLevel level = mc.level;
-        if (level != lastLevel) {
-            lastLevel = level;
-            clear();
-        }
-        if (level == null || mc.isPaused()) return;
+        syncLevel();
+        if (mc.level == null || mc.isPaused()) return;
         try {
             SpearFxCommand.tick();
         } catch (RuntimeException e) {
@@ -262,6 +260,14 @@ public final class SpearFxClient {
         SPEARS.values().removeIf(f -> !LIVE.contains(f));
         RITES.values().removeIf(f -> !LIVE.contains(f));
         ScreenFx.tick();
+    }
+
+    /** Forgets everything once the client's level is another than the one the live effects belong to. */
+    private static void syncLevel() {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == lastLevel) return;
+        lastLevel = level;
+        clear();
     }
 
     /** An effect (or a preview) that threw is dropped; the first such failure of a session is logged. */

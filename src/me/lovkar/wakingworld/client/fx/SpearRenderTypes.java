@@ -70,7 +70,8 @@ public final class SpearRenderTypes {
 
     /**
      * The spear particles' sheet: the particle atlas, added (SRC_ALPHA, ONE), depth tested but not written. The engine sorts the
-     * sheets of other mods by identity, so this is one instance for all four particles. Should it ever misbehave (gate R2), the
+     * sheets of other mods by identity, so this is one instance for all four particles. The engine has no end step, so
+     * {@link FxRenderer} puts the default blend function back right after the particles. Should it ever misbehave (gate R2), the
      * fallback is to return {@code ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT} here: one line.
      */
     public static final ParticleRenderType PARTICLES = new ParticleRenderType() {

@@ -135,6 +135,11 @@ public class HeadlessCheck {
                 com.google.gson.JsonArray textures = fxJson(res.resolve("particles/" + p[0] + ".json")).getAsJsonArray("textures");
                 fxExpect(textures != null && textures.size() == Integer.parseInt(p[1]), "particles/" + p[0] + ".json lists " + (textures == null ? 0 : textures.size())
                         + " sprites, not " + p[1]);
+                // the particles pick a frame by its place in the list: frames in order, the flash's six pixel ones before its six smooth ones
+                for (int i = 0; i < textures.size(); i++) {
+                    String want = "wakingworld:" + (p[0].equals("flash") && i >= 6 ? "flash_smooth_" + (i - 6) : p[0] + "_" + i);
+                    fxExpect(want.equals(textures.get(i).getAsString()), "particles/" + p[0] + ".json sprite " + i + " is " + textures.get(i).getAsString() + ", not " + want);
+                }
                 for (com.google.gson.JsonElement t : textures) {
                     String[] id = t.getAsString().split(":", 2);
                     java.nio.file.Path png = java.nio.file.Paths.get("resources", "assets", id[0], "textures", "particle", id[1] + ".png");

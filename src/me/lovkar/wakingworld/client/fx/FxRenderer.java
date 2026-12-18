@@ -49,6 +49,9 @@ public final class FxRenderer {
 
     private static void onRenderLevel(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
+        // the spear's particle sheet sets additive blending and the particle engine has no end step to undo it (it only turns
+        // blending off): put the default function back for whatever is drawn after the particles, effects live or not
+        RenderSystem.defaultBlendFunc();
         Camera camera = event.getCamera();
         ScreenFx.capture(event.getModelViewMatrix(), event.getProjectionMatrix(), camera.getPosition());
         List<Fx> live = SpearFxClient.live();
