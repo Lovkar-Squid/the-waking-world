@@ -26,6 +26,11 @@ them in the repo) and packs `wakingworld-<version>.jar` from the classes plus `r
   InnerClasses attribute, so the outer class file is what has to be patched. `stubs/` goes first on the
   classpath.
 
+One trap of that classpath order: `libs/mc-client.jar` (vanilla) comes before NeoForge's patched client classes, so javac sees
+vanilla's API for a class NeoForge changes. `HumanoidModel.ArmPose` is not an `IExtensibleEnum` there (the spear's `EnumProxy` is a raw
+type for that reason) and `ItemProperties.register(Item, ResourceLocation, ItemPropertyFunction)`, the public overload at runtime, does
+not exist (the spear's `wakingworld:awakening` property is registered by reflection). `javap` the patched jars before trusting a vanilla signature.
+
 JDK 21. The version lives in `resources/META-INF/neoforge.mods.toml` (and the startup log line in
 `WakingWorld.java`). `NOTEST=1 ./build.sh` skips the headless check.
 

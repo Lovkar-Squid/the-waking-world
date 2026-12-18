@@ -14,5 +14,25 @@
     "ground": {
       "parent": "wakingworld:item/titan_spear_gui"
     }
-  }
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "wakingworld:awakening": 0.5
+      },
+      "model": "wakingworld:item/titan_spear_a2"
+    },
+    {
+      "predicate": {
+        "wakingworld:awakening": 0.75
+      },
+      "model": "wakingworld:item/titan_spear_a3"
+    },
+    {
+      "predicate": {
+        "wakingworld:awakening": 1.0
+      },
+      "model": "wakingworld:item/titan_spear_a4"
+    }
+  ]
 }

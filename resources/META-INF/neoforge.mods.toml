@@ -11,6 +11,8 @@ description='''The world has an old, forgotten history - and it is waking up. Co
 logoFile="wakingworld_logo.png"
 authors="Lovkar & Claude"
 displayURL="https://github.com/Lovkar-Squid/the-waking-world"
+# the third-person arm pose of the Titan's Void Spear (HumanoidModel.ArmPose), see client/spear/SpearAnim
+enumExtensions="META-INF/enumextensions.json"
 
 [[dependencies.wakingworld]]
 modId="neoforge"

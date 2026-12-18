@@ -1,0 +1,18 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "base": {
+    "parent": "wakingworld:item/titan_spear_3d_a2"
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "wakingworld:item/titan_spear_gui"
+    },
+    "fixed": {
+      "parent": "wakingworld:item/titan_spear_gui"
+    },
+    "ground": {
+      "parent": "wakingworld:item/titan_spear_gui"
+    }
+  }
+}

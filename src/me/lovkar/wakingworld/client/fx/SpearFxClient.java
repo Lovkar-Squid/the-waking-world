@@ -1,14 +1,17 @@
 package me.lovkar.wakingworld.client.fx;
 
 import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.client.fx.effects.Afterimages;
 import me.lovkar.wakingworld.client.fx.effects.ArriveFx;
 import me.lovkar.wakingworld.client.fx.effects.AwakenFx;
+import me.lovkar.wakingworld.client.fx.effects.ChainFx;
 import me.lovkar.wakingworld.client.fx.effects.DashFx;
 import me.lovkar.wakingworld.client.fx.effects.Fx;
 import me.lovkar.wakingworld.client.fx.effects.RiftFx;
 import me.lovkar.wakingworld.client.fx.effects.RiteFx;
+import me.lovkar.wakingworld.client.fx.effects.SlamFx;
+import me.lovkar.wakingworld.client.fx.effects.SlamImpactFx;
 import me.lovkar.wakingworld.client.fx.effects.VolleyFx;
-import me.lovkar.wakingworld.client.spear.SpearFallbackFx;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearFxMath;
@@ -17,6 +20,7 @@ import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -37,8 +41,8 @@ import java.util.Map;
  * player's own effect is never dropped while a farther one lives (that one goes instead); every particle is made through
  * {@link #particle}, the one place that calls the particle engine, within the budgets of the particle setting (half at
  * Decreased, none at Minimal - while ribbons, bolts, tears, rings, decals, columns, flashes and shards still draw); everything
- * is forgotten on a change of level or a disconnect, and nothing ages while the game is paused. Void Chain and Sky Slam are
- * still the stand-in's ({@link SpearFallbackFx}, plan 2 W9).
+ * is forgotten on a change of level or a disconnect, and nothing ages while the game is paused. The Dash's afterimages, Void Chain
+ * and Sky Slam (in the air and at the impact) are the animation chunk's (plan 2 W9) and live here like the rest.
  */
 public final class SpearFxClient {
     private SpearFxClient() {
@@ -52,7 +56,11 @@ public final class SpearFxClient {
     private static final List<Fx> LIVE = new ArrayList<>();
     private static final Map<Integer, RiftFx> SPEARS = new HashMap<>();
     private static final Map<Integer, RiteFx> RITES = new HashMap<>();
+    private static final Map<Integer, ChainFx> CHAINS = new HashMap<>();
+    private static final Map<Integer, SlamFx> SLAMS = new HashMap<>();
     private static DashFx ownDash;
+    private static Afterimages ownGhosts;
+    private static SlamFx ownSlam;
     private static ClientLevel lastLevel;
     private static boolean loggedFailure;
 
@@ -62,7 +70,6 @@ public final class SpearFxClient {
         NeoForge.EVENT_BUS.addListener(SpearFxCommand::register);
         FxRenderer.register();
         ScreenFx.register(modBus);
-        SpearFallbackFx.register();
     }
 
     // ---- what the server sends -------------------------------------------------------------------------------------
@@ -73,12 +80,15 @@ public final class SpearFxClient {
      */
     public static void play(SpearFx fx, boolean preview) {
         switch (fx.kind()) {
-            case SpearFx.DASH -> add(new DashFx(fx.a(), fx.b(), fx.seed()), preview);
+            case SpearFx.DASH -> {
+                add(new DashFx(fx.a(), fx.b(), fx.seed()), preview);
+                add(new Afterimages(fx.entityId(), fx.a(), fx.b()), preview);
+            }
             case SpearFx.VOLLEY -> add(new VolleyFx(fx), preview);
-            case SpearFx.CHAIN_THROW -> SpearFallbackFx.chain(fx);
-            case SpearFx.CHAIN_END -> SpearFallbackFx.chainEnd(fx);
-            case SpearFx.SLAM_START -> SpearFallbackFx.slam(fx.entityId(), fx.seed(), false);
-            case SpearFx.SLAM_IMPACT -> SpearFallbackFx.slamImpact(fx);
+            case SpearFx.CHAIN_THROW -> chain(fx, preview);
+            case SpearFx.CHAIN_END -> chainEnd(fx);
+            case SpearFx.SLAM_START -> slam(fx.entityId(), fx.seed(), preview);
+            case SpearFx.SLAM_IMPACT -> slamImpact(fx, preview);
             case SpearFx.AWAKEN -> add(new AwakenFx(fx), preview);
             case SpearFx.ARRIVE -> add(new ArriveFx(fx), preview);
             case SpearFx.RITE_START -> rite(fx, preview);
@@ -110,22 +120,67 @@ public final class SpearFxClient {
         DashFx fx = new DashFx(start, end, seed);
         if (own) cancelDash();
         if (add(fx, own) && own) ownDash = fx;
+        Minecraft mc = Minecraft.getInstance();
+        if (own && mc.player != null) {
+            Afterimages ghosts = new Afterimages(mc.player.getId(), start, end);
+            if (add(ghosts, true)) ownGhosts = ghosts;
+        }
     }
 
     /** The server refused the local player's dash. */
     public static void cancelDash() {
         remove(ownDash);
+        remove(ownGhosts);
         ownDash = null;
+        ownGhosts = null;
     }
 
-    /** A slam begun (the stand-in's, plan 2 W9). */
+    // ---- Void Chain and Sky Slam (W9) --------------------------------------------------------------------------------
+
+    private static boolean isLocal(int entityId) {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player != null && mc.player.getId() == entityId;
+    }
+
+    /** A chain thrown: it replaces the holder's old one. */
+    private static void chain(SpearFx fx, boolean preview) {
+        remove(CHAINS.remove(fx.entityId()));
+        ChainFx chain = new ChainFx(fx);
+        if (add(chain, preview || isLocal(fx.entityId()))) CHAINS.put(fx.entityId(), chain);
+    }
+
+    /** The server let the chain go (one with no chain to let go is ignored). */
+    private static void chainEnd(SpearFx fx) {
+        ChainFx chain = CHAINS.get(fx.entityId());
+        if (chain != null) chain.release();
+    }
+
+    /**
+     * A slam begun: the effect follows the leaper. {@code own}: the local player's predicted slam (the one an ABORT takes back) or a
+     * preview; another player's comes from the server's SLAM_START.
+     */
     public static void slam(int entityId, long seed, boolean own) {
-        SpearFallbackFx.slam(entityId, seed, own);
+        remove(SLAMS.remove(entityId));
+        Minecraft mc = Minecraft.getInstance();
+        Entity who = mc.level == null ? null : mc.level.getEntity(entityId);
+        SlamFx slam = new SlamFx(entityId, seed, who == null ? Vec3.ZERO : who.position());
+        if (!add(slam, own)) return;
+        SLAMS.put(entityId, slam);
+        if (own && isLocal(entityId)) ownSlam = slam;
     }
 
     /** The server refused the local player's slam. */
     public static void cancelSlam() {
-        SpearFallbackFx.cancelSlam();
+        remove(ownSlam);
+        if (ownSlam != null) SLAMS.values().remove(ownSlam);
+        ownSlam = null;
+    }
+
+    private static void slamImpact(SpearFx fx, boolean preview) {
+        SlamFx flying = SLAMS.remove(fx.entityId());
+        if (flying != null && flying == ownSlam) ownSlam = null;
+        remove(flying);
+        add(new SlamImpactFx(fx), preview || isLocal(fx.entityId()));
     }
 
     // ---- the thrown spear ------------------------------------------------------------------------------------------
@@ -264,6 +319,10 @@ public final class SpearFxClient {
         if (ownDash != null && !LIVE.contains(ownDash)) ownDash = null;
         SPEARS.values().removeIf(f -> !LIVE.contains(f));
         RITES.values().removeIf(f -> !LIVE.contains(f));
+        CHAINS.values().removeIf(f -> !LIVE.contains(f));
+        SLAMS.values().removeIf(f -> !LIVE.contains(f));
+        if (ownGhosts != null && !LIVE.contains(ownGhosts)) ownGhosts = null;
+        if (ownSlam != null && !LIVE.contains(ownSlam)) ownSlam = null;
         ScreenFx.tick();
     }
 
@@ -292,7 +351,11 @@ public final class SpearFxClient {
         LIVE.clear();
         SPEARS.clear();
         RITES.clear();
+        CHAINS.clear();
+        SLAMS.clear();
         ownDash = null;
+        ownGhosts = null;
+        ownSlam = null;
         SpearFxCommand.stop();
         ScreenFx.clear();
     }

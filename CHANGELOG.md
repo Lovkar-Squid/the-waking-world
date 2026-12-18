@@ -108,7 +108,20 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   vein glows every two seconds and only its holder sees a faint beam over it. All of it follows the particle setting (half at
   Decreased; no motes or sparks at Minimal). `/spearfx <rift|dash|volley|chain|slam|awaken|rite|all> [loop]` and `/spearfx stop`
   preview the effects on your own screen only. New client key `spearSmoothGlow` (off): smooth flashes and glows instead of pixel steps.
-  Void Chain and Sky Slam keep their first look for now.
+- **Void Chain and Sky Slam have their final look.** The chain is a sagging line of twisted, glowing links that tightens as it takes the
+  strain, with a hook at its head, teal sparks, a small tear where it bites and a flash and motes when it lets go. Sky Slam rises in a
+  scrolling column of light, gathers motes at the spear's tip in the hang, dives as a white-to-violet streak, and lands with a white
+  flash, a shock ring on the ground, eight to twelve glowing fissures that fade over fifty ticks, flying debris and a ripple on the screen.
+  Void Dash leaves four teal afterimages of you along its path (not at Minimal particles). The dash's bolt and rift now stand on the
+  dasher instead of a block above him.
+- **Animations of its own.** First person: the spear idles low with a slow breath and sway, rises with a roll when you equip it, thrusts and
+  sweeps in its own way (the sweep when your hit really sweeps), is drawn back and trembles while you charge, and has its own throw,
+  catch and one beat for each ability (a stab for the Dash, three thrusts for the Volley, a whip and a braced pull for the Chain, a
+  wound-up overhead chop for the Slam). Third person: other players' arms and bodies do the same (the javelin draw, a lean into the
+  dash, a dip forward at the slam's landing). Your camera kicks with them (up for a dash and a volley, down for a catch and a slam, scaled by
+  `cameraShake`), a grappling chain shakes the screen and the dash and the grapple draw speed lines. New client key `spearCustomPoses` (on):
+  off puts the plain pull-back and vanilla's raised arm back. The spear's model in hand lights more of its vein at each Awakening level,
+  and the vein breathes in the colour of the chosen power (every two seconds) and pulses fast once a draw is full.
 
 ### Changed
 - The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight

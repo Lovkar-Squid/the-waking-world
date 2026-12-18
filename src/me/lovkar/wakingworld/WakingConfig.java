@@ -419,6 +419,7 @@ public final class WakingConfig {
     private static final ModConfigSpec.BooleanValue SPEAR_SCREEN_DISTORTION;
     private static final ModConfigSpec.BooleanValue SPEAR_SNEAK_SCROLL;
     private static final ModConfigSpec.BooleanValue SPEAR_SMOOTH_GLOW;
+    private static final ModConfigSpec.BooleanValue SPEAR_CUSTOM_POSES;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -452,6 +453,10 @@ public final class WakingConfig {
         SPEAR_SNEAK_SCROLL = b.comment("Sneak and scroll the mouse wheel to change the spear's ability.").define("spearSneakScroll", true);
         SPEAR_SMOOTH_GLOW = b.comment("Draw the spear's flashes and soft glows smooth instead of in pixel steps like the rest of the mod's art.")
                 .define("spearSmoothGlow", false);
+        SPEAR_CUSTOM_POSES = b.comment("The Titan's Void Spear's own hand and arm animations (first person: idle, equip, both swings, charge, throw,",
+                "catch and every ability; third person: the arms and the body). Off puts the round-1 look back: the plain pull-back",
+                "in the hand and vanilla's raised arm. Turn it off if another animation mod fights it.")
+                .define("spearCustomPoses", true);
         b.pop();
         CLIENT_SPEC = b.build();
     }
@@ -762,6 +767,11 @@ public final class WakingConfig {
     /** Client: the spear's flashes and soft glows drawn smooth (off: in pixel steps, the default). */
     public static boolean spearSmoothGlow() {
         return CLIENT_SPEC.isLoaded() && SPEAR_SMOOTH_GLOW.get();
+    }
+
+    /** Client: the spear's custom hand and arm animations (off: the round-1 pull-back and vanilla's raised arm). */
+    public static boolean spearCustomPoses() {
+        return CLIENT_SPEC.isLoaded() ? SPEAR_CUSTOM_POSES.get() : true;
     }
 
     public static String geminiApiKey() {

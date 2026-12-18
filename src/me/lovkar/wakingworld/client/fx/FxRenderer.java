@@ -140,6 +140,14 @@ public final class FxRenderer {
             return buffers.getBuffer(type);
         }
 
+        /**
+         * The buffer of a render type of {@link SpearRenderTypes}, for an effect that draws a model into the additive pass (the dash's
+         * afterimages): vertices are the entity format and positions are relative to the camera ({@link #camX}).
+         */
+        public VertexConsumer consumer(RenderType type) {
+            return buffers.getBuffer(type);
+        }
+
         private void vertex(VertexConsumer vc, double x, double y, double z, float u, float v, int rgb, float alpha) {
             vc.addVertex((float) (x - cx), (float) (y - cy), (float) (z - cz))
                     .setColor(((rgb >> 16) & 0xFF) / 255.0F, ((rgb >> 8) & 0xFF) / 255.0F, (rgb & 0xFF) / 255.0F, Math.max(0.0F, Math.min(1.0F, alpha)))

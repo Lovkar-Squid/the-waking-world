@@ -384,15 +384,15 @@ public class TitanSpearItem extends Item implements IItemExtension {
     }
 
     /**
-     * Client side of a release: only the abilities that move the holder do anything here. The holder's own client moves him (the
-     * server never sets his velocity), so it runs the same plan from the same synced components; if the server then refuses, it
-     * sends an ABORT. The Dash and the Slam start at once; the Chain only notes the release, and is moved when the server's packet
-     * says what the ray found.
+     * Client side of a release: the abilities that move the holder start his predicted motion, and every ability tells the client's
+     * animation that the beat begins ({@code spearReleased}). The holder's own client moves him (the server never sets his velocity), so
+     * it runs the same plan from the same synced components; if the server then refuses, it sends an ABORT. The Dash and the Slam start
+     * at once; the Chain only notes the release, and is moved when the server's packet says what the ray found.
      */
     private void clientRelease(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
         if (!(entity instanceof Player player) || hollow(stack)) return;
         Ability ability = abilityIn(player.getUsedItemHand(), stack);
-        if (!movesHolder(ability) || getUseDuration(stack, entity) - timeLeft < ability.minCharge()) return;
+        if (getUseDuration(stack, entity) - timeLeft < ability.minCharge()) return;
         if (refusal(level, player, stack, ability) != null) return;
         switch (ability) {
             case DASH -> {
@@ -405,6 +405,8 @@ public class TitanSpearItem extends Item implements IItemExtension {
             default -> {
             }
         }
+        // the beats are the main arm's: an off-hand spear's throw keeps vanilla's look (the main arm may hold anything)
+        if (player.getUsedItemHand() == InteractionHand.MAIN_HAND) WakingWorld.hooks.spearReleased(player, ability);
     }
 
     /**

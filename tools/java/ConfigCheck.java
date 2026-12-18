@@ -110,11 +110,11 @@ public final class ConfigCheck {
         // the client keys, in [spear], all on
         com.electronwill.nightconfig.core.CommentedConfig emptyClient = com.electronwill.nightconfig.core.CommentedConfig.inMemory();
         WakingConfig.CLIENT_SPEC.correct(emptyClient);
-        for (String path : new String[]{"spear.spearScreenEffects", "spear.spearScreenDistortion", "spear.spearSneakScroll"}) {
+        for (String path : new String[]{"spear.spearScreenEffects", "spear.spearScreenDistortion", "spear.spearSneakScroll", "spear.spearCustomPoses"}) {
             if (!client.contains(path)) throw new AssertionError("missing: " + path);
             if (!Boolean.TRUE.equals(emptyClient.get(path))) throw new AssertionError("an empty client config was corrected to " + path + " = " + emptyClient.get(path));
         }
-        if (!WakingConfig.spearScreenEffects() || !WakingConfig.spearScreenDistortion() || !WakingConfig.spearSneakScroll()) {
+        if (!WakingConfig.spearScreenEffects() || !WakingConfig.spearScreenDistortion() || !WakingConfig.spearSneakScroll() || !WakingConfig.spearCustomPoses()) {
             throw new AssertionError("a spear client setting with no config loaded is not on");
         }
         // the glow switch (W8): there, off in an empty client config, and off with no config loaded (pixel glows by default)
@@ -123,7 +123,7 @@ public final class ConfigCheck {
             throw new AssertionError("an empty client config was corrected to spear.spearSmoothGlow = " + emptyClient.get("spear.spearSmoothGlow"));
         }
         if (WakingConfig.spearSmoothGlow()) throw new AssertionError("spearSmoothGlow with no config loaded is not off");
-        System.out.println("config: titan spear round 2 keys " + spear2.length + " + 4 client OK");
+        System.out.println("config: titan spear round 2 keys " + spear2.length + " + 5 client OK");
         System.out.println("config: OK");
     }
 

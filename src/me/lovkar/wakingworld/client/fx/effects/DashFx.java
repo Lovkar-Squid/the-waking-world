@@ -24,7 +24,8 @@ import java.util.Set;
  * from his prediction at the release, everyone else's from the server's packet; an ABORT takes the holder's back.
  */
 public final class DashFx extends Fx {
-    private static final double LIFT = 0.9, TEAR_LIFT = 1.0, TEAR_HALF_WIDTH = 0.5, TEAR_HALF_HEIGHT = 1.0;
+    // the plan's points are the middle of the body (the server's Dash.plan): the bolt runs there, the tear stands from the feet to over the head
+    private static final double LIFT = 0.0, TEAR_LIFT = 0.1, TEAR_HALF_WIDTH = 0.5, TEAR_HALF_HEIGHT = 1.0;
     private static final double CORE = 0.5, GLOW = 1.2;
     private static final int FADE = 10, HIT_WINDOW = 7, SPARKS = 16, HIT_MOTES = 6, BUDGET = 40;
     private static final double HIT_RANGE = 1.5;

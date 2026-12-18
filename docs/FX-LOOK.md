@@ -60,8 +60,26 @@ The FX engine (`client/fx/`) draws them: `SpearRenderTypes` (additive, dark and 
 buffer after the particles, three passes), `ScreenFx` (flash, vignette, speed lines and the burst's ripple through the core shader
 `wakingworld:spear_ripple`), and one class per effect in `client/fx/effects/`. Budgets, at most: the rift 14 particles a tick, 120 in its
 burst, the dash 40, the volley 20 and 6 a hit; half at Decreased, no motes or sparks at Minimal (geometry, flashes and shards still draw).
-`/spearfx <rift|dash|volley|chain|slam|awaken|rite|all> [loop]` plays one on this client only, at the crosshair. Void Chain and Sky
-Slam still show the stand-in (`client/spear/SpearFallbackFx`) until W9. Every look here stays **draft** until gate R2.
+`/spearfx <rift|dash|volley|chain|slam|awaken|rite|all> [loop]` plays one on this client only, at the crosshair. Every look here stays
+**draft** until gate R2 (W9 added the chain, the slam, the afterimages and the model variants below, which wait for gate R3).
+
+## Chain, Slam, afterimages and model variants (plan 2 W9)
+
+All **draft** until gate R3. Same assets as above, new users: `ChainFx` (`chain_link` dark and `chain_link_e` added, `hook`, `rift_tear` at the
+contact), `SlamFx` (`column` for the lift, `ribbon_void` for the dive's streak), `SlamImpactFx` (`shock_ring`, `fissure_0..3` dark and
+`fissure_glow_0..3` added, laid on the ground's top faces read once when it lands) and `Afterimages` (four ghosts of the dasher's own model,
+teal, alpha 0.5 / 0.37 / 0.23 / 0.1, nothing to paint). Budgets, at most: chain 2 particles a tick, slam in the air 8 a tick, the impact 120 motes,
+40 sparks and the debris of 4 blocks (half at Decreased; none of those at Minimal, the geometry still draws).
+
+| Asset | What | Status |
+|---|---|---|
+| `item/titan_spear_model_a2..a4` | the 64x64 atlas with more vein lit for Awakening II, III, IV (`python -P tools/textures/titan_spear.py`; I keeps `titan_spear_model`), picked by the item property `wakingworld:awakening` (0.25 x level) in `models/item/titan_spear.json` | draft |
+| vein tint (no new texture) | the held models' `vein` faces carry tint index 1 and the item colour `SpearPoses.veinTint` multiplies them: in a player's main hand a breath every 40 ticks from the vein as painted to 60 % of the selected power's accent; while drawn the accent rises with the draw and, once full, pulses every 8 ticks between 35 % and all of it. A multiply can only darken, so the accent is taken at full brightness and the vein is 20 % darker at its depth; the round-1 embers stay. Other spears (thrown, lying, dropped, the inventory icon) keep the painted vein | draft |
+
+The sheet `tools/out/titan_spear_variants.png` (git-ignored; a copy is `docs/screenshots/spear-awakening-variants-2026-12-18.png`) shows the four atlases at
+8x on black. Level IV's rib is a flat lilac-white column: the hot-core look the plan asks for, and the first thing to judge.
+`docs/screenshots/spear-awakening-models-2026-12-18.png` shows the held model itself at each level (front and side views from
+`python -P tools/model_preview.py models/item/titan_spear_3d_a<N>.json`, on grey and on near-black).
 
 ## Known weak spots to judge
 

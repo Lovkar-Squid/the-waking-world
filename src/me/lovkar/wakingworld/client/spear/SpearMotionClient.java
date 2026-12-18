@@ -231,6 +231,8 @@ public final class SpearMotionClient {
         grappleDelay = -1;
         SpearFxClient.cancelDash();
         SpearFxClient.cancelSlam();
+        // the hand and arms of the refused use go back too, and the camera's kick with them
+        if (mc.player != null) SpearAnim.end(mc.player.getId());
     }
 
     private static void onPlayerTick(PlayerTickEvent.Pre event) {
