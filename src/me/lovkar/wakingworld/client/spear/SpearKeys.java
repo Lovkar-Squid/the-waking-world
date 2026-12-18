@@ -32,9 +32,9 @@ import net.neoforged.neoforge.common.NeoForge;
 /**
  * The wheel's key, its tap-or-hold rule, the sneak-scroll and the one way a pick reaches the server (plan 2 section 3).
  *
- * <p>The key is the grave accent (left of the 1 - GLFW keys are positional, so the same key on a Slovenian layout) and is
- * rebindable; its conflict context is active only with a working spear in the main hand, and still reports a clash with every
- * in-game key, so Controls shows a real one. A <b>tap</b> (fewer than {@link WheelMath#HOLD_TICKS} ticks) selects the next unlocked
+ * <p>The key is V (round 3; GLFW keys are positional, so the same key on a Slovenian layout) and is rebindable; its conflict
+ * context is active only with a working spear in the main hand and reports a clash only with another key in the same context, so
+ * Controls shows no red against another mod's in-game V. A <b>tap</b> (fewer than {@link WheelMath#HOLD_TICKS} ticks) selects the next unlocked
  * ability; a <b>hold</b> opens {@link SpearWheelScreen}. There is also a "Next spear ability" key, unbound by default. Sneak and
  * the mouse wheel cycle too, unless {@code spearSneakScroll} is off.</p>
  *

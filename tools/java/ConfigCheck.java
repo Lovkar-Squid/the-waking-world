@@ -219,7 +219,7 @@ public final class ConfigCheck {
             String path = (String) k[0];
             if (!server.contains(path)) throw new AssertionError("missing: " + path);
             if (!k[1].equals(empty.get(path))) throw new AssertionError("an empty config was corrected to " + path + " = " + empty.get(path) + ", not " + k[1]);
-            // a boolean takes both values and refuses a number
+            // a boolean keeps both values through a correction
             for (Object v : new Object[]{Boolean.TRUE, Boolean.FALSE}) {
                 com.electronwill.nightconfig.core.CommentedConfig c = com.electronwill.nightconfig.core.CommentedConfig.inMemory();
                 WakingConfig.SPEC.correct(c);
