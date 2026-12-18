@@ -2615,11 +2615,14 @@ public class HeadlessCheck {
         cases.add(new Case(B[7], 0, -1, 30, -1, Ab[4]));
         int dive = me.lovkar.wakingworld.titanspear.SpearMotion.SLAM_DIVE_START;
         for (Case k : cases) {
-            for (int source = 0; source < 2; source++) {
+            // a half-drawn hand too (the snapshot is whatever the hand showed): every t = 0 key reads from, none a constant
+            for (int source = 0; source < 3; source++) {
                 SpearPoses.Pose from = new SpearPoses.Pose();
+                int full = Math.max(4, k.ability().minCharge());
                 if (source == 0) SpearPoses.settled(k.ability(), from);
-                else SpearPoses.charge(k.ability(), Math.max(4, k.ability().minCharge()) + 7.3F, from);
-                String what = k.beat() + " " + k.variant() + (source == 0 ? " from the settled pose" : " from a trembling charge");
+                else if (source == 1) SpearPoses.charge(k.ability(), full + 7.3F, from);
+                else SpearPoses.charge(k.ability(), full * 0.5F, from);
+                String what = k.beat() + " " + k.variant() + (source == 0 ? " from the settled pose" : source == 1 ? " from a trembling charge" : " from a half-drawn charge");
                 SpearPoses.beat(k.beat(), k.variant(), 0.0F, k.hook(), k.impact(), k.released(), from, a);
                 r3Expect(a.near(from, 1.0E-5F), what + " does not begin exactly on its from pose:" + poseDiff(from, a));
                 float end = SpearPoses.end(k.beat(), k.variant(), k.hook(), k.impact(), k.released());

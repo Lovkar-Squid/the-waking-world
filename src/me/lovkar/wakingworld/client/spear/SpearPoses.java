@@ -473,8 +473,8 @@ public final class SpearPoses {
         // is 1.85 radians, and with the arm coming down at the same time 2 ticks would turn the blade over 60 degrees in a tick
         v[ARM_X] = key(t, true, 0.0F, from.v[ARM_X], ARM_DOWN_TICKS, -1.5F, dt + 0.0F, -1.5F, dt + 4.0F, REST.v[ARM_X]);
         armDown(t, from, v);
-        v[WALK] = key(t, 0.0F, 0.0F, dt, 0.0F, dt + 4.0F, REST.v[WALK]);
-        v[OFF] = key(t, 0.0F, 1.0F, 6.0F, 0.0F);
+        v[WALK] = key(t, 0.0F, from.v[WALK], dt, 0.0F, dt + 4.0F, REST.v[WALK]);
+        v[OFF] = key(t, 0.0F, from.v[OFF], 6.0F, 0.0F);
         v[LEAN] = key(t, 0.0F, from.v[LEAN], 1.0F, 25.0F, 9.0F, 0.0F);
         v[PITCH] = key(t, 0.0F, 0.0F, 1.0F, -2.0F, 10.0F, 0.0F);
     }
@@ -501,8 +501,8 @@ public final class SpearPoses {
         // 3 ticks to the thrust's arm, as the raised arm takes 3 to come down: from the raised arm's 0.35 the move to -1.5 is 1.85 radians
         v[ARM_X] = key(t, 0.0F, from.v[ARM_X], ARM_DOWN_TICKS, -1.5F, total - 4.0F, -1.5F, total, REST.v[ARM_X]) - 0.2F * sum;
         armDown(t, from, v);
-        v[WALK] = key(t, 0.0F, 0.0F, total - 4.0F, 0.0F, total, REST.v[WALK]);
-        v[OFF] = key(t, 0.0F, 1.0F, 6.0F, 0.0F);
+        v[WALK] = key(t, 0.0F, from.v[WALK], total - 4.0F, 0.0F, total, REST.v[WALK]);
+        v[OFF] = key(t, 0.0F, from.v[OFF], 6.0F, 0.0F);
         v[LEAN] += -3.0F * sum;
         v[PITCH] = -0.8F * sum;
         if (t >= total) out.set(REST);
@@ -538,9 +538,10 @@ public final class SpearPoses {
         // out to the whip in the 3 ticks the raised arm comes down (not 2: see the dash)
         v[ARM_X] = lerp(from.v[ARM_X], -1.6F, key(t, true, 0.0F, 0.0F, ARM_DOWN_TICKS, 1.0F));
         armDown(t, from, v);
-        v[OFF] = key(t, 0.0F, 1.0F, 3.0F, 0.0F);
-        v[OFF_X] = from.v[OFF_X] * v[OFF];
-        v[OFF_Y] = from.v[OFF_Y] * v[OFF];
+        float off = key(t, 0.0F, 1.0F, 3.0F, 0.0F);
+        v[OFF] = from.v[OFF] * off;
+        v[OFF_X] = from.v[OFF_X] * off;
+        v[OFF_Y] = from.v[OFF_Y] * off;
         v[LEAN] = lerp(from.v[LEAN], 0.0F, whip);
         if (hook < 0.0F || t < hook) return;
         float since = t - hook;
