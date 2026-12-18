@@ -124,6 +124,52 @@ public final class ConfigCheck {
         }
         if (WakingConfig.spearSmoothGlow()) throw new AssertionError("spearSmoothGlow with no config loaded is not off");
         System.out.println("config: titan spear round 2 keys " + spear2.length + " + 5 client OK");
+        // the sigils (W10, sigil plan 6): ten keys in [titan] - each with its default on a corrected empty file, its range held (a value just
+        // outside is corrected into the range, the two ends are kept), and the same default with no config loaded
+        Object[][] sigils = {
+                // path, default, min, max
+                {"titan.sigilsEnabled", Boolean.TRUE, null, null},
+                {"titan.sigilRiteMaxMove", 1.5, 0.5, 4.0},
+                {"titan.sigilAltarReach", 6, 3, 16},
+                {"titan.sigilCalmTicks", 100, 0, 600},
+                {"titan.sigilPriceStep", 0.20, 0.0, 1.0},
+                {"titan.spearElementPower", 1.0, 0.0, 3.0},
+                {"titan.spearElementPvpControlScale", 0.5, 0.0, 1.0},
+                {"titan.spearElementStrainScale", 1.0, 0.0, 2.0},
+                {"titan.spearDualCooldownSeconds", 2, 0, 10},
+                {"titan.spearElementHoldImmunitySeconds", 4, 0, 20},
+        };
+        for (Object[] k : sigils) {
+            String path = (String) k[0];
+            if (!server.contains(path)) throw new AssertionError("missing: " + path);
+            if (!k[1].equals(empty.get(path))) throw new AssertionError("an empty config was corrected to " + path + " = " + empty.get(path) + ", not " + k[1]);
+            if (k[2] == null) continue;
+            for (Object end : new Object[]{k[2], k[3]}) {
+                com.electronwill.nightconfig.core.CommentedConfig c = com.electronwill.nightconfig.core.CommentedConfig.inMemory();
+                WakingConfig.SPEC.correct(c);
+                c.set(path, end);
+                WakingConfig.SPEC.correct(c);
+                if (!end.equals(c.get(path))) throw new AssertionError(path + " does not keep its own end " + end + ": " + c.get(path));
+            }
+            Object below = k[2] instanceof Integer i ? (Object) (i - 1) : (Object) ((Double) k[2] - 0.5);
+            Object above = k[3] instanceof Integer i ? (Object) (i + 1) : (Object) ((Double) k[3] + 0.5);
+            for (Object out : new Object[]{below, above}) {
+                com.electronwill.nightconfig.core.CommentedConfig c = com.electronwill.nightconfig.core.CommentedConfig.inMemory();
+                WakingConfig.SPEC.correct(c);
+                c.set(path, out);
+                WakingConfig.SPEC.correct(c);
+                double got = ((Number) c.get(path)).doubleValue();
+                if (got < ((Number) k[2]).doubleValue() || got > ((Number) k[3]).doubleValue() || got == ((Number) out).doubleValue()) {
+                    throw new AssertionError(path + " took " + out + " (outside its range): " + c.get(path));
+                }
+            }
+        }
+        if (!WakingConfig.sigilsEnabled() || WakingConfig.sigilRiteMaxMove() != 1.5 || WakingConfig.sigilAltarReach() != 6 || WakingConfig.sigilCalmTicks() != 100
+                || WakingConfig.sigilPriceStep() != 0.20 || WakingConfig.spearElementPower() != 1.0 || WakingConfig.spearElementPvpControlScale() != 0.5
+                || WakingConfig.spearElementStrainScale() != 1.0 || WakingConfig.spearDualCooldownSeconds() != 2 || WakingConfig.spearElementHoldImmunitySeconds() != 4) {
+            throw new AssertionError("a sigil setting with no config loaded is not its default");
+        }
+        System.out.println("config: sigil keys " + sigils.length + " OK");
         System.out.println("config: OK");
     }
 

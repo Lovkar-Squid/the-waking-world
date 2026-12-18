@@ -39,6 +39,16 @@ public final class WakingConfig {
     private static final ModConfigSpec.IntValue SPEAR_RECALL_DISTANCE;
     private static final ModConfigSpec.IntValue SPEAR_PRICE_BASE;
     private static final ModConfigSpec.IntValue SPEAR_TRANSFER_COOLDOWN;
+    private static final ModConfigSpec.BooleanValue SIGILS_ENABLED;
+    private static final ModConfigSpec.DoubleValue SIGIL_RITE_MAX_MOVE;
+    private static final ModConfigSpec.IntValue SIGIL_ALTAR_REACH;
+    private static final ModConfigSpec.IntValue SIGIL_CALM_TICKS;
+    private static final ModConfigSpec.DoubleValue SIGIL_PRICE_STEP;
+    private static final ModConfigSpec.DoubleValue SPEAR_ELEMENT_POWER;
+    private static final ModConfigSpec.DoubleValue SPEAR_ELEMENT_PVP_CONTROL_SCALE;
+    private static final ModConfigSpec.DoubleValue SPEAR_ELEMENT_STRAIN_SCALE;
+    private static final ModConfigSpec.IntValue SPEAR_DUAL_COOLDOWN_SECONDS;
+    private static final ModConfigSpec.IntValue SPEAR_ELEMENT_HOLD_IMMUNITY_SECONDS;
     private static final ModConfigSpec.BooleanValue TITAN_NEEDS_SIGIL;
     private static final ModConfigSpec.BooleanValue TITAN_NEEDS_EGG;
     private static final ModConfigSpec.IntValue RITE_EMBERS;
@@ -234,6 +244,27 @@ public final class WakingConfig {
                 .defineInRange("spearPriceBase", 800, 0, 100000);
         SPEAR_TRANSFER_COOLDOWN = b.comment("Seconds a copy cannot be handed over again after a hand-over.")
                 .defineInRange("spearTransferCooldown", 600, 0, 86400);
+        SIGILS_ENABLED = b.comment("The spear's sigils (sigil plan 6): socketing the six colossus sigils into it at a Sigil Altar and the elements they give.",
+                "Off: nothing new is socketed or assigned and no element applies; what is socketed stays (it is the spear's, in the ledger).")
+                .define("sigilsEnabled", true);
+        SIGIL_RITE_MAX_MOVE = b.comment("Blocks the holder may move from where he stood when the binding ritual began before it breaks.")
+                .defineInRange("sigilRiteMaxMove", 1.5, 0.5, 4.0);
+        SIGIL_ALTAR_REACH = b.comment("Blocks from the Sigil Altar a holder may stand before his session there ends (opening one needs at most 5).")
+                .defineInRange("sigilAltarReach", 6, 3, 16);
+        SIGIL_CALM_TICKS = b.comment("Ticks after the holder was hurt or used an ability before an element may be moved or bound.")
+                .defineInRange("sigilCalmTicks", 100, 0, 600);
+        SIGIL_PRICE_STEP = b.comment("Each socketed sigil raises the hand-over price the game suggests by this share (0.20 = 20 percent).")
+                .defineInRange("sigilPriceStep", 0.20, 0.0, 1.0);
+        SPEAR_ELEMENT_POWER = b.comment("The factor on every element's damage, healing and statuses (0 = the elements are cosmetic).")
+                .defineInRange("spearElementPower", 1.0, 0.0, 3.0);
+        SPEAR_ELEMENT_PVP_CONTROL_SCALE = b.comment("The factor on how long Earth's root holds another player (half by default; at most one second).")
+                .defineInRange("spearElementPvpControlScale", 0.5, 0.0, 1.0);
+        SPEAR_ELEMENT_STRAIN_SCALE = b.comment("The factor on the Strain an element adds against bosses, colossi and the Titan.")
+                .defineInRange("spearElementStrainScale", 1.0, 0.0, 2.0);
+        SPEAR_DUAL_COOLDOWN_SECONDS = b.comment("Seconds added to an ability's cooldown when it carries two elements.")
+                .defineInRange("spearDualCooldownSeconds", 2, 0, 10);
+        SPEAR_ELEMENT_HOLD_IMMUNITY_SECONDS = b.comment("Seconds a target ignores the next root or freeze after one ends.")
+                .defineInRange("spearElementHoldImmunitySeconds", 4, 0, 20);
         b.pop();
         b.push("cataclysms");
         METEOR_SHOWERS = b.comment("The Falling Sky: on a rare night the stars come down around whoever is out in the open.",
@@ -905,6 +936,52 @@ public final class WakingConfig {
     /** Seconds before a copy can be handed over again. */
     public static int spearTransferCooldown() {
         return loaded() ? SPEAR_TRANSFER_COOLDOWN.get() : 600;
+    }
+
+    /** The kill switch of the sigils: false when off (what is socketed stays). */
+    public static boolean sigilsEnabled() {
+        return loaded() ? SIGILS_ENABLED.get() : true;
+    }
+
+    /** Blocks the holder may move during the ritual. */
+    public static double sigilRiteMaxMove() {
+        return loaded() ? SIGIL_RITE_MAX_MOVE.get() : 1.5;
+    }
+
+    /** Blocks from the altar a session lasts (opening takes at most 5). */
+    public static int sigilAltarReach() {
+        return loaded() ? SIGIL_ALTAR_REACH.get() : 6;
+    }
+
+    /** Ticks of calm before an element may be bound or moved. */
+    public static int sigilCalmTicks() {
+        return loaded() ? SIGIL_CALM_TICKS.get() : 100;
+    }
+
+    /** The share each socketed sigil adds to the suggested hand-over price. */
+    public static double sigilPriceStep() {
+        return loaded() ? SIGIL_PRICE_STEP.get() : 0.20;
+    }
+
+    public static double spearElementPower() {
+        return loaded() ? SPEAR_ELEMENT_POWER.get() : 1.0;
+    }
+
+    public static double spearElementPvpControlScale() {
+        return loaded() ? SPEAR_ELEMENT_PVP_CONTROL_SCALE.get() : 0.5;
+    }
+
+    public static double spearElementStrainScale() {
+        return loaded() ? SPEAR_ELEMENT_STRAIN_SCALE.get() : 1.0;
+    }
+
+    /** Seconds added to the cooldown of an ability that carries two elements. */
+    public static int spearDualCooldownSeconds() {
+        return loaded() ? SPEAR_DUAL_COOLDOWN_SECONDS.get() : 2;
+    }
+
+    public static int spearElementHoldImmunitySeconds() {
+        return loaded() ? SPEAR_ELEMENT_HOLD_IMMUNITY_SECONDS.get() : 4;
     }
 
     public static int collapseBlocks() {

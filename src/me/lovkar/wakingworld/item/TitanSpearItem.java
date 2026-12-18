@@ -16,6 +16,7 @@ import me.lovkar.wakingworld.titanspear.TitanSpears;
 import me.lovkar.wakingworld.titanspear.SpearMotion;
 import me.lovkar.wakingworld.titanspear.SpearSkills;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
+import me.lovkar.wakingworld.titanspear.sigil.ElementHooks;
 import me.lovkar.wakingworld.titanspear.skill.Chain;
 import me.lovkar.wakingworld.titanspear.skill.Dash;
 import me.lovkar.wakingworld.titanspear.skill.Skill;
@@ -326,11 +327,14 @@ public class TitanSpearItem extends Item implements IItemExtension {
 
     private void releaseThrow(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, Ability ability) {
         int slot = TitanSpears.slotOf(player, hand);
+        // the elements are read from the stack that is thrown, before it leaves the hand
+        ElementHooks.Cast cast = ElementHooks.resolve(player, stack, ability);
         ItemStack taken = TitanSpears.takeForThrow(player, hand, stack);
         if (taken == null) return;
         taken.set(WakingComponents.TITAN_SPEAR_READY.get(), taken.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE)
-                .used(ability, TitanSpears.now(server.getServer()), ability.cooldownTicks()));
+                .used(ability, TitanSpears.now(server.getServer()), ElementHooks.cooldownTicks(ability, cast.mask())));
         ThrownTitanSpear spear = new ThrownTitanSpear(server, player, taken, slot);
+        spear.setCast(cast);
         spear.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0F, ThrownTitanSpear.SPEED, 0.0F);
         server.addFreshEntity(spear);
         server.playSound(null, player.getX(), player.getY(), player.getZ(), WakingSounds.SPEAR_THROW.get(), SoundSource.PLAYERS, 1.0F,
@@ -344,8 +348,8 @@ public class TitanSpearItem extends Item implements IItemExtension {
     }
 
     /** Writes the ability's cooldown and the global lock onto the stack that fired it. */
-    private static void spend(ServerLevel server, ItemStack onStack, Ability ability) {
-        spend(server, onStack, ability, ability.cooldownTicks());
+    private static void spend(ServerLevel server, ItemStack onStack, Ability ability, ElementHooks.Cast cast) {
+        spend(server, onStack, ability, ElementHooks.cooldownTicks(ability, cast.mask()));
     }
 
     private static void spend(ServerLevel server, ItemStack onStack, Ability ability, int cooldownTicks) {
@@ -359,19 +363,22 @@ public class TitanSpearItem extends Item implements IItemExtension {
             SpearSkills.abort(player);
             return;
         }
-        spend(server, inHand(player, hand, stack), Ability.DASH);
-        Dash.start(server, player);
+        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.DASH);
+        spend(server, inHand(player, hand, stack), Ability.DASH, cast);
+        Dash.start(server, player, cast);
     }
 
     private void releaseVolley(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        spend(server, inHand(player, hand, stack), Ability.VOLLEY);
-        Volley.start(server, player);
+        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.VOLLEY);
+        spend(server, inHand(player, hand, stack), Ability.VOLLEY, cast);
+        Volley.start(server, player, cast);
     }
 
     /** The chain flies at once; what the ray found decides the cooldown: the full one, or 2 seconds for a miss (plan 2.1). */
     private void releaseChain(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        Chain.Run run = Chain.start(server, player);
-        int full = Ability.CHAIN.cooldownTicks();
+        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.CHAIN);
+        Chain.Run run = Chain.start(server, player, cast);
+        int full = ElementHooks.cooldownTicks(Ability.CHAIN, cast.mask());
         // a miss is never dearer than a hit, even with spearChainCooldown set below 2 seconds
         spend(server, inHand(player, hand, stack), Ability.CHAIN,
                 run.state() == Chain.State.MISS ? Math.min(Ability.CHAIN_MISS_COOLDOWN_TICKS, full) : full);
@@ -379,8 +386,9 @@ public class TitanSpearItem extends Item implements IItemExtension {
 
     /** The slam (the refusals, ground included, are in {@link #refusal}); the holder's own client does the leaping. */
     private void releaseSlam(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        spend(server, inHand(player, hand, stack), Ability.SLAM);
-        Slam.start(server, player);
+        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.SLAM);
+        spend(server, inHand(player, hand, stack), Ability.SLAM, cast);
+        Slam.start(server, player, cast);
     }
 
     /**

@@ -4,12 +4,15 @@ import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.particle.WakingParticles;
+import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearBinding;
 import me.lovkar.wakingworld.titanspear.SpearDamage;
 import me.lovkar.wakingworld.titanspear.SpearGuard;
 import me.lovkar.wakingworld.titanspear.SpearMark;
 import me.lovkar.wakingworld.titanspear.SpearPower;
 import me.lovkar.wakingworld.titanspear.SpearTargets;
+import me.lovkar.wakingworld.titanspear.sigil.ElementHooks;
+import me.lovkar.wakingworld.titanspear.sigil.ElementTable;
 import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
@@ -160,6 +163,11 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     private int lastFullLine = -1;
     /** LYING: on the ground and not moving; support is checked again every 20 ticks. */
     private boolean settled;
+    /** The elements the Rift carries (sigil plan 7), read when it was thrown; saved, so a loaded spear still carries them. */
+    private int elements;
+    /** This throw's element cast: made at the throw, or again from {@link #elements} after a load (its caps start afresh). */
+    private ElementHooks.Cast cast;
+    private boolean castTried;
 
     public ThrownTitanSpear(EntityType<? extends ThrownTitanSpear> type, Level level) {
         super(type, level);
@@ -188,6 +196,27 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         spear.setNoGravity(!TitanSpears.solidBelow(level, at));
         level.addFreshEntity(spear);
         return spear;
+    }
+
+    /** The throw's elements, as the item read them from the ledger when it was thrown ({@link ElementHooks#resolve}). */
+    public void setCast(ElementHooks.Cast cast) {
+        this.cast = cast;
+        this.castTried = cast != null;
+        this.elements = cast == null ? 0 : cast.mask();
+    }
+
+    /** The elements this spear carries (test seam). */
+    public int elements() {
+        return elements;
+    }
+
+    /** The cast of this throw, or null when its thrower is gone (a burst with no owner gets no riders). */
+    public ElementHooks.Cast cast() {
+        if (cast == null && !castTried && this.getOwner() != null) {
+            castTried = true;
+            cast = ElementHooks.rebuild(this.getOwner(), Ability.RIFT, elements);
+        }
+        return cast;
     }
 
     // ---- state ------------------------------------------------------------------------------------------------
@@ -441,7 +470,12 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         Entity target = hit.getEntity();
         // the centre is read before the blow: an enderman that dodges is gone by the time hurt() returns
         Vec3 spot = target.position().add(0, 0.5, 0);
-        target.hurt(level.damageSources().trident(this, this.getOwner()), HIT_DAMAGE * SpearTargets.damageScale(target));
+        float base = HIT_DAMAGE * SpearTargets.damageScale(target);
+        LivingEntity living = SpearTargets.livingOf(target);
+        SpearTargets.Role role = living == null ? SpearTargets.Role.NONE : SpearTargets.roleOf(living, this.getOwner());
+        ElementHooks.Cast element = cast();
+        boolean did = target.hurt(level.damageSources().trident(this, this.getOwner()), ElementHooks.amount(element, living, role, base));
+        ElementHooks.afterHit(element, living, role, ElementTable.Site.RIFT_HIT, base, did, 0.0);
         openRift(level, spot, true);
     }
 
@@ -521,16 +555,20 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         burstLog.clear();
         // an ownerless burst has its own damage type, whose death line names nobody (plan 2 section 10.2)
         DamageSource source = SpearDamage.of(level, owner == null ? SpearDamage.VOID_RIFT_WILD : SpearDamage.VOID_RIFT, this, owner);
+        ElementHooks.Cast element = cast();
         AABB area = new AABB(centre, centre).inflate(BURST_RADIUS);
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area)) {
             SpearTargets.Role role = SpearTargets.roleOf(e, owner);
             if (role == SpearTargets.Role.NONE) continue;
             double d = distanceToBox(e.getBoundingBox(), centre);
             if (d > BURST_RADIUS) continue;
-            float damage = (float) (BURST_DAMAGE * Math.max(0.5, 1.0 - 0.5 * d / BURST_RADIUS)) * SpearTargets.damageScale(e);
+            float base = (float) (BURST_DAMAGE * Math.max(0.5, 1.0 - 0.5 * d / BURST_RADIUS)) * SpearTargets.damageScale(e);
+            float damage = ElementHooks.amount(element, e, role, base);
             Vec3 before = e.getDeltaMovement();
-            if (e instanceof EnderDragon dragon) dragon.hurt(dragon.head, source, damage);
-            else e.hurt(source, damage);
+            boolean did;
+            if (e instanceof EnderDragon dragon) did = dragon.hurt(dragon.head, source, damage);
+            else did = e.hurt(source, damage);
+            ElementHooks.afterHit(element, e, role, ElementTable.Site.RIFT_BURST, base, did, d);
             // the bosses take the burst but are never moved: undo the knockback vanilla's hurt() gave them
             if (role == SpearTargets.Role.BURST_ONLY) e.setDeltaMovement(before);
             boolean push = role == SpearTargets.Role.PULL && e.isAlive();
@@ -558,6 +596,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         level.sendParticles(ParticleTypes.FLASH, x, y, z, 1, 0, 0, 0, 0);
         sound(level, centre, WakingSounds.SPEAR_BURST.get(), 2.0F, 0.95F + level.random.nextFloat() * 0.1F);
         level.broadcastEntityEvent(this, EVENT_BURST);
+        ElementHooks.finish(element, level, centre);
     }
 
     /** The burst, as the client sees it: the camera shakes for players near the rift. */
@@ -837,6 +876,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         tag.put("Centre", vec(centre));
         tag.put("From", vec(from));
         tag.putInt("ReturnTicks", returnTicks);
+        if (elements != 0) tag.putInt("Elements", elements);
         if (state() == State.LYING) {
             tag.putInt("PickupDelay", pickupDelay);
             tag.putInt("LyingAge", lyingAge);
@@ -862,6 +902,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         setCentre(tag.contains("Centre") ? vec(tag.getList("Centre", Tag.TAG_DOUBLE)) : this.position().subtract(0, HOVER, 0));
         from = tag.contains("From") ? vec(tag.getList("From", Tag.TAG_DOUBLE)) : this.position();
         returnTicks = tag.getInt("ReturnTicks");
+        elements = tag.getInt("Elements") & 0x3F;
         pickupDelay = tag.getInt("PickupDelay");
         lyingAge = tag.getInt("LyingAge");
         farTicks = tag.getInt("FarTicks");

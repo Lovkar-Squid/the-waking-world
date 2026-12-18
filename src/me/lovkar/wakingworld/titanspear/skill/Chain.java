@@ -9,6 +9,8 @@ import me.lovkar.wakingworld.titanspear.SpearMotion;
 import me.lovkar.wakingworld.titanspear.SpearSkills;
 import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
+import me.lovkar.wakingworld.titanspear.sigil.ElementHooks;
+import me.lovkar.wakingworld.titanspear.sigil.ElementTable;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
@@ -129,15 +131,20 @@ public final class Chain {
      * depends on {@link Run#state()}: a miss costs {@link Ability#CHAIN_MISS_COOLDOWN_TICKS}.
      */
     public static Run start(ServerLevel level, ServerPlayer player) {
+        return start(level, player, ElementHooks.resolve(player, player.getMainHandItem(), Ability.CHAIN));
+    }
+
+    /** {@link #start(ServerLevel, ServerPlayer)} for a use that has already read its elements ({@link ElementHooks#resolve}). */
+    public static Run start(ServerLevel level, ServerPlayer player, ElementHooks.Cast cast) {
         Plan plan = plan(level, player);
         lastPlan = plan;
         long now = TitanSpears.now(level.getServer());
-        Run run = new Run(player, level, now, plan);
+        Run run = new Run(player, level, now, plan, cast);
         level.playSound(null, player.getX(), player.getEyeY(), player.getZ(), WakingSounds.SPEAR_CHAIN_THROW.get(), SoundSource.PLAYERS, 1.0F,
                 0.95F + level.random.nextFloat() * 0.1F);
         Vec3 tip = Volley.tipOf(player, plan.dir());
         WakingNet.sendSpearFx(level, new SpearFx(SpearFx.CHAIN_THROW, player.getId(), tip, plan.hook(),
-                new int[] {plan.state().ordinal(), plan.targetId(), plan.boxIndex()}, new int[] {plan.hookTick()}, level.random.nextLong()));
+                new int[] {plan.state().ordinal(), plan.targetId(), plan.boxIndex()}, new int[] {plan.hookTick()}, level.random.nextLong()), cast.mask());
         SpearSkills.add(run);
         return run;
     }
@@ -151,10 +158,19 @@ public final class Chain {
         private boolean hurtTarget;
         private Vec3 pullStart = Vec3.ZERO;
         private LivingEntity pullTarget;
+        private final ElementHooks.Cast cast;
 
-        Run(ServerPlayer player, ServerLevel level, long t0, Plan plan) {
+        Run(ServerPlayer player, ServerLevel level, long t0, Plan plan, ElementHooks.Cast cast) {
             super(player, level, t0);
             this.plan = plan;
+            this.cast = cast;
+            // a pulled mob gets Earth, Ice and Sand when the pull ends (Earth's root replaces the Slowness); a reeled one at the hook
+            cast.deferControl(plan.state() == State.PULL);
+        }
+
+        /** The elements this chain carries (test seam). */
+        public ElementHooks.Cast cast() {
+            return cast;
         }
 
         public Plan plan() {
@@ -241,7 +257,10 @@ public final class Chain {
             Vec3 centre = target.getBoundingBox().getCenter();
             Vec3 before = target.getDeltaMovement();
             // through the main entity only, never a part: a part's hit would feed a colossus' core damage
-            if (SpearSkills.hurt(target, source, SpearMotion.CHAIN_DAMAGE * SpearTargets.damageScale(target))) {
+            float base = SpearMotion.CHAIN_DAMAGE * SpearTargets.damageScale(target);
+            boolean did = SpearSkills.hurt(target, source, ElementHooks.amount(cast, target, role, base));
+            ElementHooks.afterHit(cast, target, role, ElementTable.Site.CHAIN, base, did, 0.0);
+            if (did) {
                 hurtTarget = true;
                 SpearSkills.hitFx(level, centre, Ability.CHAIN.accent());
                 target.setDeltaMovement(before);                                  // hurt() knocked it back; the chain pulls it, and what is only damaged is not moved
@@ -283,7 +302,10 @@ public final class Chain {
 
         private void finishPull(LivingEntity e, int t) {
             pulling = false;
-            if (e.isAlive()) e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, SpearMotion.PULL_SLOW_TICKS, 1));
+            if (e.isAlive()) {
+                boolean rooted = ElementHooks.applyControl(cast, e, SpearTargets.Role.PULL, ElementTable.Site.CHAIN, 0.0);
+                if (!rooted) e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, SpearMotion.PULL_SLOW_TICKS, 1));
+            }
             end(t);
         }
 
@@ -327,7 +349,8 @@ public final class Chain {
             endTick = t;
             Vec3 at = player.getEyePosition();
             level.playSound(null, at.x, at.y, at.z, WakingSounds.SPEAR_CHAIN_RELEASE.get(), SoundSource.PLAYERS, 0.9F, 1.0F);
-            WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.CHAIN_END, player.getId(), at, plan.hook(), level.random.nextLong()));
+            ElementHooks.finish(cast, level, at);
+            WakingNet.sendSpearFx(level, new SpearFx(SpearFx.CHAIN_END, player.getId(), at, plan.hook(), cast.ids(), cast.ticks(), level.random.nextLong()), cast.mask());
         }
     }
 }

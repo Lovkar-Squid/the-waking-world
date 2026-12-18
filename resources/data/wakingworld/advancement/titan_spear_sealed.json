@@ -1,0 +1,23 @@
+{
+  "display": {
+    "icon": {
+      "id": "wakingworld:titan_spear"
+    },
+    "title": {
+      "translate": "advancement.wakingworld.titan_spear_sealed.title"
+    },
+    "description": {
+      "translate": "advancement.wakingworld.titan_spear_sealed.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "parent": "wakingworld:titan_spear",
+  "criteria": {
+    "sealed": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

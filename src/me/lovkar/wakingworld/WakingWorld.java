@@ -255,6 +255,20 @@ public class WakingWorld {
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearRite::onServerTick);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearRite::onLogout);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearRite::onServerStopped);
+        // the sigils and their elements (sigil plan): the altar sessions and rituals, the statuses, the armour piercing
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.SigilSessions::onServerTick);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.SigilSessions::onDamage);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.SigilSessions::onDeath);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.SigilSessions::onLogout);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.SigilSessions::onDimension);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.SigilSessions::onServerStopped);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.ElementStatuses::onServerTick);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.ElementStatuses::onDeath);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.ElementStatuses::onLogout);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.ElementStatuses::onDimension);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.ElementStatuses::onServerStopped);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.ElementHooks::onIncoming);
+        NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.sigil.ElementHooks::onServerStopped);
         if (FMLEnvironment.dist.isClient()) {
             container.registerConfig(ModConfig.Type.CLIENT, WakingConfig.CLIENT_SPEC);
             WakingWorldClient.init(modBus, container);

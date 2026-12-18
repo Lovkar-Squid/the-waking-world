@@ -276,6 +276,6 @@ public final class SpearSkills {
 
     /** Tells the holder's own client to cancel what it predicted: the server refused the use (plan 2.4). */
     public static void abort(ServerPlayer player) {
-        WakingNet.sendSpearFxTo(player, SpearFx.of(SpearFx.ABORT, player.getId(), player.position(), Vec3.ZERO, 0L));
+        WakingNet.sendSpearFxTo(player, SpearFx.of(SpearFx.ABORT, player.getId(), player.position(), Vec3.ZERO, 0L), 0);
     }
 }

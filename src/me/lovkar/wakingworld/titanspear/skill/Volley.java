@@ -9,6 +9,8 @@ import me.lovkar.wakingworld.titanspear.SpearMotion;
 import me.lovkar.wakingworld.titanspear.SpearSkills;
 import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
+import me.lovkar.wakingworld.titanspear.sigil.ElementHooks;
+import me.lovkar.wakingworld.titanspear.sigil.ElementTable;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
@@ -50,6 +52,11 @@ public final class Volley {
 
     /** Starts a volley on the server: picks the targets, plans the shards, sends the effect and runs the timeline. */
     public static Run start(ServerLevel level, ServerPlayer player) {
+        return start(level, player, ElementHooks.resolve(player, player.getMainHandItem(), Ability.VOLLEY));
+    }
+
+    /** {@link #start(ServerLevel, ServerPlayer)} for a use that has already read its elements ({@link ElementHooks#resolve}). */
+    public static Run start(ServerLevel level, ServerPlayer player, ElementHooks.Cast cast) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         Vec3 tip = tipOf(player, look);
@@ -75,11 +82,16 @@ public final class Volley {
             }
         }
         List<UUID> picked = new ArrayList<>();
-        for (LivingEntity t : targets) picked.add(t.getUUID());
+        List<Integer> pickedIds = new ArrayList<>();
+        for (LivingEntity t : targets) {
+            picked.add(t.getUUID());
+            pickedIds.add(t.getId());
+        }
+        cast.exclude(pickedIds);                                                 // a Sea splash never takes a shard's own target
         Plan plan = new Plan(tip, look, picked, List.copyOf(shards));
         lastPlan = plan;
-        WakingNet.sendSpearFx(level, new SpearFx(SpearFx.VOLLEY, player.getId(), tip, look, ids, ticks, level.random.nextLong()));
-        Run run = new Run(player, level, TitanSpears.now(level.getServer()), plan);
+        WakingNet.sendSpearFx(level, new SpearFx(SpearFx.VOLLEY, player.getId(), tip, look, ids, ticks, level.random.nextLong()), cast.mask());
+        Run run = new Run(player, level, TitanSpears.now(level.getServer()), plan, cast);
         SpearSkills.add(run);
         return run;
     }
@@ -114,10 +126,21 @@ public final class Volley {
     public static final class Run extends Skill {
         private final Plan plan;
         private int landed, fizzled, harmless;
+        private final ElementHooks.Cast cast;
+        private final int lastTick;
 
-        Run(ServerPlayer player, ServerLevel level, long t0, Plan plan) {
+        Run(ServerPlayer player, ServerLevel level, long t0, Plan plan, ElementHooks.Cast cast) {
             super(player, level, t0);
             this.plan = plan;
+            this.cast = cast;
+            int last = 0;
+            for (Shard s : plan.shards()) last = Math.max(last, s.hitTick());
+            this.lastTick = last;
+        }
+
+        /** The elements this volley carries (test seam). */
+        public ElementHooks.Cast cast() {
+            return cast;
         }
 
         public Plan plan() {
@@ -158,6 +181,7 @@ public final class Volley {
                     land(shard);
                 }
             }
+            if (t == lastTick) ElementHooks.finish(cast, level, plan.tip());
         }
 
         @Override
@@ -179,7 +203,9 @@ public final class Volley {
             Vec3 aim = SpearSkills.aimPoint(target, plan.tip());
             Vec3 before = target.getDeltaMovement();
             SpearTargets.Role role = SpearTargets.roleOf(target, player);
-            if (SpearSkills.hurtKeepingImmunity(target, source, SpearMotion.SHARD_DAMAGE * SpearTargets.damageScale(target))) {
+            float base = SpearMotion.SHARD_DAMAGE * SpearTargets.damageScale(target);
+            boolean did = SpearSkills.hurtKeepingImmunity(target, source, ElementHooks.amount(cast, target, role, base));
+            if (did) {
                 landed++;
                 // knockback 0.15 (plan 4.3) in place of the 0.4 vanilla's hurt() gave; the bosses are only ever damaged
                 target.setDeltaMovement(before);
@@ -192,6 +218,7 @@ public final class Volley {
             } else {
                 harmless++;
             }
+            ElementHooks.afterHit(cast, target, role, ElementTable.Site.VOLLEY, base, did, 0.0);
         }
     }
 }

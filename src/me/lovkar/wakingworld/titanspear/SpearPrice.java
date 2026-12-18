@@ -7,7 +7,7 @@ package me.lovkar.wakingworld.titanspear;
  *
  * <pre>round50(base x (1 + 0.5 x (a - 2)) x (1 + 0.25 x (cap - n) / max(1, cap - 1)) x (1 + min(0.4, 0.04 x e)))</pre>
  *
- * with {@code a} the abilities the copy has unlocked, {@code n} its number, {@code cap} the most copies there are, and
+ * times {@code (1 + sigilPriceStep x s)} with {@code s} the sigils socketed (0 without any), with {@code a} the abilities the copy has unlocked, {@code n} its number, {@code cap} the most copies there are, and
  * {@code e} the sum of the levels of its enchantments. A free copy (no cap) has a copy factor of 1.
  */
 public final class SpearPrice {
@@ -17,12 +17,21 @@ public final class SpearPrice {
     /** The dearest a giver may ask: the stall maximum of the hub. */
     public static final int MAX = 100_000;
 
-    /** The suggestion, rounded to the nearest 50 and clamped to 0..{@link #MAX}. */
+    /** The suggestion, rounded to the nearest 50 and clamped to 0..{@link #MAX}: a copy with no sigils socketed (the price of round 2). */
     public static int suggest(int base, int abilities, int n, int cap, boolean limited, int enchantLevels) {
+        return suggest(base, abilities, n, cap, limited, enchantLevels, 0, 0.0);
+    }
+
+    /**
+     * The same with the sigils (sigil plan 6): the price is also multiplied by {@code 1 + step x sigils}, {@code sigils} being how many
+     * of the six are socketed, before the rounding.
+     */
+    public static int suggest(int base, int abilities, int n, int cap, boolean limited, int enchantLevels, int sigils, double step) {
         double byAbilities = 1.0 + 0.5 * (abilities - 2);
         double byNumber = limited ? 1.0 + 0.25 * (cap - n) / Math.max(1, cap - 1) : 1.0;
         double byEnchantments = 1.0 + Math.min(0.4, 0.04 * Math.max(0, enchantLevels));
-        double raw = base * byAbilities * byNumber * byEnchantments;
+        double bySigils = 1.0 + step * Math.max(0, Math.min(6, sigils));
+        double raw = base * byAbilities * byNumber * byEnchantments * bySigils;
         return clamp(round50(raw));
     }
 

@@ -26,6 +26,11 @@ public final class SpearDamage {
     public static final ResourceKey<DamageType> VOID_SHARD = key("void_shard");
     public static final ResourceKey<DamageType> VOID_CHAIN = key("void_chain");
     public static final ResourceKey<DamageType> VOID_SLAM = key("void_slam");
+    /**
+     * What an element does to a target the cast has no base hit on (a Sea splash, Slam's band; sigil plan 2, rule 4): the normal hurt-immunity
+     * (not in {@code bypasses_cooldown}) and no knockback ({@code minecraft:no_knockback}).
+     */
+    public static final ResourceKey<DamageType> SPEAR_ELEMENT = key("spear_element");
 
     private static ResourceKey<DamageType> key(String path) {
         return ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, path));
