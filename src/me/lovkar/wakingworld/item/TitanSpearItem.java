@@ -327,10 +327,10 @@ public class TitanSpearItem extends Item implements IItemExtension {
 
     private void releaseThrow(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, Ability ability) {
         int slot = TitanSpears.slotOf(player, hand);
-        // the elements are read from the stack that is thrown, before it leaves the hand
-        ElementHooks.Cast cast = ElementHooks.resolve(player, stack, ability);
         ItemStack taken = TitanSpears.takeForThrow(player, hand, stack);
-        if (taken == null) return;
+        if (taken == null) return;                                               // nothing is thrown: no use, so no session ends and no calm is lost
+        // the elements are read from the very stack that is thrown (its token was rotated with the ledger's, so it is still bound)
+        ElementHooks.Cast cast = ElementHooks.resolve(player, taken, ability);
         taken.set(WakingComponents.TITAN_SPEAR_READY.get(), taken.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE)
                 .used(ability, TitanSpears.now(server.getServer()), ElementHooks.cooldownTicks(ability, cast.mask())));
         ThrownTitanSpear spear = new ThrownTitanSpear(server, player, taken, slot);

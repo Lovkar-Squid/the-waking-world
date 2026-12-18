@@ -1746,7 +1746,19 @@ public class HeadlessCheck {
                 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.TITAN_STRAIN == 0.5F && me.lovkar.wakingworld.titanspear.sigil.ElementTable.TITAN_GAP == 20, "Strain shares");
         for (me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site site : me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site.values()) {
             sigExpect(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashShare(site) <= me.lovkar.wakingworld.titanspear.sigil.ElementTable.SPLASH_CAP, "a splash is worth more than 40 % at " + site);
+            // the element power (config 0-3) never lifts a splash past 40 % of its source hit
+            for (double power = 0.0; power <= 3.0 + 1.0E-9; power += 0.25) {
+                float splash = me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashShare(site), 9F, power);
+                sigExpect(splash >= 0F && splash <= 0.40F * 9F + 1.0E-5F, "a splash at power " + power + " is worth " + splash + " of a 9 at " + site);
+            }
         }
+        sigExpect(Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(0.40F, 9F, 1.0) - 3.6F) < 1.0E-5F
+                && Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(0.30F, 4F, 1.0) - 1.2F) < 1.0E-5F
+                && Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(0.30F, 4F, 3.0) - 1.6F) < 1.0E-5F
+                && Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(0.40F, 9F, 0.5) - 1.8F) < 1.0E-5F
+                && Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(me.lovkar.wakingworld.titanspear.sigil.ElementTable.SLAM_BAND_SHARE, 7F, 1.0) - 2.8F) < 1.0E-5F
+                && Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(me.lovkar.wakingworld.titanspear.sigil.ElementTable.SLAM_BAND_SHARE, 7F, 3.0) - 2.8F) < 1.0E-5F
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(0.40F, 9F, 0.0) == 0F, "the splash amount: 40 % of 9 = 3.6, 30 % of 4 = 1.2 (1.6 at power 3, the cap), half at power 0.5, the Slam band 2.8 of a 7 at any power above 1");
         // the table's headline numbers (sigil plan 3)
         sigExpect(me.lovkar.wakingworld.titanspear.sigil.ElementTable.rootSeconds(me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site.RIFT_HIT, 0) == 2.0
                 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.rootSeconds(me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site.SLAM, 2.0) == 2.5

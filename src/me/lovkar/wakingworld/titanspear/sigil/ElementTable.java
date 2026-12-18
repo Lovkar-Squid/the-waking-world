@@ -145,6 +145,14 @@ public final class ElementTable {
     /** The radius a splash looks for neighbours in, round its source (Chain: round the line). */
     public static final double SPLASH_RADIUS = 3.0;
 
+    /**
+     * What a target with no base hit takes from a Sea splash or Slam's band: {@code share} of the source hit times the element power, never
+     * more than {@link #SPLASH_CAP} of that hit (plan 2, rule 4), so a power above 1 cannot lift a splash past the cap.
+     */
+    public static float splashAmount(float share, float sourceHit, double power) {
+        return Math.min(Math.max(0F, share) * (float) Math.max(0.0, power), SPLASH_CAP) * sourceHit;
+    }
+
     /** HP Grove heals per landed hit at this site (Rift 1 per target, Dash 1 per path mob, Volley 0.5 per shard, Chain 2, Slam 1). */
     public static float healHp(Site site) {
         return switch (site) {

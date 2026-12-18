@@ -55,6 +55,7 @@ import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.neoforged.bus.api.IEventBus;
@@ -451,6 +452,17 @@ public class SpearSigilsProbe {
                 SigilSessions.forgetRequestsForTest();
                 final String r = SigilSessions.open(a, level, altar2);
                 check("3 and he may open again when he is back", r == null && SigilSessions.sessionOf(a.getUUID()) != null, String.valueOf(r));
+                // a Rift release whose stack is no longer the one in his hand throws nothing (takeForThrow refuses it): no use, so the session
+                // goes on and he stays calm
+                SigilSessions.forgetCalmForTest();
+                final SigilSessions.Session kneeling = SigilSessions.sessionOf(a.getUUID());
+                final ItemStack gone = stackA.copy();
+                gone.remove(WakingComponents.TITAN_SPEAR_READY.get());
+                gone.set(WakingComponents.TITAN_SPEAR_ABILITY.get(), Ability.RIFT.index());
+                item.releaseUsing(gone, level, a, TitanSpearItem.USE_DURATION - Ability.RIFT.minCharge() - 1);
+                check("3 a Rift release whose stack has left the hand throws nothing, so it ends no session and costs no calm",
+                        SigilSessions.sessionOf(a.getUUID()) == kneeling && SigilSessions.calmLeft(a) == 0 && a.getMainHandItem() == stackA && spearsOf(level).isEmpty(),
+                        "session " + SigilSessions.sessionOf(a.getUUID()) + ", calm left " + SigilSessions.calmLeft(a) + ", spears " + spearsOf(level).size());
                 TitanSpears.playersForTest.remove(a.getUUID());
                 ph = 2;
             }
@@ -1157,6 +1169,7 @@ public class SpearSigilsProbe {
                     ElementHooks.afterHit(gro, titan, SpearTargets.Role.BURST_ONLY, ElementTable.Site.RIFT_HIT, 9F, ok, 0.0);
                 }
                 check("7c Grove heals from the Titan at most 1 HP", a.getHealth() <= 11.0F + 1.0E-3F && a.getHealth() > 10.0F, "health " + a.getHealth());
+                titanParts(level, floor);
                 SpearSkills.clearAll();
                 scrap.remove(titan);
                 titan.discard();
@@ -1171,6 +1184,98 @@ public class SpearSigilsProbe {
             }
         }
         return false;
+    }
+
+    private static final java.lang.reflect.Method ON_HIT_ENTITY = method(ThrownTitanSpear.class, "onHitEntity", ServerLevel.class, EntityHitResult.class);
+
+    private static java.lang.reflect.Method method(final Class<?> type, final String name, final Class<?>... args) {
+        try {
+            final java.lang.reflect.Method m = type.getDeclaredMethod(name, args);
+            m.setAccessible(true);
+            return m;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(name, e);
+        }
+    }
+
+    /**
+     * The Rift's direct hit on {@code target} exactly as a thrown spear makes it ({@code ThrownTitanSpear.onHitEntity}: livingOf, roleOf,
+     * amount, the one {@code hurt} on the entity that was hit, afterHit), by a spear of A carrying {@code cast}. The spear is never added to
+     * the world, so its rift never ticks; it is thrown away after the hit.
+     */
+    private void directHit(final ServerLevel level, final ElementHooks.Cast cast, final Entity target) throws ReflectiveOperationException {
+        final ThrownTitanSpear spear = new ThrownTitanSpear(level, a, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0);
+        spear.setCast(cast);
+        try {
+            ON_HIT_ENTITY.invoke(spear, level, new EntityHitResult(target));
+        } finally {
+            spear.setStack(ItemStack.EMPTY);
+            spear.discard();
+        }
+    }
+
+    /**
+     * A colossus part (plan 2 section 2.3: a part counts as its parent, BURST_ONLY): the Rift's direct hit on a core part and on an armour
+     * part of the Titan, through the real {@code onHitEntity}, with every element that puts a status on a target, lands no status anywhere
+     * and splashes nothing; and the core floor holds a hit through a part with Stone + Ice's Strain folded in.
+     */
+    private void titanParts(final ServerLevel level, final float floor) throws Exception {
+        me.lovkar.wakingworld.entity.ColossusPart armour = null, core = null;
+        for (PartEntity<?> p : titan.getParts()) {
+            if (!(p instanceof me.lovkar.wakingworld.entity.ColossusPart part)) continue;
+            if (part.core < 0 && armour == null) armour = part;
+            if (part.core >= 0 && core == null && !titan.isCoreBroken(part.core)) core = part;
+        }
+        check("7c the Titan has an armour part and an intact core part, and each counts as the Titan itself, BURST_ONLY",
+                armour != null && core != null && SpearTargets.livingOf(armour) == titan && SpearTargets.livingOf(core) == titan
+                        && SpearTargets.roleOf(SpearTargets.livingOf(armour), a) == SpearTargets.Role.BURST_ONLY, "armour " + armour + ", core " + core);
+        if (armour == null || core == null) return;
+        final int cores = titan.intactCores();
+        ElementHooks.clearAll();                                                     // the Titan's Strain may land again at once
+        ElementStatuses.clearAll();
+        dmg.clear();
+        titan.setHealth(titan.getMaxHealth());
+        final Zombie byTitan = zombie(level, titan.getX() + 2.0, titan.getZ());
+        final List<ElementHooks.Cast> casts = List.of(cast(Ability.RIFT, EA, IC), cast(Ability.RIFT, SA, SE), cast(Ability.RIFT, ST, IC));
+        final Entity[] onto = {core, armour, core};
+        for (int i = 0; i < casts.size(); i++) {
+            titan.invulnerableTime = 0;
+            directHit(level, casts.get(i), onto[i]);
+        }
+        int noted = 0, splashed = 0;
+        for (ElementHooks.Cast c : casts) noted += c.statusCount() + c.splashes();
+        for (Dmg x : dmg) if (x.entity() == byTitan.getId() && x.type().equals("spear_element")) splashed++;
+        check("7c no status on a colossus part: three direct hits on a core part and an armour part with Earth + Ice, Sand + Sea and Stone + Ice all landed on the Titan, "
+                        + "and nothing is rooted, chilled, frozen, Soaked, Dusted or Cracked, no status is tracked at all (the part's own id included), none is noted for the effect packet, nothing is splashed",
+                hurtsOf(titan) == 3 && !ElementStatuses.isHeld(titan) && ElementStatuses.chillStacks(titan) == 0 && !ElementStatuses.isSoaked(titan)
+                        && !ElementStatuses.isDusted(titan) && ElementStatuses.crackFactor(titan, a.getUUID()) == 1F && !ElementStatuses.hasSpeedModifier(titan)
+                        && !ElementStatuses.hasFollowModifier(titan) && ElementStatuses.activeCount() == 0 && noted == 0 && splashed == 0,
+                "titan hurts " + hurtsOf(titan) + ", tracked " + ElementStatuses.activeCount() + ", noted " + noted + ", splashed " + splashed);
+        // the core floor through a part: the Rift's own hurt on the part (hurtPart), with Stone + Ice's Strain folded into it
+        ElementHooks.clearAll();
+        titan.setHealth(titan.getMaxHealth());
+        titan.invulnerableTime = 0;
+        final ElementHooks.Cast big = cast(Ability.RIFT, ST, IC);
+        final LivingEntity parent = SpearTargets.livingOf(armour);
+        final SpearTargets.Role role = SpearTargets.roleOf(parent, a);
+        final float amt = ElementHooks.amount(big, parent, role, 10000F);
+        final ThrownTitanSpear src = new ThrownTitanSpear(level, a, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0);
+        final boolean did = armour.hurt(level.damageSources().trident(src, a), amt);
+        ElementHooks.afterHit(big, parent, role, ElementTable.Site.RIFT_HIT, 10000F, did, 0.0);
+        src.setStack(ItemStack.EMPTY);
+        src.discard();
+        check("7c the core floor holds a 10,000 hit with Stone + Ice through a part (the Rift's direct hit on the part, Strain folded in: 12,500; health "
+                        + round(titan.getHealth()) + " >= floor " + round(floor) + ")",
+                near(amt, 12500.0, 0.5) && titan.getHealth() >= floor - 0.01F && titan.isAlive() && titan.intactCores() == cores, "amount " + amt + ", health " + titan.getHealth());
+        // and the real direct hit on a part one HP above the floor: it lands and stops at the floor
+        ElementHooks.clearAll();
+        titan.setHealth(floor + 1F);
+        titan.invulnerableTime = 0;
+        final int before = hurtsOf(titan);
+        directHit(level, cast(Ability.RIFT, ST, IC), armour);
+        check("7c a real direct hit with Stone + Ice on a part one HP above the floor lands and stops at the floor (health " + round(titan.getHealth()) + ", floor " + round(floor) + ")",
+                hurtsOf(titan) == before + 1 && near(titan.getHealth(), floor, 0.01) && titan.isAlive() && titan.intactCores() == cores, "hurts " + (hurtsOf(titan) - before) + ", health " + titan.getHealth());
+        titan.setHealth(titan.getMaxHealth());
     }
 
     // ---- 7d. a Rift with Stone ---------------------------------------------------------------------------------------------------

@@ -406,7 +406,7 @@ public final class ElementHooks {
         int done = 0;
         for (LivingEntity l : candidates) {
             if (done >= count || cast.splashes >= cap) break;
-            float amount = Math.min(share, ElementTable.SPLASH_CAP) * base * (float) cast.power * SpearTargets.damageScale(l);
+            float amount = ElementTable.splashAmount(share, base, cast.power) * SpearTargets.damageScale(l);
             if (!SpearSkills.hurt(l, src, amount)) continue;
             cast.tally(l).splashed = true;
             cast.splashes++;
@@ -432,7 +432,7 @@ public final class ElementHooks {
             if (t != null && (t.hit || t.splashed)) continue;
             double d = SpearMotion.distanceToBox(l.getBoundingBox(), at);
             if (d <= radius || d > radius + 2.0) continue;
-            float amount = ElementTable.SLAM_BAND_SHARE * edgeHit * (float) cast.power * SpearTargets.damageScale(l);
+            float amount = ElementTable.splashAmount(ElementTable.SLAM_BAND_SHARE, edgeHit, cast.power) * SpearTargets.damageScale(l);
             Vec3 before = l.getDeltaMovement();
             if (!SpearSkills.hurt(l, src, amount)) continue;
             l.setDeltaMovement(before);
