@@ -159,6 +159,39 @@ public final class WakingSounds {
     /** The rite sealed. */
     public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_RITE_SEAL = sound("item.titan_spear.rite_seal");
 
+    // the sigil augments (tools/sfx/titan_spear.py --sigil; sounds.json carries the base volume of each, every one plays at the altar)
+    /** The spear is laid on the altar. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SIGIL_OPEN = sound("item.titan_spear.sigil_open");
+    /** The screen's hold on [Begin the Binding] (the holder only). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SIGIL_HOLD = sound("item.titan_spear.sigil_hold");
+    /** The ritual's Call: the circle fades in. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SIGIL_CALL = sound("item.titan_spear.sigil_call");
+    /** The Draw: the sigil leaves the holder's chest. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SIGIL_DRAW = sound("item.titan_spear.sigil_draw");
+    /** The commit: the element is bound. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SIGIL_BIND = sound("item.titan_spear.sigil_bind");
+    /** A broken ritual: the circle shatters. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SIGIL_BREAK = sound("item.titan_spear.sigil_break");
+    /** The six elements' accents (the bind and the combat stinger), in {@code Rites.LANDS} order. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_ELEMENT_STONE = sound("item.titan_spear.element_stone");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_ELEMENT_EARTH = sound("item.titan_spear.element_earth");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_ELEMENT_SAND = sound("item.titan_spear.element_sand");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_ELEMENT_ICE = sound("item.titan_spear.element_ice");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_ELEMENT_SEA = sound("item.titan_spear.element_sea");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_ELEMENT_GROVE = sound("item.titan_spear.element_grove");
+
+    /** The accent of an element by its index 0-5 (the {@code Element} ordinal), stone for anything else. */
+    public static SoundEvent elementSound(int element) {
+        return switch (element) {
+            case 1 -> SPEAR_ELEMENT_EARTH.get();
+            case 2 -> SPEAR_ELEMENT_SAND.get();
+            case 3 -> SPEAR_ELEMENT_ICE.get();
+            case 4 -> SPEAR_ELEMENT_SEA.get();
+            case 5 -> SPEAR_ELEMENT_GROVE.get();
+            default -> SPEAR_ELEMENT_STONE.get();
+        };
+    }
+
     private static DeferredHolder<SoundEvent, SoundEvent> sound(String name) {
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, name);
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(id));
