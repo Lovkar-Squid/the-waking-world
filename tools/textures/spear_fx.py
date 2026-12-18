@@ -1,7 +1,7 @@
 """The Titan's Void Spear's effect textures (round 2, plan 6.3-6.4): particles, ribbons, bolts, tears, rings, fissures,
 chain, wheel and screen overlays, all painted from code with numpy + Pillow and fixed seeds.
 
-    python -P tools/textures/spear_fx.py [--glow pixel|smooth] [--out DIR]
+    python -P tools/textures/spear_fx.py [--glow both|pixel|smooth] [--out DIR]
 
 (-P, not -I: Pillow and numpy live in the user site-packages.) Writes ~50 PNGs under
 resources/assets/wakingworld/textures/{particle,fx/spear,gui/spear}/, after asserting every one of them (section CHECKS).
@@ -12,8 +12,11 @@ Palette (plan 6.1), the only colours there are:
   neighbours included), white for cores and impacts only, teal #5CE1E6 (Dash and chain only, a 4-step ramp of its own).
 Every asset is either quantised to those steps with hard pixel edges (the mod's 16 pixels per block), or, for the three
 glows the owner has not decided on yet (flash, glow_soft, ribbon_void; plan Q16), written in two flavours:
-  --glow pixel   (default) colour and alpha both ramp-quantised, banded like the rest of the mod's art
-  --glow smooth  the same ramp, but continuous colour along it and continuous alpha
+  pixel   colour and alpha both ramp-quantised, banded like the rest of the mod's art
+  smooth  the same ramp, but continuous colour along it and continuous alpha
+--glow both (the default) writes the pixel set under the plain names and the smooth one beside it under `_smooth` names
+(particle/flash_smooth_0..5, fx/spear/ribbon_void_smooth, fx/spear/glow_soft_smooth), so the client can switch between them
+at run time (client config `spearSmoothGlow`); --glow pixel or --glow smooth writes only that flavour under the plain names.
 
 Sheets (frames are fixed in LAYOUT; the preview and the client read the same numbers):
   rift_tear 512x128   8 frames of 64x128 in a row: open 0-2, hold 3-5 (loops), close 6-7
@@ -1214,27 +1217,55 @@ def digest(out):
     return h.hexdigest()
 
 
+def smooth_name(name):
+    """Where the smooth flavour of a glow asset goes beside the pixel one: flash_3 -> flash_smooth_3, glow_soft -> glow_soft_smooth."""
+    tail = name.rsplit("_", 1)
+    if len(tail) == 2 and tail[1].isdigit():
+        return "%s_smooth_%s" % (tail[0], tail[1])
+    return name + "_smooth"
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--glow", choices=("pixel", "smooth"), default="pixel")
+    ap.add_argument("--glow", choices=("both", "pixel", "smooth"), default="both")
     ap.add_argument("--out", default=TEX, help="textures folder to write into (default: the mod's resources)")
     ap.add_argument("--no-write", action="store_true", help="only build and assert")
     args = ap.parse_args(argv)
-    out = build(args.glow)
-    problems = check(out, args.glow)
-    again = build(args.glow)
-    if digest(out) != digest(again):
-        problems.append("the build is not deterministic (two runs differ)")
+    modes = ("pixel", "smooth") if args.glow == "both" else (args.glow,)
+    built = {}
+    problems = []
+    for mode in modes:
+        out = build(mode)
+        problems += ["%s (glow=%s)" % (p, mode) for p in check(out, mode)]
+        again = build(mode)
+        if digest(out) != digest(again):
+            problems.append("the build is not deterministic (two runs differ, glow=%s)" % mode)
+        built[mode] = out
     if problems:
         for p in problems:
             print("FAIL", p)
         return 1
+    # what goes where: the first flavour under the plain names, then (both) the smooth glows under their _smooth names
+    files = []
+    first = built[modes[0]]
+    for name, im in first.img.items():
+        files.append((name, im))
+    if args.glow == "both":
+        smooth = built["smooth"]
+        for name, im in smooth.img.items():
+            if smooth.spec[name].get("glow"):
+                twin = first.img[name]
+                if im.size != twin.size:
+                    print("FAIL %s: the smooth twin is %s, the pixel one %s" % (name, im.size, twin.size))
+                    return 1
+                files.append((smooth_name(name), im))
     if not args.no_write:
-        for name, im in out.img.items():
+        for name, im in files:
             path = os.path.join(args.out, name + ".png")
             os.makedirs(os.path.dirname(path), exist_ok=True)
             im.save(path, optimize=True)
-    print("ok: %d textures (glow=%s), sha256 %s%s" % (len(out.img), args.glow, digest(out)[:12], "" if not args.no_write else " (not written)"))
+    print("ok: %d textures (glow=%s), sha256 %s%s" % (len(files), args.glow, " ".join(digest(built[m])[:12] for m in modes),
+                                                     "" if not args.no_write else " (not written)"))
     return 0
 
 
