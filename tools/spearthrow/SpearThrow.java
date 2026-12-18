@@ -222,6 +222,7 @@ public class SpearThrow {
         for (int cx = (SX >> 4) - FORCE; cx <= (SX >> 4) + FORCE; cx++) {
             for (int cz = (SZ >> 4) - FORCE; cz <= (SZ >> 4) + FORCE; cz++) level.setChunkForced(cx, cz, true);
         }
+        allowAnimals(server);
         end = server.getLevel(Level.END);
         if (end == null) throw new IllegalStateException("no End");
         for (int cx = 0; cx <= 10; cx++) end.setChunkForced(cx, 0, true);          // the main island along +x
@@ -246,6 +247,42 @@ public class SpearThrow {
                 "dedicated " + server.isDedicatedServer() + ", limited " + TitanSpears.limited(server) + ", count " + ledger.count()
                         + ", cooldown " + me.lovkar.wakingworld.WakingConfig.spearCooldown() + " s");
         return true;
+    }
+
+    /**
+     * Puts a passenger on a vehicle: the game's own startRiding where it accepts, by reflection on the two links where it does not
+     * (a FakePlayer is refused as a passenger before the mount event even fires). SpearTargets only reads getVehicle and getPassengers.
+     */
+    private static boolean seat(final Entity passenger, final Entity vehicle) throws ReflectiveOperationException {
+        if (passenger.startRiding(vehicle, true)) return true;
+        final Field v = Entity.class.getDeclaredField("vehicle");
+        final Field p = Entity.class.getDeclaredField("passengers");
+        v.setAccessible(true);
+        p.setAccessible(true);
+        v.set(passenger, vehicle);
+        p.set(vehicle, com.google.common.collect.ImmutableList.of(passenger));
+        return passenger.getVehicle() == vehicle && vehicle.getPassengers().contains(passenger);
+    }
+
+    private static void unseat(final Entity passenger, final Entity vehicle) throws ReflectiveOperationException {
+        final Field v = Entity.class.getDeclaredField("vehicle");
+        final Field p = Entity.class.getDeclaredField("passengers");
+        v.setAccessible(true);
+        p.setAccessible(true);
+        v.set(passenger, null);
+        p.set(vehicle, com.google.common.collect.ImmutableList.of());
+    }
+
+    /**
+     * The rig runs with spawn-animals off, and a server like that discards every animal on its first tick (ServerLevel.shouldDiscardEntity).
+     * The round 3 scenes need pigs: the property is flipped in memory (its field is final, so by reflection), here for this probe's server only.
+     */
+    private static void allowAnimals(final MinecraftServer server) throws ReflectiveOperationException {
+        final Object props = server.getClass().getMethod("getProperties").invoke(server);
+        final Field spawn = props.getClass().getDeclaredField("spawnAnimals");
+        spawn.setAccessible(true);
+        spawn.setBoolean(props, true);
+        if (!server.isSpawningAnimals()) throw new IllegalStateException("animals are still discarded");
     }
 
     /** A FakePlayer with its own name and id. GameProfile is not on the probe's compile path, so by reflection. */
@@ -359,7 +396,7 @@ public class SpearThrow {
     }
 
     /** Who the rift pulls, who it only bursts, who it leaves alone (plan 2.3), without a single flight. */
-    private void roles(final ServerLevel level) {
+    private void roles(final ServerLevel level) throws ReflectiveOperationException {
         final List<String> bad = new ArrayList<>();
         expect(bad, "zombie", role(level, EntityType.ZOMBIE), SpearTargets.Role.PULL);
         expect(bad, "creeper", role(level, EntityType.CREEPER), SpearTargets.Role.PULL);
@@ -414,26 +451,27 @@ public class SpearThrow {
         expect(bad, "the thrower itself", SpearTargets.roleOf(self, self), SpearTargets.Role.NONE);
         // a player with PvP off (spearRiftHitsPlayers is off on the rig), the pig that carries him, and the holder's own mount and passenger
         expect(bad, "a player with PvP off", SpearTargets.roleOf(f, a), SpearTargets.Role.NONE);
-        final var rideA = EntityType.PIG.create(level);
+        final var rideA = mob(level, EntityType.PIG, SX + 0.5, FLOOR + 1, SZ + 20.5);
         expect(bad, "a pig with no rider", SpearTargets.roleOf(rideA, a), SpearTargets.Role.PULL);
         f.moveTo(SX + 0.5, FLOOR + 1, SZ + 20.5);
-        final boolean riding = f.startRiding(rideA, true);
+        final boolean riding = seat(f, rideA);
         expect(bad, "a pig carrying a player with PvP off (it did take the rider)", riding ? SpearTargets.roleOf(rideA, a) : SpearTargets.Role.PULL, SpearTargets.Role.NONE);
-        f.stopRiding();
+        unseat(f, rideA);
         expect(bad, "the same pig once the rider is off", SpearTargets.roleOf(rideA, a), SpearTargets.Role.PULL);
-        final var mount = EntityType.HORSE.create(level);
-        final boolean mounted = a.startRiding(mount, true);
+        final var mount = mob(level, EntityType.HORSE, SX + 4.5, FLOOR + 1, SZ + 20.5);
+        final boolean mounted = seat(a, mount);
         expect(bad, "the holder's own mount (it did take him)", mounted ? SpearTargets.roleOf(mount, a) : SpearTargets.Role.PULL, SpearTargets.Role.NONE);
-        a.stopRiding();
-        final var rider = EntityType.PIG.create(level);
+        unseat(a, mount);
+        final var rider = mob(level, EntityType.PIG, SX + 8.5, FLOOR + 1, SZ + 20.5);
         final boolean carried = rider.startRiding(a, true);
         expect(bad, "a mob riding the holder (it did get on)", carried ? SpearTargets.roleOf(rider, a) : SpearTargets.Role.PULL, SpearTargets.Role.NONE);
         rider.stopRiding();
+        final String rideNote = "; rider on pig " + riding + ", holder on horse " + mounted + ", pig on holder " + carried;
         check("4 who: every mob is pulled - zombies, creepers, slimes, phantoms, endermen, shulkers, piglins, pigs, cows, fish, bats, wild wolves and horses, iron golems "
                         + "(player-built too), snow golems and wild allays; the owner's list is left alone (villagers, traders, armour stands, tamed and owned pets, an allay that likes a player, "
                         + "the kingdom's people, a player with PvP off, the pig that carries him, the holder's mount and rider); the mage, colossi, the Wither and the Dragon are only burst "
                         + "(" + roleCases + " cases)",
-                bad.isEmpty() && riding && mounted && carried, bad.isEmpty() ? "all " + roleCases + " as expected; rider on pig " + riding + ", holder on horse " + mounted + ", pig on holder " + carried : "wrong: " + bad + " of " + roleCases);
+                bad.isEmpty() && riding && mounted && carried, bad.isEmpty() ? "all " + roleCases + " as expected" + rideNote : "wrong: " + bad + " of " + roleCases + rideNote);
 
         // the two switches: spearSparesNamedMobs (named or leashed, not hostile) and the kill switch spearHitsAllMobs, restored after
         final List<String> bad2 = new ArrayList<>();
@@ -472,6 +510,10 @@ public class SpearThrow {
         check("4 who: spearSparesNamedMobs makes a named or leashed non-hostile mob NONE (a named zombie stays PULL); spearHitsAllMobs off brings the old rule back "
                         + "(pigs, golems and allays NONE, a mob that targets the thrower and zombies still PULL); both are put back",
                 bad2.isEmpty(), bad2.isEmpty() ? "all as expected" : "wrong: " + bad2);
+
+        rideA.discard();
+        mount.discard();
+        rider.discard();
 
         // the one filter for every pull before a hurt (plan 3 section 3.5): hostile mobs, mobs after the holder and players only
         final DamageSource anyBlow = level.damageSources().generic();
@@ -623,7 +665,7 @@ public class SpearThrow {
                             vMoved <= 0.3 && wMoved <= 0.3, "villager moved " + round(vMoved) + ", wolf moved " + round(wMoved));
                     final double pMoved = pig.position().distanceTo(pigStart);
                     check("4 pull: a pig 4 blocks out (hit by the burst later, but not hostile and not after the thrower) was not pulled before the burst: it did not move more than 0.3",
-                            pMoved <= 0.3 && pig.getHealth() == pig.getMaxHealth(), "pig moved " + round(pMoved) + ", health " + round(pig.getHealth()) + "/" + round(pig.getMaxHealth()));
+                            pMoved <= 0.3 && pig.isAlive() && pig.getHealth() == pig.getMaxHealth(), "pig alive " + pig.isAlive() + " (" + pig.getRemovalReason() + "), in world " + (level.getEntity(pig.getUUID()) == pig) + ", moved " + round(pMoved) + ", health " + round(pig.getHealth()) + "/" + round(pig.getMaxHealth()));
                     pigBefore = pig.getHealth();
                     // the burst's two measured zombies: one onto the centre, one with its nearest box point exactly 4.0 away
                     z0.teleportTo(centre.x, FLOOR + 1.0, centre.z);
@@ -686,7 +728,7 @@ public class SpearThrow {
                                     + " at d " + (hits.containsKey(ender.getUUID()) ? round(hits.get(ender.getUUID()).distance()) : "-"));
                     check("5 burst: the pig 4 blocks out is hurt by the burst (pigs are hit since round 3) and, since the hurt landed, pushed",
                             hits.containsKey(pig.getUUID()) && pigBefore - pig.getHealth() >= 6.0 && pigBefore - pig.getHealth() <= 14.5 && hits.get(pig.getUUID()).pushed(),
-                            "lost " + round(pigBefore - pig.getHealth()) + ", logged " + hits.containsKey(pig.getUUID()) + ", pushed " + (hits.containsKey(pig.getUUID()) && hits.get(pig.getUUID()).pushed()));
+                            "role " + SpearTargets.roleOf(pig, a) + ", alive " + pig.isAlive() + ", removed " + pig.getRemovalReason() + ", health " + pig.getHealth() + ", d " + round(ThrownTitanSpear.distanceToBox(pig.getBoundingBox(), centre)) + ", lost " + round(pigBefore - pig.getHealth()) + ", logged " + hits.containsKey(pig.getUUID()) + ", pushed " + (hits.containsKey(pig.getUUID()) && hits.get(pig.getUUID()).pushed()));
                     check("5 burst: the villager and the thrower's wolf took nothing",
                             vil.getHealth() == vil.getMaxHealth() && wolf.getHealth() == wolf.getMaxHealth() && !hits.containsKey(vil.getUUID()) && !hits.containsKey(wolf.getUUID()),
                             "villager " + round(vil.getHealth()) + "/" + round(vil.getMaxHealth()) + ", wolf " + round(wolf.getHealth()) + "/" + round(wolf.getMaxHealth()));
