@@ -4,6 +4,7 @@ import me.lovkar.wakingworld.client.fx.FxRenderer;
 import me.lovkar.wakingworld.client.fx.ScreenFx;
 import me.lovkar.wakingworld.client.fx.SpearFxClient;
 import me.lovkar.wakingworld.client.fx.SpearRenderTypes;
+import me.lovkar.wakingworld.client.spear.ElementFx;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.SpearFxMath;
@@ -52,6 +53,8 @@ public final class RiftFx extends Fx {
     private final double[] rx = new double[TRAIL_TICKS + 3], ry = new double[TRAIL_TICKS + 3], rz = new double[TRAIL_TICKS + 3];
     private final float[] ru = new float[TRAIL_TICKS + 3], ra = new float[TRAIL_TICKS + 3];
 
+    /** The elements the thrown spear carries on its Rift, read from the stack it is synced with (sigil plan 7): they tint the burst. */
+    private int elements;
     private boolean sawRift, burstDone;
     private int burstAge = -1;
     private Vec3 burstAt;
@@ -62,6 +65,7 @@ public final class RiftFx extends Fx {
             seeded = true;
             seed = spear.getUUID().getLeastSignificantBits();
         }
+        elements = ElementFx.maskOn(spear.getStack(), 0);
         observe(spear.state(), spear.riftTick(), spear.centre(), spear.position());
     }
 
@@ -190,6 +194,7 @@ public final class RiftFx extends Fx {
             else SpearFxClient.particle(WakingParticles.spark(k % 3 == 0 ? LILAC : WHITE, 0.35F), core.x, core.y, core.z, vx * 1.3, vy * 1.3 + 0.1, vz * 1.3);
         }
         if (SpearFxClient.camera().distanceTo(core) <= RIPPLE_RANGE) ScreenFx.ripple(core);
+        ElementFx.burst(elements, burstAt, ThrownTitanSpear.BURST_RADIUS, seed);
     }
 
     @Override

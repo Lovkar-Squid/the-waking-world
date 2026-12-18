@@ -144,6 +144,18 @@ public final class ConfigCheck {
             throw new AssertionError("an empty client config was corrected to spear.spearSmoothGlow = " + emptyClient.get("spear.spearSmoothGlow"));
         }
         if (WakingConfig.spearSmoothGlow()) throw new AssertionError("spearSmoothGlow with no config loaded is not off");
+        // the sigil client keys (W11): the screen's motes and the element glyphs on by default, the orbiting rite camera off, with and without a loaded config
+        for (String path : new String[]{"spear.sigilScreenMotes", "spear.spearElementGlyphs"}) {
+            if (!client.contains(path)) throw new AssertionError("missing: " + path);
+            if (!Boolean.TRUE.equals(emptyClient.get(path))) throw new AssertionError("an empty client config was corrected to " + path + " = " + emptyClient.get(path));
+        }
+        if (!client.contains("spear.sigilRiteCamera")) throw new AssertionError("missing: spear.sigilRiteCamera");
+        if (!Boolean.FALSE.equals(emptyClient.get("spear.sigilRiteCamera"))) {
+            throw new AssertionError("an empty client config was corrected to spear.sigilRiteCamera = " + emptyClient.get("spear.sigilRiteCamera"));
+        }
+        if (!WakingConfig.sigilScreenMotes() || !WakingConfig.spearElementGlyphs() || WakingConfig.sigilRiteCamera()) {
+            throw new AssertionError("a sigil client setting with no config loaded is not at its default (motes on, glyphs on, camera off)");
+        }
         System.out.println("config: titan spear round 2 keys " + spear2.length + " + 5 client OK");
         // the sigils (W10, sigil plan 6): ten keys in [titan] - each with its default on a corrected empty file, its range held (a value just
         // outside is corrected into the range, the two ends are kept), and the same default with no config loaded

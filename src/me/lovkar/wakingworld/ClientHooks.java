@@ -34,9 +34,16 @@ public interface ClientHooks {
     }
 
     /**
-     * The sigil screen's state (sigil plan 5.6), to the holder alone: open, refresh or close. Does nothing until the screen is built (W11).
+     * The sigil screen's state (sigil plan 5.6), to the holder alone: open, refresh or close. Real work: client/spear/SigilScreen.
      */
     default void sigilState(me.lovkar.wakingworld.network.WakingNet.SigilState state) {
+    }
+
+    /**
+     * Opens the Sigil Altar's screen (sigil plan 5.3), the {@code OpenTrade} pattern: the server's {@code SigilState(open)} reaches
+     * {@link #sigilState} and, when no sigil screen is up, comes here. Real work: client/spear/SigilScreen.
+     */
+    default void openSigils(me.lovkar.wakingworld.network.WakingNet.SigilState state) {
     }
 
     /**

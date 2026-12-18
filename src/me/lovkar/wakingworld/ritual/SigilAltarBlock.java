@@ -102,7 +102,7 @@ public class SigilAltarBlock extends BaseEntityBlock {
 
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
-        return level.isClientSide ? null : createTickerHelper(type, WakingRitual.SIGIL_ALTAR_ENTITY.get(), SigilAltarBlockEntity::serverTick);
+        return createTickerHelper(type, WakingRitual.SIGIL_ALTAR_ENTITY.get(), level.isClientSide ? SigilAltarBlockEntity::clientTick : SigilAltarBlockEntity::serverTick);
     }
 
     /** Every non-sneaking click, with a spear, another item or an empty main hand: handled (the client SUCCESS, the server CONSUME). */

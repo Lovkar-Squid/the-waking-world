@@ -1,5 +1,6 @@
 package me.lovkar.wakingworld.client.spear;
 
+import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.titanspear.Ability;
@@ -8,6 +9,7 @@ import me.lovkar.wakingworld.titanspear.SpearPower;
 import me.lovkar.wakingworld.titanspear.SpearPrice;
 import me.lovkar.wakingworld.titanspear.SpearRules;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
+import me.lovkar.wakingworld.titanspear.sigil.SpearSigils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -31,7 +33,9 @@ import java.util.UUID;
  */
 public final class HandoverScreen extends Screen {
     private static final int PANEL_W = 236;
-    private static final int PANEL_H = 200;
+    private static final int PANEL_H = 222;
+    /** The room the sigils' line takes between the enchantments and the price (plan 7: six 16-px glyphs and "Sigils: N"). */
+    private static final int SIGILS_H = 22;
     private static final int EDGE = 0xFF6B2FD8, FILL = 0xE0100818, TEXT = 0xE6D4FF, DIM = 0x9A8FB5, GOLD = 0xFFD98A;
 
     private final UUID target;
@@ -68,7 +72,7 @@ public final class HandoverScreen extends Screen {
     @Override
     protected void init() {
         int x = left() + 12;
-        int y = top() + 76;
+        int y = top() + 76 + SIGILS_H;
         box = new EditBox(font, x, y, PANEL_W - 24, 18, Component.translatable("gui.wakingworld.spear_handover.price"));
         box.setMaxLength(6);
         // digits only, and never above the maximum: a keystroke that would pass 100,000 is not taken, so the box shows what is sent
@@ -190,8 +194,20 @@ public final class HandoverScreen extends Screen {
         if (enchants.getSiblings().isEmpty()) enchants.append(Component.translatable("gui.wakingworld.spear_handover.enchantments.none"));
         g.drawString(font, font.plainSubstrByWidth(Component.translatable("gui.wakingworld.spear_handover.enchantments", enchants).getString(), PANEL_W - 24),
                 l + 12, y, DIM, false);
-        g.drawString(font, Component.translatable("gui.wakingworld.spear_handover.price"), l + 12, t + 64, TEXT, false);
-        g.drawWordWrap(font, Component.translatable(ink ? "gui.wakingworld.spear_handover.rule" : "gui.wakingworld.spear_handover.no_ink"), l + 12, t + 144,
+        // the sigils the spear carries: how many, and the six lands as glyphs, lit for the ones it has
+        SpearSigils sigils = stack.getOrDefault(WakingComponents.TITAN_SPEAR_SIGILS.get(), SpearSigils.NONE);
+        Component count = Component.translatable("gui.wakingworld.spear_handover.sigils", sigils.count());
+        g.drawString(font, count, l + 12, t + 61, TEXT, false);
+        if (WakingConfig.spearElementGlyphs()) {
+            int gx = l + 12 + font.width(count) + 10;
+            for (int e = 0; e < 6; e++) {
+                g.setColor(1.0F, 1.0F, 1.0F, sigils.has(e) ? 1.0F : 0.2F);
+                g.blit(ElementFx.GLYPHS_16, gx + e * 18, t + 57, Math.round(ElementFx.glyphU(e)[0] * 96.0F), 0, 16, 16, 96, 16);
+            }
+            g.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+        }
+        g.drawString(font, Component.translatable("gui.wakingworld.spear_handover.price"), l + 12, t + 64 + SIGILS_H, TEXT, false);
+        g.drawWordWrap(font, Component.translatable(ink ? "gui.wakingworld.spear_handover.rule" : "gui.wakingworld.spear_handover.no_ink"), l + 12, t + 144 + SIGILS_H,
                 PANEL_W - 24, ink ? DIM : GOLD);
     }
 }

@@ -452,6 +452,9 @@ public final class WakingConfig {
     private static final ModConfigSpec.BooleanValue SPEAR_SNEAK_SCROLL;
     private static final ModConfigSpec.BooleanValue SPEAR_SMOOTH_GLOW;
     private static final ModConfigSpec.BooleanValue SPEAR_CUSTOM_POSES;
+    private static final ModConfigSpec.BooleanValue SIGIL_SCREEN_MOTES;
+    private static final ModConfigSpec.BooleanValue SPEAR_ELEMENT_GLYPHS;
+    private static final ModConfigSpec.BooleanValue SIGIL_RITE_CAMERA;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -489,6 +492,13 @@ public final class WakingConfig {
                 "catch and every ability; third person: the arms and the body). Off puts the round-1 look back: the plain pull-back",
                 "in the hand and vanilla's raised arm. Turn it off if another animation mod fights it.")
                 .define("spearCustomPoses", true);
+        SIGIL_SCREEN_MOTES = b.comment("Motes in the bound elements' colours drifting over the Sigil Altar's screen.")
+                .define("sigilScreenMotes", true);
+        SPEAR_ELEMENT_GLYPHS = b.comment("Show the elements of the spear's powers as little glyphs: over a target a power's status landed on, on the wheel, in the hotbar and in the hand-over screen.")
+                .define("spearElementGlyphs", true);
+        SIGIL_RITE_CAMERA = b.comment("During the binding ritual at a Sigil Altar, let the camera slowly orbit the altar at 4 blocks instead of staying in your own view",
+                "(own view, a slight zoom and a faint rumble). spearScreenEffects also switches the zoom and the rumble off.")
+                .define("sigilRiteCamera", false);
         b.pop();
         CLIENT_SPEC = b.build();
     }
@@ -794,6 +804,21 @@ public final class WakingConfig {
     /** Client: sneak and scroll changes the spear's ability. */
     public static boolean spearSneakScroll() {
         return CLIENT_SPEC.isLoaded() ? SPEAR_SNEAK_SCROLL.get() : true;
+    }
+
+    /** Motes over the Sigil Altar's screen (default on). */
+    public static boolean sigilScreenMotes() {
+        return CLIENT_SPEC.isLoaded() ? SIGIL_SCREEN_MOTES.get() : true;
+    }
+
+    /** Element glyphs over targets, on the wheel, in the hotbar and in the hand-over screen (default on). */
+    public static boolean spearElementGlyphs() {
+        return CLIENT_SPEC.isLoaded() ? SPEAR_ELEMENT_GLYPHS.get() : true;
+    }
+
+    /** The binding ritual's orbiting camera (default off). */
+    public static boolean sigilRiteCamera() {
+        return CLIENT_SPEC.isLoaded() && SIGIL_RITE_CAMERA.get();
     }
 
     /** Client: the spear's flashes and soft glows drawn smooth (off: in pixel steps, the default). */
