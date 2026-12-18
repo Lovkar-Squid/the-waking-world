@@ -978,7 +978,7 @@
   "wakingworld.configuration.spawnShelterRadius": "Spawn shelter",
   "wakingworld.configuration.spawnShelterRadius.tooltip": "Round the world spawn, in blocks: no world event happens within it at all. No cataclysm reaches in, tornadoes turn away at its edge, volcano bombs and their lava fall outside, quakes open no ground, the Blood Moon and the colossi hunt nobody, kingdoms do not build. The zone of Lovkar Hub, when that mod is installed, is sheltered by itself. 0 = off.",
   "wakingworld.configuration.spearElementHalos": "Spear element glows",
-  "wakingworld.configuration.spearElementHalos.tooltip": "The extra glows and rings in an element's colour that flash at a Titan's Void Spear cast: at the Rift's burst, the Slam's impact, the Dash's path, the Volley's tip and the Chain's hook. Off keeps only the element's rim round the violet effect, the ground decals, the motes and the marks over targets.",
+  "wakingworld.configuration.spearElementHalos.tooltip": "The extra glows and rings in an element's colour that flash at a Titan's Void Spear cast (at the Rift's burst, the Slam's impact, the Dash's path, the Volley's tip and the Chain's hook), with Sand's dust cloud and Ice's ring of shards. Off keeps only the element's rim round the violet effect, the ground decals, the motes and the marks over targets.",
   "wakingworld.configuration.story": "Story",
   "wakingworld.configuration.supporters": "Supporters",
   "wakingworld.configuration.terrainDamage": "Terrain damage",

@@ -268,9 +268,10 @@ public final class ElementFx {
     /**
      * What a cast with elements leaves at a place or along a line: a halo and a ring in the element colours (two-tone for two), the element's
      * decal on the ground, Sand's low dust cloud (a cloud at the burst or along the dash: only the look), Ice's shatter ring, and motes that
-     * fly out and settle. Everything is drawn from the packet's seed. 40 motes at most (half at Decreased, none at Minimal). The halo and the
-     * ring are this layer's extra glows: the client key {@code spearElementHalos} (default on) turns them off and leaves the decals, Sand's
-     * dust, Ice's shatter ring and the motes, beside the rims {@link ElementRim} draws on round 2's own cores.
+     * fly out and settle. Everything is drawn from the packet's seed. 40 motes at most (half at Decreased, none at Minimal). The halo, the
+     * ring, Sand's dust cloud and Ice's shatter ring are this layer's extra glows: the client key {@code spearElementHalos} (default on)
+     * turns them off and leaves the decals (Sand then lays its dust decal) and the motes, beside the rims {@link ElementRim} draws on round
+     * 2's own cores.
      */
     static final class Cast extends Fx {
         private static final int RING_TICKS = 10;
@@ -346,8 +347,9 @@ public final class ElementFx {
             float pt = draw.partialTick;
             float t = age + pt;
             Vec3 c = to == null ? from : from.lerp(to, 0.5);
-            // the extra halo and ring are the client switch spearElementHalos (default on); the rims on round 2's cores, the decals, the
-            // motes and the marks over targets always show
+            // the extra glows are the client switch spearElementHalos (default on): the halo, the element-coloured ring, Sand's dust cloud
+            // (off: Sand lays its dust decal like the others) and Ice's ring of shards. The rims on round 2's cores, the decals, the motes and
+            // the marks over targets always show
             boolean halos = WakingConfig.spearElementHalos();
             // the halo: the first 6 ticks, two-tone by alternating
             if (halos && t < 6.0F && !draw.far) {
@@ -369,7 +371,7 @@ public final class ElementFx {
                 int e = list[j];
                 float fade = Mth.clamp((life - t) / 10.0F, 0.0F, 1.0F) * Math.min(1.0F, t / 3.0F);
                 float[] u = SpearFxMath.frameU(DECAL_CELL[e], 6);
-                if (e == 2 && cloud) {
+                if (e == 2 && cloud && halos) {
                     // Sand's dust: low sheets over the ground, two frames breathing (a cloud at the burst, a trail along the dash)
                     float[] f = SpearFxMath.frameU(((int) (t / 6.0F)) % 2, 2);
                     ResourceLocation dust = SpearRenderTypes.glow("fx/spear/sigil/dust_sheet");
@@ -387,7 +389,7 @@ public final class ElementFx {
                         draw.flat(FxRenderer.DECAL, DECALS, stampX[s], groundY + 0.05 + j * 0.01, stampZ[s], 0.9, s * 1.7 + j, u[0], 0.0F, u[1], 1.0F, colour(e), 0.7F * fade);
                     }
                 }
-                if (e == 3 && ring && t < 8.0F) {      // Ice: a ring of glass shards flung out of the burst
+                if (halos && e == 3 && ring && t < 8.0F) {      // Ice: a ring of glass shards flung out of the burst
                     float a = 1.0F - t / 8.0F;
                     draw.flat(FxRenderer.DECAL, SHATTER, from.x, groundY + 0.1, from.z, Math.max(1.4, radius) * (0.5 + t / 8.0F), 0.0, 0.0F, 0.0F, 1.0F, 1.0F, colour(3), a);
                 }

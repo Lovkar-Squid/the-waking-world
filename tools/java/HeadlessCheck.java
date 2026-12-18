@@ -2268,7 +2268,8 @@ public class HeadlessCheck {
         String rim = java.nio.file.Files.readString(src.resolve("client/spear/ElementRim.java"));
         cliExpect(rim.contains("SpearRenderTypes.glow(RIBBON)") && rim.contains("SpearRenderTypes.glow(texture)") && !rim.contains("SpearRenderTypes.tex("), "the rim textures do not go through the glow switch");
         String fxSrc = java.nio.file.Files.readString(src.resolve("client/spear/ElementFx.java"));
-        cliExpect(fxSrc.contains("WakingConfig.spearElementHalos()") && fxSrc.contains("halos && t < 6.0F") && fxSrc.contains("halos && ring"), "the extra halo and ring are not behind spearElementHalos");
+        cliExpect(fxSrc.contains("WakingConfig.spearElementHalos()") && fxSrc.contains("halos && t < 6.0F") && fxSrc.contains("halos && ring")
+                && fxSrc.contains("e == 2 && cloud && halos") && fxSrc.contains("halos && e == 3 && ring"), "the extra halo, ring, Sand cloud and Ice shards are not behind spearElementHalos");
     }
 
     /** A private int field of a rim-carrying effect, by reflection. */

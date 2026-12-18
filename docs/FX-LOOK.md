@@ -162,9 +162,10 @@ so `ElementRim` draws them with the core's own numbers times a fixed scale (80/6
 hook; the ribbon band needs no canvas). They go through `SpearRenderTypes.glow`: hard pixel art by default and the smooth twin with
 `spearSmoothGlow`. Like the other second glow layers they are left out beyond 48 blocks.
 
-**`spearElementHalos`** (client, default on): W11's extra Cast halos (a glow at the place, the first six ticks) and the element-coloured rings at the
-Rift's burst and the Slam's impact. Off leaves only the rims, the ground decals (and Sand's dust, Ice's shatter ring), the motes and the marks over
-status targets, so the two looks can be compared in a "... TEST" world. The Cast layer's decals, motes and the marks are the same either way.
+**`spearElementHalos`** (client, default on): W11's extra Cast halos (a glow at the place, the first six ticks), the element-coloured rings at the
+Rift's burst and the Slam's impact, Sand's low dust cloud and Ice's ring of shards. Off leaves only the rims, the ground decals (Sand then lays its
+`dust` decal like the other elements), the motes and the marks over status targets, so the two looks can be compared in a "... TEST" world. The Cast
+layer's other decals, its motes and the marks are the same either way.
 
 `python -P tools/textures/sigil_fx.py --shots docs/screenshots/sigils --date <day>` also writes `sigil-elements-<day>.gif` (and `sigil-elements-frames-<day>.png`,
 its fourth step): the five effects, one per row, with no element, with one (Grove) and with two (Sand, then Grove), the extra halos on and off, flat

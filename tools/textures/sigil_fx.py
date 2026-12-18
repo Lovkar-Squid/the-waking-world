@@ -1745,7 +1745,8 @@ def _lay(tile, strip, additive, x0, y0, angle):
 
 def _element_cast(tile, px, els, halos, f, points, ground, ring=None):
     """What W11's Cast layer leaves, as built: a halo at each point (halos switch), the ring in the element colour (halos switch, only where
-    the cast has one: the Rift's burst, the Slam's impact), the element's decal on the ground, and its motes. Not drawn for no element."""
+    the cast has one: the Rift's burst, the Slam's impact), the element's decal on the ground (Sand's dust cloud with the halos switch, its
+    dust decal without), and its motes. Not drawn for no element."""
     if not els:
         return
     cols = [glyphs.rgb(LANDS[e]) for e in els]
@@ -1754,7 +1755,7 @@ def _element_cast(tile, px, els, halos, f, points, ground, ring=None):
     rng = np.random.default_rng(4100 + f)
     for gx, gy, r in ground:
         for j, e in enumerate(els):
-            if e == 2:
+            if e == 2 and halos:                       # Sand's cloud is one of the extra glows; off, Sand lays its dust decal
                 sheet = dust.crop((32 * (f // 3 % 2), 0, 32 * (f // 3 % 2) + 32, 32))
                 _put(tile, tint(_px(sheet, r * 2.2, r * 0.9), cols[j], 0.8), True, gx, gy)
             else:
