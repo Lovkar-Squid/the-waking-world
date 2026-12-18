@@ -1,5 +1,6 @@
 package me.lovkar.wakingworld.client.spear;
 
+import me.lovkar.wakingworld.client.fx.SpearFxClient;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearMotion;
 import me.lovkar.wakingworld.titanspear.SpearSkills;
@@ -118,7 +119,7 @@ public final class SpearMotionClient {
         tick = 0;
         fov = true;
         fovTick = 0;
-        SpearFallbackFx.dash(start, start.add(direction.scale(blocks)), me.getRandom().nextLong(), true);
+        SpearFxClient.dash(start, start.add(direction.scale(blocks)), me.getRandom().nextLong(), true);
     }
 
     // ---- Void Chain ---------------------------------------------------------------------------------------------
@@ -204,7 +205,7 @@ public final class SpearMotionClient {
         owner = me;
         slamTick = 0;
         fov = false;
-        SpearFallbackFx.slam(me.getId(), me.getRandom().nextLong(), true);
+        SpearFxClient.slam(me.getId(), me.getRandom().nextLong(), true);
     }
 
     /** The server's SLAM_IMPACT: the slam is over where he stands, and the FOV dips. */
@@ -228,8 +229,8 @@ public final class SpearMotionClient {
         fov = false;
         chainWaiting = false;
         grappleDelay = -1;
-        SpearFallbackFx.cancelDash();
-        SpearFallbackFx.cancelSlam();
+        SpearFxClient.cancelDash();
+        SpearFxClient.cancelSlam();
     }
 
     private static void onPlayerTick(PlayerTickEvent.Pre event) {

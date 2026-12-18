@@ -266,6 +266,11 @@ public final class WakingWorldClient {
         event.registerSpriteSet(me.lovkar.wakingworld.particle.WakingParticles.RUNE.get(), me.lovkar.wakingworld.client.particle.RuneParticle.Provider::new);
         event.registerSpriteSet(me.lovkar.wakingworld.particle.WakingParticles.RING.get(), me.lovkar.wakingworld.client.particle.RingParticle.Provider::new);
         event.registerSpriteSet(me.lovkar.wakingworld.particle.WakingParticles.EMBER.get(), me.lovkar.wakingworld.client.particle.EmberParticle.Provider::new);
+        // the Titan's Void Spear's own (plan 2 section 6.2)
+        event.registerSpriteSet(me.lovkar.wakingworld.particle.WakingParticles.VOID_MOTE.get(), me.lovkar.wakingworld.client.particle.VoidMoteParticle.Provider::new);
+        event.registerSpriteSet(me.lovkar.wakingworld.particle.WakingParticles.SPARK.get(), me.lovkar.wakingworld.client.particle.SparkParticle.Provider::new);
+        event.registerSpriteSet(me.lovkar.wakingworld.particle.WakingParticles.FLASH.get(), me.lovkar.wakingworld.client.particle.FlashParticle.Provider::new);
+        event.registerSpriteSet(me.lovkar.wakingworld.particle.WakingParticles.SHARD.get(), me.lovkar.wakingworld.client.particle.ShardParticle.Provider::new);
     }
 
     private static void registerReloadListeners(RegisterClientReloadListenersEvent event) {

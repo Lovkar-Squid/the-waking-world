@@ -561,8 +561,8 @@ public final class TitanSpears {
                 ceremonyVolume = CLAIM_VOLUME;
                 ceremonySounds++;
             } else {
-                // the awakening's own sound comes with its sound pass; the claim sound stands in, a little higher
-                level.playSound(null, p.getX(), p.getY(), p.getZ(), WakingSounds.SPEAR_CLAIM.get(), SoundSource.PLAYERS, AWAKEN_VOLUME, 1.2f);
+                // the awakening's own sound, as the client's ring and flash go off (plan 2 W8)
+                level.playSound(null, p.getX(), p.getY(), p.getZ(), WakingSounds.SPEAR_AWAKEN.get(), SoundSource.PLAYERS, AWAKEN_VOLUME, 1.0f);
             }
             it.remove();
         }

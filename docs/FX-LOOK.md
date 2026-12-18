@@ -12,10 +12,14 @@ Status: **draft** until the owner approves it at gate R1 (this sheet) or in-game
 
 ## The glow question (plan Q16)
 
-`flash`, `glow_soft` and `ribbon_void` come in two flavours, same palette. `--glow pixel` (the default, written to resources) quantises
-colour and alpha to the ramp, so they band like the rest of the mod's art. `--glow smooth` keeps the ramp but fades continuously. The sheet
-shows both side by side (pixel left, smooth right). To switch after the owner decides:
-`python -P tools/textures/spear_fx.py --glow smooth` rewrites the PNGs.
+`flash`, `glow_soft` and `ribbon_void` come in two flavours, same palette. Pixel quantises colour and alpha to the ramp, so they band like
+the rest of the mod's art; smooth keeps the ramp but fades continuously. The sheet shows both side by side (pixel left, smooth right).
+
+Both ship (plan 2 W8): `python -P tools/textures/spear_fx.py` (`--glow both`, the default) writes the pixel set under the plain names and
+the smooth twins beside them (`flash_smooth_0..5`, `glow_soft_smooth`, `ribbon_void_smooth`, same sizes). The client key `spearSmoothGlow`
+in the `[spear]` section of `wakingworld-client.toml` picks one at draw time: off (the default) draws the pixel glow, on the smooth one.
+**Owner item:** which one should be the default; nothing else changes when it flips. `--glow pixel` or `--glow smooth` still write one set
+only, for a look at one flavour alone.
 
 ## Assets
 
@@ -45,9 +49,19 @@ Paths are under `resources/assets/wakingworld/textures/`. "Add" assets are drawn
 | `gui/spear/vignette_void` | 256x256, closes in from the edges | dark | draft |
 | `gui/spear/speedlines` | 256x256, streaks from a clear middle | add | draft |
 
-49 files. Sprite groups (`void_mote_0..7`, `spark_0..3`, `flash_0..5`, `shard_0..2`) are one PNG per frame, like `rune_0..7`; the matching
-`assets/wakingworld/particles/<name>.json` sprite lists belong with the particle types in the client chunk (a JSON without a registered
-particle type makes vanilla log a warning, so none is added here).
+49 files, and the 8 smooth twins of the glow switch. Sprite groups (`void_mote_0..7`, `spark_0..3`, `flash_0..5`, `shard_0..2`) are one
+PNG per frame, like `rune_0..7`; their sprite lists are `assets/wakingworld/particles/void_mote.json` (8), `spark.json` (4), `flash.json`
+(12: the six pixel frames, then the six smooth ones; the particle picks its half from `spearSmoothGlow`) and `shard.json` (3), registered
+with the particle types `wakingworld:void_mote`, `spark`, `flash` and `shard` (plan 2 W8).
+
+## In game (plan 2 W8)
+
+The FX engine (`client/fx/`) draws them: `SpearRenderTypes` (additive, dark and decal types over vanilla shaders), `FxRenderer` (one
+buffer after the particles, three passes), `ScreenFx` (flash, vignette, speed lines and the burst's ripple through the core shader
+`wakingworld:spear_ripple`), and one class per effect in `client/fx/effects/`. Budgets, at most: the rift 14 particles a tick, 120 in its
+burst, the dash 40, the volley 20 and 6 a hit; half at Decreased, no motes or sparks at Minimal (geometry, flashes and shards still draw).
+`/spearfx <rift|dash|volley|chain|slam|awaken|rite|all> [loop]` plays one on this client only, at the crosshair. Void Chain and Sky
+Slam still show the stand-in (`client/spear/SpearFallbackFx`) until W9. Every look here stays **draft** until gate R2.
 
 ## Known weak spots to judge
 
