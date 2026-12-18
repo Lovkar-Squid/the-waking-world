@@ -124,7 +124,9 @@ public class SpearThrow {
     private Villager vil;
     private Wolf wolf, pet;
     private EnderMan ender;
-    private Vec3 vilStart, wolfStart, centre;
+    private net.minecraft.world.entity.animal.Pig pig;
+    private float pigBefore;
+    private Vec3 vilStart, wolfStart, pigStart, centre;
     private CompoundTag tagFly, tagRift, tagRet;
     private long tokenInFlight;
     private int lastRt = -1;
@@ -367,11 +369,26 @@ public class SpearThrow {
         expect(bad, "shulker (a golem by class, but hostile)", role(level, EntityType.SHULKER), SpearTargets.Role.PULL);
         expect(bad, "villager", role(level, EntityType.VILLAGER), SpearTargets.Role.NONE);
         expect(bad, "wandering trader", role(level, EntityType.WANDERING_TRADER), SpearTargets.Role.NONE);
-        expect(bad, "iron golem", role(level, EntityType.IRON_GOLEM), SpearTargets.Role.NONE);
-        expect(bad, "snow golem", role(level, EntityType.SNOW_GOLEM), SpearTargets.Role.NONE);
+        // round 3 (plan 3 section 3.5): everything that is a mob is hit but the owner's list - animals, neutral mobs, golems, a wild allay
+        expect(bad, "iron golem", role(level, EntityType.IRON_GOLEM), SpearTargets.Role.PULL);
+        final var madeGolem = EntityType.IRON_GOLEM.create(level);
+        madeGolem.setPlayerCreated(true);
+        expect(bad, "iron golem built by a player", SpearTargets.roleOf(madeGolem, a), SpearTargets.Role.PULL);
+        expect(bad, "snow golem", role(level, EntityType.SNOW_GOLEM), SpearTargets.Role.PULL);
         expect(bad, "armour stand", role(level, EntityType.ARMOR_STAND), SpearTargets.Role.NONE);
-        expect(bad, "pig", role(level, EntityType.PIG), SpearTargets.Role.NONE);
-        expect(bad, "allay", role(level, EntityType.ALLAY), SpearTargets.Role.NONE);
+        expect(bad, "pig", role(level, EntityType.PIG), SpearTargets.Role.PULL);
+        expect(bad, "cow", role(level, EntityType.COW), SpearTargets.Role.PULL);
+        expect(bad, "cod", role(level, EntityType.COD), SpearTargets.Role.PULL);
+        expect(bad, "bat", role(level, EntityType.BAT), SpearTargets.Role.PULL);
+        expect(bad, "piglin", role(level, EntityType.PIGLIN), SpearTargets.Role.PULL);
+        expect(bad, "wild allay", role(level, EntityType.ALLAY), SpearTargets.Role.PULL);
+        final var likedAllay = EntityType.ALLAY.create(level);
+        likedAllay.getBrain().setMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.LIKED_PLAYER, c.getUUID());
+        expect(bad, "allay that likes a player", SpearTargets.roleOf(likedAllay, a), SpearTargets.Role.NONE);
+        final var ownedHorse = EntityType.HORSE.create(level);
+        ownedHorse.setOwnerUUID(c.getUUID());
+        expect(bad, "horse with an owner", SpearTargets.roleOf(ownedHorse, a), SpearTargets.Role.NONE);
+        expect(bad, "wild horse", role(level, EntityType.HORSE), SpearTargets.Role.PULL);
         final var angryPig = EntityType.PIG.create(level);
         angryPig.setTarget(a);
         expect(bad, "pig that targets the thrower", SpearTargets.roleOf(angryPig, a), SpearTargets.Role.PULL);
@@ -381,7 +398,7 @@ public class SpearThrow {
         tame.setTarget(a);
         expect(bad, "tamed wolf that targets the thrower", SpearTargets.roleOf(tame, a), SpearTargets.Role.NONE);
         final Wolf wild = EntityType.WOLF.create(level);
-        expect(bad, "wild wolf", SpearTargets.roleOf(wild, a), SpearTargets.Role.NONE);
+        expect(bad, "wild wolf", SpearTargets.roleOf(wild, a), SpearTargets.Role.PULL);
         wild.setTarget(a);
         expect(bad, "wild wolf that targets the thrower", SpearTargets.roleOf(wild, a), SpearTargets.Role.PULL);
         final var guard = WakingWorld.GUARD.get().create(level);
@@ -395,9 +412,87 @@ public class SpearThrow {
         expect(bad, "ender dragon", role(level, EntityType.ENDER_DRAGON), SpearTargets.Role.BURST_ONLY);
         final Zombie self = EntityType.ZOMBIE.create(level);
         expect(bad, "the thrower itself", SpearTargets.roleOf(self, self), SpearTargets.Role.NONE);
-        check("4 who: zombies, creepers, slimes, phantoms, endermen, shulkers and mobs that target the thrower are pulled; villagers, golems, armour stands, "
-                        + "tamed pets and the kingdom's people are left alone (also when they target the thrower); the mage, colossi, the Wither and the Dragon are only burst",
-                bad.isEmpty(), bad.isEmpty() ? "all " + roleCases + " as expected" : "wrong: " + bad + " of " + roleCases);
+        // a player with PvP off (spearRiftHitsPlayers is off on the rig), the pig that carries him, and the holder's own mount and passenger
+        expect(bad, "a player with PvP off", SpearTargets.roleOf(f, a), SpearTargets.Role.NONE);
+        final var rideA = EntityType.PIG.create(level);
+        expect(bad, "a pig with no rider", SpearTargets.roleOf(rideA, a), SpearTargets.Role.PULL);
+        f.moveTo(SX + 0.5, FLOOR + 1, SZ + 20.5);
+        final boolean riding = f.startRiding(rideA, true);
+        expect(bad, "a pig carrying a player with PvP off (it did take the rider)", riding ? SpearTargets.roleOf(rideA, a) : SpearTargets.Role.PULL, SpearTargets.Role.NONE);
+        f.stopRiding();
+        expect(bad, "the same pig once the rider is off", SpearTargets.roleOf(rideA, a), SpearTargets.Role.PULL);
+        final var mount = EntityType.HORSE.create(level);
+        final boolean mounted = a.startRiding(mount, true);
+        expect(bad, "the holder's own mount (it did take him)", mounted ? SpearTargets.roleOf(mount, a) : SpearTargets.Role.PULL, SpearTargets.Role.NONE);
+        a.stopRiding();
+        final var rider = EntityType.PIG.create(level);
+        final boolean carried = rider.startRiding(a, true);
+        expect(bad, "a mob riding the holder (it did get on)", carried ? SpearTargets.roleOf(rider, a) : SpearTargets.Role.PULL, SpearTargets.Role.NONE);
+        rider.stopRiding();
+        check("4 who: every mob is pulled - zombies, creepers, slimes, phantoms, endermen, shulkers, piglins, pigs, cows, fish, bats, wild wolves and horses, iron golems "
+                        + "(player-built too), snow golems and wild allays; the owner's list is left alone (villagers, traders, armour stands, tamed and owned pets, an allay that likes a player, "
+                        + "the kingdom's people, a player with PvP off, the pig that carries him, the holder's mount and rider); the mage, colossi, the Wither and the Dragon are only burst "
+                        + "(" + roleCases + " cases)",
+                bad.isEmpty() && riding && mounted && carried, bad.isEmpty() ? "all " + roleCases + " as expected; rider on pig " + riding + ", holder on horse " + mounted + ", pig on holder " + carried : "wrong: " + bad + " of " + roleCases);
+
+        // the two switches: spearSparesNamedMobs (named or leashed, not hostile) and the kill switch spearHitsAllMobs, restored after
+        final List<String> bad2 = new ArrayList<>();
+        final var named = EntityType.PIG.create(level);
+        named.setCustomName(Component.literal("Bacon"));
+        final var leashed = EntityType.COW.create(level);
+        leashed.setLeashedTo(a, false);
+        final var namedZombie = EntityType.ZOMBIE.create(level);
+        namedZombie.setCustomName(Component.literal("Brains"));
+        final var angryNamed = EntityType.PIG.create(level);
+        angryNamed.setCustomName(Component.literal("Rasher"));
+        angryNamed.setTarget(a);
+        expect(bad2, "named pig (default: hit)", SpearTargets.roleOf(named, a), SpearTargets.Role.PULL);
+        expect(bad2, "leashed cow (default: hit)", SpearTargets.roleOf(leashed, a), SpearTargets.Role.PULL);
+        setConfig("SPEAR_SPARES_NAMED_MOBS", true);
+        try {
+            expect(bad2, "named pig, spearSparesNamedMobs on", SpearTargets.roleOf(named, a), SpearTargets.Role.NONE);
+            expect(bad2, "leashed cow, spearSparesNamedMobs on", SpearTargets.roleOf(leashed, a), SpearTargets.Role.NONE);
+            expect(bad2, "named zombie, spearSparesNamedMobs on (hostile)", SpearTargets.roleOf(namedZombie, a), SpearTargets.Role.PULL);
+            expect(bad2, "unnamed pig, spearSparesNamedMobs on", SpearTargets.roleOf(rideA, a), SpearTargets.Role.PULL);
+        } finally {
+            setConfig("SPEAR_SPARES_NAMED_MOBS", false);
+        }
+        expect(bad2, "named pig, switch back off", SpearTargets.roleOf(named, a), SpearTargets.Role.PULL);
+        setConfig("SPEAR_HITS_ALL_MOBS", false);
+        try {
+            expect(bad2, "pig, spearHitsAllMobs off", SpearTargets.roleOf(rideA, a), SpearTargets.Role.NONE);
+            expect(bad2, "iron golem, spearHitsAllMobs off", SpearTargets.roleOf(madeGolem, a), SpearTargets.Role.NONE);
+            expect(bad2, "wild allay, spearHitsAllMobs off", SpearTargets.roleOf(EntityType.ALLAY.create(level), a), SpearTargets.Role.NONE);
+            expect(bad2, "pig that targets the thrower, spearHitsAllMobs off", SpearTargets.roleOf(angryNamed, a), SpearTargets.Role.PULL);
+            expect(bad2, "zombie, spearHitsAllMobs off", role(level, EntityType.ZOMBIE), SpearTargets.Role.PULL);
+        } finally {
+            setConfig("SPEAR_HITS_ALL_MOBS", true);
+        }
+        expect(bad2, "pig, kill switch back on", SpearTargets.roleOf(rideA, a), SpearTargets.Role.PULL);
+        check("4 who: spearSparesNamedMobs makes a named or leashed non-hostile mob NONE (a named zombie stays PULL); spearHitsAllMobs off brings the old rule back "
+                        + "(pigs, golems and allays NONE, a mob that targets the thrower and zombies still PULL); both are put back",
+                bad2.isEmpty(), bad2.isEmpty() ? "all as expected" : "wrong: " + bad2);
+
+        // the one filter for every pull before a hurt (plan 3 section 3.5): hostile mobs, mobs after the holder and players only
+        final DamageSource anyBlow = level.damageSources().generic();
+        final Zombie pz = EntityType.ZOMBIE.create(level);
+        final var pPig = EntityType.PIG.create(level);
+        final var pGolem = EntityType.IRON_GOLEM.create(level);
+        final Wolf pWolf = EntityType.WOLF.create(level);
+        pWolf.setTarget(a);
+        final var pWolfIdle = EntityType.WOLF.create(level);
+        final var pVillager = EntityType.VILLAGER.create(level);
+        final boolean zombieYes = SpearTargets.pullableBeforeHurt(pz, a, anyBlow, -1);
+        final boolean pigNo = !SpearTargets.pullableBeforeHurt(pPig, a, anyBlow, -1);
+        final boolean golemNo = !SpearTargets.pullableBeforeHurt(pGolem, a, anyBlow, -1);
+        final boolean wolfYes = SpearTargets.pullableBeforeHurt(pWolf, a, anyBlow, -1);
+        final boolean idleWolfNo = !SpearTargets.pullableBeforeHurt(pWolfIdle, a, anyBlow, -1);
+        final boolean villagerNo = !SpearTargets.pullableBeforeHurt(pVillager, a, anyBlow, -1);
+        final boolean refusedNo = !SpearTargets.pullableBeforeHurt(pz, a, anyBlow, pz.getId());
+        check("4 who: pullableBeforeHurt - a zombie yes, a wolf that targets the holder yes; a pig, an iron golem, a wolf that does not target him and a villager no; "
+                        + "the entity the direct hit was refused on no",
+                zombieYes && pigNo && golemNo && wolfYes && idleWolfNo && villagerNo && refusedNo,
+                "zombie " + zombieYes + ", pig no " + pigNo + ", golem no " + golemNo + ", angry wolf " + wolfYes + ", idle wolf no " + idleWolfNo + ", villager no " + villagerNo + ", refused no " + refusedNo);
         // the entity itself
         final ThrownTitanSpear probe = new ThrownTitanSpear(level, a, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0);
         check("12 closed doors: canUsePortal(true) is false, no pick-block copy, fire immune, not pickable",
@@ -489,8 +584,13 @@ public class SpearThrow {
                 wolf = mob(level, EntityType.WOLF, centre.x - q, FLOOR + 1, centre.z - q);
                 wolf.tame(a);
                 ender = mob(level, EntityType.ENDERMAN, centre.x - 3.0, FLOOR + 1, centre.z + 3.0);
+                // a pig 4 blocks out (plan 3 section 3.5): hit by the burst like any mob, but it is no hostile mob and not after the thrower, so no pull moves it first
+                pig = mob(level, EntityType.PIG, centre.x + 3.7, FLOOR + 1, centre.z - 1.5);
+                pig.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100);
+                pig.setHealth(100F);
                 vilStart = vil.position();
                 wolfStart = wolf.position();
+                pigStart = pig.position();
                 lastRt = -1;
                 ph = 2;
             }
@@ -521,6 +621,10 @@ public class SpearThrow {
                     final double vMoved = vil.position().distanceTo(vilStart), wMoved = wolf.position().distanceTo(wolfStart);
                     check("4 pull: a villager and a wolf owned by the thrower, both 4 blocks out and able to move, did not move more than 0.3",
                             vMoved <= 0.3 && wMoved <= 0.3, "villager moved " + round(vMoved) + ", wolf moved " + round(wMoved));
+                    final double pMoved = pig.position().distanceTo(pigStart);
+                    check("4 pull: a pig 4 blocks out (hit by the burst later, but not hostile and not after the thrower) was not pulled before the burst: it did not move more than 0.3",
+                            pMoved <= 0.3 && pig.getHealth() == pig.getMaxHealth(), "pig moved " + round(pMoved) + ", health " + round(pig.getHealth()) + "/" + round(pig.getMaxHealth()));
+                    pigBefore = pig.getHealth();
                     // the burst's two measured zombies: one onto the centre, one with its nearest box point exactly 4.0 away
                     z0.teleportTo(centre.x, FLOOR + 1.0, centre.z);
                     final double off = 4.0 / Math.sqrt(2.0) + 0.3;
@@ -580,6 +684,9 @@ public class SpearThrow {
                                     && Math.abs((enderBefore - ender.getHealth()) - hits.get(ender.getUUID()).damage()) < 0.6,
                             "lost " + round(enderBefore - ender.getHealth()) + ", burst gave " + (hits.containsKey(ender.getUUID()) ? round(hits.get(ender.getUUID()).damage()) : "-")
                                     + " at d " + (hits.containsKey(ender.getUUID()) ? round(hits.get(ender.getUUID()).distance()) : "-"));
+                    check("5 burst: the pig 4 blocks out is hurt by the burst (pigs are hit since round 3) and, since the hurt landed, pushed",
+                            hits.containsKey(pig.getUUID()) && pigBefore - pig.getHealth() >= 6.0 && pigBefore - pig.getHealth() <= 14.5 && hits.get(pig.getUUID()).pushed(),
+                            "lost " + round(pigBefore - pig.getHealth()) + ", logged " + hits.containsKey(pig.getUUID()) + ", pushed " + (hits.containsKey(pig.getUUID()) && hits.get(pig.getUUID()).pushed()));
                     check("5 burst: the villager and the thrower's wolf took nothing",
                             vil.getHealth() == vil.getMaxHealth() && wolf.getHealth() == wolf.getMaxHealth() && !hits.containsKey(vil.getUUID()) && !hits.containsKey(wolf.getUUID()),
                             "villager " + round(vil.getHealth()) + "/" + round(vil.getMaxHealth()) + ", wolf " + round(wolf.getHealth()) + "/" + round(wolf.getMaxHealth()));
@@ -1155,6 +1262,18 @@ public class SpearThrow {
             TARGETS.setAccessible(true);
         } catch (ReflectiveOperationException ex) {
             throw new ExceptionInInitializerError(ex);
+        }
+    }
+
+    /** Sets a private static config value (a ModConfigSpec value) by name, as an operator editing the file would. */
+    private static void setConfig(final String name, final Object value) {
+        try {
+            final Field field = me.lovkar.wakingworld.WakingConfig.class.getDeclaredField(name);
+            field.setAccessible(true);
+            final Object v = field.get(null);
+            v.getClass().getMethod("set", Object.class).invoke(v, value);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(name, e);
         }
     }
 

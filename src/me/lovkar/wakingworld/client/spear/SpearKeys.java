@@ -27,7 +27,6 @@ import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.extensions.IKeyMappingExtension;
 import net.neoforged.neoforge.client.settings.IKeyConflictContext;
-import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
@@ -49,12 +48,18 @@ public final class SpearKeys {
     }
 
     public static final String CATEGORY = "key.categories.wakingworld";
-    /** Open the wheel (hold) or cycle (tap). Grave accent, GLFW key 96. */
-    public static final KeyMapping WHEEL = new KeyMapping("key.wakingworld.spear_wheel", InputConstants.Type.KEYSYM, InputConstants.KEY_GRAVE, CATEGORY);
+    /**
+     * Open the wheel (hold) or cycle (tap). The V key (GLFW_KEY_V, 86). The id is new on purpose: every stored options.txt already
+     * holds the old id with the grave accent, and a default only reaches a mapping that has no stored value.
+     */
+    public static final KeyMapping WHEEL = new KeyMapping("key.wakingworld.spear_power_wheel", InputConstants.Type.KEYSYM, InputConstants.KEY_V, CATEGORY);
     /** The next unlocked ability. Unbound until the player binds it. */
     public static final KeyMapping NEXT = new KeyMapping("key.wakingworld.spear_next", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
 
-    /** Active only in the world with a working spear in the main hand; clashes with itself and with every in-game key. */
+    /**
+     * Active only in the world with a working spear in the main hand; clashes with itself only, so the Controls screen shows no red
+     * against another mod's V that is bound in the general in-game context (it acts only with that mod's own items in hand).
+     */
     private static final IKeyConflictContext SPEAR_IN_HAND = new IKeyConflictContext() {
         @Override
         public boolean isActive() {
@@ -64,7 +69,7 @@ public final class SpearKeys {
 
         @Override
         public boolean conflicts(IKeyConflictContext other) {
-            return other == this || other == KeyConflictContext.IN_GAME;
+            return other == this;
         }
     };
 

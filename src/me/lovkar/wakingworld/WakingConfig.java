@@ -64,6 +64,8 @@ public final class WakingConfig {
     private static final ModConfigSpec.DoubleValue SPEAR_ELEMENT_STRAIN_SCALE;
     private static final ModConfigSpec.IntValue SPEAR_DUAL_COOLDOWN_SECONDS;
     private static final ModConfigSpec.IntValue SPEAR_ELEMENT_HOLD_IMMUNITY_SECONDS;
+    private static final ModConfigSpec.BooleanValue SPEAR_HITS_ALL_MOBS;
+    private static final ModConfigSpec.BooleanValue SPEAR_SPARES_NAMED_MOBS;
     private static final ModConfigSpec.BooleanValue TITAN_NEEDS_SIGIL;
     private static final ModConfigSpec.BooleanValue TITAN_NEEDS_EGG;
     private static final ModConfigSpec.IntValue RITE_EMBERS;
@@ -307,6 +309,13 @@ public final class WakingConfig {
                 .defineInRange("spearDualCooldownSeconds", 2, 0, SpearReady.MAX_DUAL_SURCHARGE_SECONDS);
         SPEAR_ELEMENT_HOLD_IMMUNITY_SECONDS = b.comment("Seconds a target ignores the next root or freeze after one ends.")
                 .defineInRange("spearElementHoldImmunitySeconds", 4, 0, 20);
+        SPEAR_HITS_ALL_MOBS = b.comment("The spear's abilities hit every mob - animals, neutral mobs and golems too - except the holder's own and tamed pets,",
+                "villagers and traders, MineColonies citizens and visitors, the kingdom's people, players without PvP, armour stands and the",
+                "wakingworld:spear_safe tag. Off: only hostile mobs and mobs that target the holder, as before round 3.")
+                .define("spearHitsAllMobs", true);
+        SPEAR_SPARES_NAMED_MOBS = b.comment("On: a mob that is not hostile and has a custom name or is on a lead is left alone by the spear's abilities",
+                "(a named pet that is not tamed, a leashed cow). Off: it is hit like any other mob.")
+                .define("spearSparesNamedMobs", false);
         b.pop();
         b.push("cataclysms");
         METEOR_SHOWERS = b.comment("The Falling Sky: on a rare night the stars come down around whoever is out in the open.",
@@ -1142,6 +1151,19 @@ public final class WakingConfig {
 
     public static int spearElementHoldImmunitySeconds() {
         return loaded() ? SPEAR_ELEMENT_HOLD_IMMUNITY_SECONDS.get() : 4;
+    }
+
+    /**
+     * Whether the spear's abilities hit every mob but the spared list (animals, neutral mobs and golems too); false with no config
+     * loaded, like every switch that turns something on for others: the old rule (hostile mobs and mobs that target the holder).
+     */
+    public static boolean spearHitsAllMobs() {
+        return loaded() && SPEAR_HITS_ALL_MOBS.get();
+    }
+
+    /** Whether a non-hostile mob with a custom name or on a lead is spared by the spear's abilities. */
+    public static boolean spearSparesNamedMobs() {
+        return loaded() && SPEAR_SPARES_NAMED_MOBS.get();
     }
 
     public static int collapseBlocks() {

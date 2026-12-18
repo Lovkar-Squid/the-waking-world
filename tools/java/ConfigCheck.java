@@ -204,7 +204,48 @@ public final class ConfigCheck {
         }
         System.out.println("config: sigil keys " + sigils.length + " OK");
         round3a1(server, client, empty, emptyClient);
+        round3a2(server, empty);
         System.out.println("config: OK");
+    }
+
+    /**
+     * Round 3, R3a2 (plan 3 sections 3.14 and 4.2): the two target switches in [titan], spearHitsAllMobs on and spearSparesNamedMobs off
+     * on a corrected empty file; with no config loaded the first answers false (a switch, like spearRelics) and the second false; every key
+     * has its two lang lines; the language file has the V wheel's new key line and no longer the old one.
+     */
+    private static void round3a2(List<String> server, com.electronwill.nightconfig.core.CommentedConfig empty) {
+        Object[][] keys = {{"titan.spearHitsAllMobs", Boolean.TRUE}, {"titan.spearSparesNamedMobs", Boolean.FALSE}};
+        for (Object[] k : keys) {
+            String path = (String) k[0];
+            if (!server.contains(path)) throw new AssertionError("missing: " + path);
+            if (!k[1].equals(empty.get(path))) throw new AssertionError("an empty config was corrected to " + path + " = " + empty.get(path) + ", not " + k[1]);
+            // a boolean takes both values and refuses a number
+            for (Object v : new Object[]{Boolean.TRUE, Boolean.FALSE}) {
+                com.electronwill.nightconfig.core.CommentedConfig c = com.electronwill.nightconfig.core.CommentedConfig.inMemory();
+                WakingConfig.SPEC.correct(c);
+                c.set(path, v);
+                WakingConfig.SPEC.correct(c);
+                if (!v.equals(c.get(path))) throw new AssertionError(path + " does not keep " + v + ": " + c.get(path));
+            }
+        }
+        if (WakingConfig.spearHitsAllMobs()) throw new AssertionError("spearHitsAllMobs answered true with no config loaded (a switch answers false)");
+        if (WakingConfig.spearSparesNamedMobs()) throw new AssertionError("spearSparesNamedMobs answered true with no config loaded");
+        com.google.gson.JsonObject lang;
+        try (java.io.Reader r = java.nio.file.Files.newBufferedReader(java.nio.file.Path.of("resources/assets/wakingworld/lang/en_us.json"))) {
+            lang = com.google.gson.JsonParser.parseReader(r).getAsJsonObject();
+        } catch (java.io.IOException e) {
+            throw new AssertionError("en_us.json: " + e);
+        }
+        for (Object[] k : keys) {
+            String name = ((String) k[0]).substring("titan.".length());
+            for (String key : new String[]{"wakingworld.configuration." + name, "wakingworld.configuration." + name + ".tooltip"}) {
+                if (!lang.has(key) || lang.get(key).getAsString().isBlank()) throw new AssertionError("en_us.json has no " + key);
+            }
+        }
+        if (lang.has("key.wakingworld.spear_wheel") || !lang.has("key.wakingworld.spear_power_wheel")) {
+            throw new AssertionError("en_us.json must have key.wakingworld.spear_power_wheel and no key.wakingworld.spear_wheel");
+        }
+        System.out.println("config: round 3 target keys OK");
     }
 
     /**

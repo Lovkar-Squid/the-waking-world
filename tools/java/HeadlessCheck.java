@@ -56,6 +56,7 @@ public class HeadlessCheck {
         checkSigils();
         checkSigilClient();
         round3a1();
+        round3a2();
         round3b();
         round3c();
         round3d();
@@ -2524,6 +2525,32 @@ public class HeadlessCheck {
             throw new IllegalStateException("round 3: client sources: " + e, e);
         }
         System.out.println("round 3: the charge report in the client tick's Pre, the wipe from the span OK");
+    }
+
+    /**
+     * R3a2: the wheel key. The client classes cannot load here, so the source and the language file are read: the mapping has the new
+     * id on the V key (the old id with the grave accent is gone, from the code and the language file), and its conflict context
+     * clashes with itself only, so the Controls screen shows no red against another mod's V in the general in-game context.
+     */
+    private static void round3a2() {
+        String keys;
+        com.google.gson.JsonObject lang;
+        try {
+            keys = java.nio.file.Files.readString(java.nio.file.Paths.get("src", "me", "lovkar", "wakingworld", "client", "spear", "SpearKeys.java"));
+            lang = fxJson(java.nio.file.Paths.get("resources", "assets", "wakingworld", "lang", "en_us.json"));
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("round 3 (R3a2): " + e);
+        }
+        r3Expect(keys.contains("new KeyMapping(\"key.wakingworld.spear_power_wheel\", InputConstants.Type.KEYSYM, InputConstants.KEY_V, CATEGORY)"),
+                "the wheel key is key.wakingworld.spear_power_wheel on V");
+        r3Expect(!keys.contains("key.wakingworld.spear_wheel\"") && !keys.contains("KEY_GRAVE"), "the old wheel id and the grave accent are gone from SpearKeys");
+        r3Expect(!lang.has("key.wakingworld.spear_wheel") && lang.has("key.wakingworld.spear_power_wheel")
+                && lang.get("key.wakingworld.spear_power_wheel").getAsString().equals("Spear power wheel (tap: next, hold: wheel, while charging: cancel)"),
+                "the language file has the new wheel line only");
+        int at = keys.indexOf("public boolean conflicts(IKeyConflictContext other)");
+        r3Expect(at > 0 && keys.substring(at, keys.indexOf('}', at)).replaceAll("\\s+", " ").contains("return other == this; "),
+                "the spear-in-hand context clashes with itself only");
+        System.out.println("round 3 (R3a2): the wheel key V, its own id and the narrowed conflict context OK");
     }
 
     /** R3b fills this. */
