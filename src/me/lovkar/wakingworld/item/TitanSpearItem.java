@@ -405,7 +405,8 @@ public class TitanSpearItem extends Item implements IItemExtension {
             default -> {
             }
         }
-        WakingWorld.hooks.spearReleased(player, ability);
+        // the beats are the main arm's: an off-hand spear's throw keeps vanilla's look (the main arm may hold anything)
+        if (player.getUsedItemHand() == InteractionHand.MAIN_HAND) WakingWorld.hooks.spearReleased(player, ability);
     }
 
     /**

@@ -25,7 +25,11 @@ public final class SpearPoses {
 
     /** First person: hand translation in blocks (TX..TZ) and rotation in degrees (RX..RZ), about the grip, on top of vanilla's base arm position. */
     public static final int TX = 0, TY = 1, TZ = 2, RX = 3, RY = 4, RZ = 5;
-    /** Third person, radians: the main arm's angles, how much of the walking swing it keeps (0..1), and whether and how the other arm is posed. */
+    /**
+     * Third person, radians: the main arm's angles, how much of the walking swing it keeps (0..1), and how much (OFF, a 0..1 weight, see
+     * {@link #offArm}) and how the other arm is posed. Signs as vanilla's for a right-handed player, mirrored for a left-handed one: ARM_Y
+     * and BODY_YAW positive turn out to the main arm's side, OFF_Y positive turns the other arm in across the body.
+     */
     public static final int ARM_X = 6, ARM_Y = 7, ARM_Z = 8, WALK = 9, OFF = 10, OFF_X = 11, OFF_Y = 12;
     /** Third person body: lean in degrees (positive: forward) and a turn in radians (the body's yRot). */
     public static final int LEAN = 13, BODY_YAW = 14;
@@ -241,9 +245,18 @@ public final class SpearPoses {
     // ---- the beats ------------------------------------------------------------------------------------------------------
 
     /**
+     * How long past the server's own last tick a beat still waits for the packet that ends it (a chain let go, a slam landed). The
+     * server sends neither when the holder dies, mounts or changes dimension in the middle of the use; then the beat ends here, and with it
+     * the braced arm and a taut chain's camera shake.
+     */
+    public static final float LATE = 20.0F;
+
+    /**
      * The tick a beat is over (the pose is {@link #rest()} again), or {@link Float#POSITIVE_INFINITY} while it still waits for
-     * something (a chain not yet let go, a slam not yet landed). {@code hook}, {@code impact} and {@code released} are tick offsets
-     * from the beat's start, -1 for "not yet"; {@code variant} is the chain's mode (0 pull, 1 reel, 2 grapple, 3 miss).
+     * something (a chain whose hook tick is not known yet). {@code hook}, {@code impact} and {@code released} are tick offsets
+     * from the beat's start, -1 for "not yet"; {@code variant} is the chain's mode (0 pull, 1 reel, 2 grapple, 3 miss). A chain that is
+     * never let go ends {@link #LATE} ticks after the longest hold the server allows, a slam that never lands as long after the dive's last
+     * tick.
      */
     public static float end(Beat beat, int variant, float hook, float impact, float released) {
         return switch (beat) {
@@ -253,9 +266,19 @@ public final class SpearPoses {
             case DASH -> SpearMotion.DASH_TICKS + 6.0F;
             case VOLLEY -> SpearMotion.waveTick(4) + 8.0F;
             case CHAIN -> released >= 0.0F ? released + 4.0F
-                    : variant == 3 && hook >= 0.0F ? hook + SpearMotion.MISS_RETRACT : Float.POSITIVE_INFINITY;
-            case SLAM -> impact >= 0.0F ? impact + 10.0F : Float.POSITIVE_INFINITY;
+                    : hook < 0.0F ? Float.POSITIVE_INFINITY
+                    : variant == 3 ? hook + SpearMotion.MISS_RETRACT : hook + SpearMotion.GRAPPLE_TICKS + LATE;
+            case SLAM -> impact >= 0.0F ? impact + 10.0F : SpearMotion.SLAM_DIVE_END + LATE;
         };
+    }
+
+    /**
+     * The other arm's angle in third person ({@code channel} {@link #OFF_X} or {@link #OFF_Y}): {@code vanilla}, what the game's own pose
+     * gives that arm, moved towards the beat's by {@link #OFF} (0 untouched, 1 the beat's). A weight, never a switch, so that the arm
+     * does not snap when the beat lets it go.
+     */
+    public static float offArm(Pose p, int channel, float vanilla) {
+        return lerp(vanilla, p.v[channel], clamp01(p.v[OFF]));
     }
 
     /**

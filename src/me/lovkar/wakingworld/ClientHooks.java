@@ -57,7 +57,7 @@ public interface ClientHooks {
 
     /**
      * The holder's own client released a charged spear: whatever the ability, his hand and arms go into its beat (plan 2 section 5, W9).
-     * Called once per release, after the checks the server makes too (charged, working, not refused). Real work: client/spear/SpearAnim.
+     * Called once per main-hand release, after the checks the server makes too (charged, working, not refused). Real work: client/spear/SpearAnim.
      */
     default void spearReleased(net.minecraft.world.entity.player.Player player, me.lovkar.wakingworld.titanspear.Ability ability) {
     }

@@ -88,6 +88,7 @@ public final class SpearAnim {
     private static final Pose SCRATCH = new Pose();
     private static int scratchId = Integer.MIN_VALUE;
     private static boolean leaned;
+    private static float leanYaw, leanDegrees;
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(SpearAnim::onClientTick);
@@ -104,7 +105,13 @@ public final class SpearAnim {
      * {@code ArmPose}, which only the game's own loader makes an extensible enum.)
      */
     public static HumanoidModel.ArmPose armPose() {
-        return (HumanoidModel.ArmPose) SPEAR_POSE.getValue();
+        try {
+            return (HumanoidModel.ArmPose) SPEAR_POSE.getValue();
+        } catch (RuntimeException e) {
+            // EnumProxy.getValue throws (a NullPointerException) when the extension was never applied
+            failed("the arm pose extension", e);
+            return null;
+        }
     }
 
     /** Whether the custom poses are in use: the option, the extension applied, and nothing failed yet. */
@@ -363,20 +370,20 @@ public final class SpearAnim {
                     if (rightMain) model.rightArmPose = spear;
                     else model.leftArmPose = spear;
                 }
-                if (p.get(SpearPoses.OFF) > 0.5F) {
+                // the other arm is blended in by its weight (SpearPoses.offArm), so it is ours as soon as the weight is above 0
+                if (p.get(SpearPoses.OFF) > 0.0F) {
                     if (rightMain) model.leftArmPose = spear;
                     else model.rightArmPose = spear;
                 }
             }
             float lean = p.get(SpearPoses.LEAN);
             if (Math.abs(lean) > 0.01F) {
-                // about the feet, in the body's own frame: forward is where the body faces
-                PoseStack stack = event.getPoseStack();
-                float yaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot);
-                stack.pushPose();
-                stack.mulPose(Axis.YP.rotationDegrees(-yaw));
-                stack.mulPose(Axis.XP.rotationDegrees(lean));
-                stack.mulPose(Axis.YP.rotationDegrees(yaw));
+                // about the feet, in the body's own frame: forward is where the body faces. A rotation undone in Post rather than a
+                // pushPose: if a later listener cancels this event there is no Post, and an unpopped pose would break the frame
+                // (the dispatcher's own pop takes a leftover rotation away instead)
+                leanYaw = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot);
+                leanDegrees = lean;
+                lean(event.getPoseStack(), leanYaw, leanDegrees);
                 leaned = true;
             }
         } catch (RuntimeException e) {
@@ -388,9 +395,16 @@ public final class SpearAnim {
     private static void onRenderPost(RenderPlayerEvent.Post event) {
         if (leaned) {
             leaned = false;
-            event.getPoseStack().popPose();
+            lean(event.getPoseStack(), leanYaw, -leanDegrees);
         }
         scratchId = Integer.MIN_VALUE;
+    }
+
+    /** Tilts the pose stack {@code degrees} forward about the feet for a body facing {@code yaw}; the same with -degrees undoes it. */
+    private static void lean(PoseStack stack, float yaw, float degrees) {
+        stack.mulPose(Axis.YP.rotationDegrees(-yaw));
+        stack.mulPose(Axis.XP.rotationDegrees(degrees));
+        stack.mulPose(Axis.YP.rotationDegrees(yaw));
     }
 
     /**
@@ -408,7 +422,9 @@ public final class SpearAnim {
             ModelPart part = arm == HumanoidArm.RIGHT ? model.rightArm : model.leftArm;
             if (arm == entity.getMainArm()) {
                 part.xRot = part.xRot * p.get(SpearPoses.WALK) + p.get(SpearPoses.ARM_X);
-                part.yRot = -side * p.get(SpearPoses.ARM_Y);
+                // the same sign as the body's turn and vanilla's own swing: positive swings a right arm out to the right, as the
+                // sweep's wind-up does (+0.9, the body +0.25), before the slash across the body (-0.9, the body -0.35)
+                part.yRot = side * p.get(SpearPoses.ARM_Y);
                 part.zRot = side * p.get(SpearPoses.ARM_Z);
                 float turn = side * p.get(SpearPoses.BODY_YAW);
                 if (turn != 0.0F) {
@@ -423,9 +439,12 @@ public final class SpearAnim {
                     other.yRot += turn;
                 }
             } else {
-                part.xRot = p.get(SpearPoses.OFF_X);
-                part.yRot = -side * p.get(SpearPoses.OFF_Y);
-                part.zRot = 0.0F;
+                // from what vanilla would give this arm (its walking swing, halved and lowered a little for an item: the ITEM pose)
+                // to the beat's, by the beat's weight; positive OFF_Y turns the arm in across the body, towards what it points at
+                float vanillaX = entity.getOffhandItem().isEmpty() ? part.xRot : part.xRot * 0.5F - (float) Math.PI / 10.0F;
+                part.xRot = SpearPoses.offArm(p, SpearPoses.OFF_X, vanillaX);
+                part.yRot = -side * SpearPoses.offArm(p, SpearPoses.OFF_Y, -side * part.yRot);
+                part.zRot = part.zRot * (1.0F - Mth.clamp(p.get(SpearPoses.OFF), 0.0F, 1.0F));
             }
             model.attackTime = 0.0F;
         } catch (RuntimeException e) {

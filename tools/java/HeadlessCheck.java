@@ -310,6 +310,18 @@ public class HeadlessCheck {
         SpearPoses.swing(B[0], 0.15F, b);
         poseExpect(Math.abs(a.v[SpearPoses.BODY_YAW]) > 0.05F && b.v[SpearPoses.BODY_YAW] == 0.0F,
                 "a sweep turns the body and a thrust does not");
+        // and the arm goes with the body (one sign, vanilla's: out to the right in the wind-up, across to the left in the slash)
+        poseExpect(a.v[SpearPoses.ARM_Y] > 0.0F && a.v[SpearPoses.BODY_YAW] > 0.0F, "the sweep's wind-up does not turn the arm and the body the same way");
+        SpearPoses.swing(B[1], 0.55F, a);
+        poseExpect(a.v[SpearPoses.ARM_Y] < 0.0F && a.v[SpearPoses.BODY_YAW] < 0.0F, "the sweep's slash does not turn the arm and the body the same way");
+        // a chain that is never let go and a slam that never lands still end (the server sends neither when the holder dies or mounts)
+        float late = SpearPoses.end(B[6], 0, 4, -1, -1);
+        poseExpect(!Float.isInfinite(late) && late <= 4 + me.lovkar.wakingworld.titanspear.SpearMotion.GRAPPLE_TICKS + SpearPoses.LATE,
+                "a chain that is never let go has no end (" + late + ")");
+        poseExpect(Float.isInfinite(SpearPoses.end(B[6], 0, -1, -1, -1)), "a chain ends before its hook tick is known");
+        late = SpearPoses.end(B[7], 0, -1, -1, -1);
+        poseExpect(!Float.isInfinite(late) && late <= me.lovkar.wakingworld.titanspear.SpearMotion.SLAM_DIVE_END + SpearPoses.LATE,
+                "a slam that never lands has no end (" + late + ")");
 
         // Sky Slam: wound back to X -80 at the end of the hang, chopped to +30 two ticks into the dive
         SpearPoses.beat(B[7], 0, me.lovkar.wakingworld.titanspear.SpearMotion.SLAM_HANG_END, -1, -1, -1, a);
@@ -351,6 +363,12 @@ public class HeadlessCheck {
         for (me.lovkar.wakingworld.titanspear.Ability ability : Ab) {
             SpearPoses.charge(ability, 0.0F, a);
             poseExpect(rest.near(a, 1.0E-3F), ability + "'s charge does not begin at rest");
+            for (float t = 0.05F; t <= 40.0F; t += 0.05F) {
+                SpearPoses.charge(ability, t, b);
+                poseJump(a, b, ability + "'s charge at " + t);
+                a.set(b);
+            }
+            SpearPoses.charge(ability, 0.0F, a);
             SpearPoses.settled(ability, b);
             float last = 0.0F;
             for (float t = 0.0F; t <= 40.0F; t += 0.25F) {
@@ -431,6 +449,14 @@ public class HeadlessCheck {
             if (SpearPoses.BLOCKS[i]) poseExpect(d < 0.03F, where + ": channel " + i + " jumps " + d + " blocks");
             else if (SpearPoses.DEGREES[i]) poseExpect(d < maxDegrees, where + ": channel " + i + " jumps " + d + " degrees");
             else if (SpearPoses.RADIANS[i]) poseExpect(Math.toDegrees(d) < maxDegrees, where + ": channel " + i + " jumps " + Math.toDegrees(d) + " degrees");
+        }
+        // the other arm as the third-person transform draws it (SpearPoses.offArm): weighted by OFF, so it never snaps when the weight
+        // lets it go, and the weight itself glides
+        float w = Math.abs(a.v[SpearPoses.OFF] - b.v[SpearPoses.OFF]);
+        poseExpect(w < 0.1F, where + ": the other arm's weight jumps " + w);
+        for (int ch : new int[]{SpearPoses.OFF_X, SpearPoses.OFF_Y}) {
+            double d = Math.toDegrees(Math.abs(SpearPoses.offArm(a, ch, 0.0F) - SpearPoses.offArm(b, ch, 0.0F)));
+            poseExpect(d < maxDegrees, where + ": the other arm (channel " + ch + ") jumps " + d + " degrees");
         }
     }
 

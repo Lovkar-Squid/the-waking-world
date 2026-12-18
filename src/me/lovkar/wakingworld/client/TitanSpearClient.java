@@ -353,8 +353,11 @@ public final class TitanSpearClient {
         if (!(spear.level() instanceof ClientLevel)) return;
         Fx fx = FX.computeIfAbsent(spear, k -> new Fx());
         ThrownTitanSpear.State state = spear.state();
-        // another player's throw: his arm goes into the throw on the spear's first ticks (his own began at his release)
-        if (state == ThrownTitanSpear.State.FLYING && spear.tickCount < 3 && spear.getOwner() instanceof Player thrower && thrower != mc.player) {
+        // another player's throw: his arm goes into the throw on the spear's first ticks (his own began at his release). Only when
+        // the throw can have come from the main hand: it is empty now, or the spear's leaving has not reached this client yet; a
+        // main hand holding something else threw nothing (an off-hand spear keeps vanilla's look, as the holder's own does)
+        if (state == ThrownTitanSpear.State.FLYING && spear.tickCount < 3 && spear.getOwner() instanceof Player thrower && thrower != mc.player
+                && (thrower.getMainHandItem().isEmpty() || thrower.getMainHandItem().getItem() instanceof TitanSpearItem)) {
             SpearAnim.start(thrower.getId(), Beat.THROW, 0);
         }
         int rt = spear.riftTick();
