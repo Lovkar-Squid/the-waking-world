@@ -290,8 +290,25 @@ public final class SigilSessions {
 
     // ---- 2. begin ---------------------------------------------------------------------------------------------------
 
-    /** {@code SigilBegin}: the holder asks to bind the sigil of element {@code el} (0-5). Returns the refusal key, {@link #BAD}, or null (the rite started). */
+    /**
+     * {@code SigilBegin}: the holder asks to bind the sigil of element {@code el} (0-5). Returns the refusal key, {@link #BAD}, or null (the
+     * rite started). The screen fades to the world when it sends this (plan 5.3), so a refusal that leaves the session as it was answers
+     * with {@code SigilState(open)}: the screen comes back, and the action bar says why. A refusal whose session is over or ending (the
+     * spear, the switch, the altar, the distance) gets the {@code close} of {@link #end} instead; a dropped value answers nothing.
+     */
     public static String begin(ServerPlayer p, int el) {
+        String why = tryBegin(p, el);
+        boolean stays = why != null && switch (why) {
+            case "busy", "already_socketed", "no_sigil", "restless", "altar_blocked", "rite_active" -> true;
+            default -> false;
+        };
+        Session s = stays ? SESSIONS.get(p.getUUID()) : null;
+        TitanSpearLedger.Copy c = s == null || s.rite != null ? null : copyOf(p, s);
+        if (c != null && p.getUUID().equals(c.holder())) sendState(p, WakingNet.SIGIL_OPEN, c, s.altar);
+        return why;
+    }
+
+    private static String tryBegin(ServerPlayer p, int el) {
         if (el < 0 || el >= Element.COUNT) return BAD;
         Gated g = gate(p, BEGIN);
         if (g.refusal() != null) return refused(p, g.refusal());
@@ -439,14 +456,17 @@ public final class SigilSessions {
                 new int[]{el}, new int[0], level.random.nextLong()), 1 << el);
     }
 
-    /** Breaks the running ritual (nothing is consumed); the session goes on. */
+    /**
+     * Breaks the running ritual (nothing is consumed); the session goes on, so the screen that faded for the ritual comes back
+     * ({@code SigilState(open)}, after the {@code SOCKET_ABORT}). A session that ends instead gets {@link #end}'s {@code close}.
+     */
     private static void abortRite(Session s, ServerPlayer p, MinecraftServer server) {
         if (s.rite == null || s.rite.committed()) return;
         ServerLevel level = server.getLevel(s.dim);
         abortFx(s, server, level, TitanSpears.now(server));
         s.rite = null;
         TitanSpearLedger.Copy c = copyOf(p, s);
-        if (c != null) sendState(p, WakingNet.SIGIL_REFRESH, c, s.altar);
+        if (c != null) sendState(p, WakingNet.SIGIL_OPEN, c, s.altar);
     }
 
     // ---- the tick -----------------------------------------------------------------------------------------------------

@@ -466,9 +466,12 @@ public class SpearSigilsProbe {
                 level.setBlock(altar1.above(2), Blocks.STONE.defaultBlockState(), 3);
                 SigilSessions.forgetRequestsForTest();
                 final List<String> invA = inventory(a);
+                WakingNet.stateSentForTest.clear();
                 final String blocked = SigilSessions.begin(a, IC.ordinal());
                 check("3 a solid block over the altar refuses Begin with altar_blocked; nothing starts, nothing is taken", "altar_blocked".equals(blocked) && SigilSessions.riteOf(a.getUUID()) == null
                         && invA.equals(inventory(a)), String.valueOf(blocked));
+                check("3 ... and the refused Begin answers SigilState(open), so the faded screen comes back; the session goes on",
+                        lastState(a) != null && lastState(a).state().mode() == WakingNet.SIGIL_OPEN && SigilSessions.sessionOf(a.getUUID()) != null, "last " + lastState(a));
                 level.setBlock(altar1.above(2), Blocks.AIR.defaultBlockState(), 3);
                 SigilSessions.cancel(a);
                 SigilSessions.forgetRequestsForTest();
@@ -520,7 +523,7 @@ public class SpearSigilsProbe {
         out.add(new Scn("4 moving 2 blocks at t40 (the session goes on)", 40, 4, 1, false, true, -1, l -> {
             a.moveTo(SX + 0.5, FLOOR + 1, SZ + 4.5, 0F, 0F);
             a.setOnGround(true);
-        }, l -> lastState(a).state().mode() == WakingNet.SIGIL_REFRESH));
+        }, l -> lastState(a).state().mode() == WakingNet.SIGIL_OPEN));          // the faded screen comes back
         out.add(new Scn("4 leaving the ground at t40 (the session goes on)", 40, 4, 1, false, true, -1, l -> a.setOnGround(false), l -> true));
         out.add(new Scn("4 water at his feet at t40 (the session goes on)", 40, 4, 1, false, true, -1, l -> l.setBlock(new BlockPos(SX, FLOOR + 1, SZ + 2), Blocks.WATER.defaultBlockState(), 3), l -> true));
         out.add(new Scn("4 the sigil leaving the inventory at t40 (the session goes on)", 40, 4, 1, false, true, 0, l -> giveSigils(a, IC, 0), l -> true));

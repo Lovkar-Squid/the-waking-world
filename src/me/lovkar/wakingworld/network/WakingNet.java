@@ -117,7 +117,8 @@ public final class WakingNet {
 
     /**
      * Server -> client, to the holder alone (sigil plan 5.6): the screen's state. {@code mode} is {@link #SIGIL_OPEN}, {@link #SIGIL_REFRESH}
-     * or {@link #SIGIL_CLOSE}; {@code socketed} and {@code assign} are the ledger's (the {@code SpearSigils} bits), {@code unlocked} the
+     * or {@link #SIGIL_CLOSE} (OPEN shows the screen: at the open, after the settle, after a refused Begin and after a broken ritual whose
+     * session goes on; REFRESH updates a screen; CLOSE ends the session); {@code socketed} and {@code assign} are the ledger's (the {@code SpearSigils} bits), {@code unlocked} the
      * ability mask, {@code calmLeft} the ticks before elements may be moved, {@code altar} the altar he kneels at.
      */
     public record SigilState(byte mode, int socketed, int assign, int unlocked, int calmLeft, BlockPos altar) implements CustomPacketPayload {
