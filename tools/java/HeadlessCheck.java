@@ -48,6 +48,7 @@ public class HeadlessCheck {
         checkScreenBackgrounds();
         checkSpearFxMath();
         checkSpearFxAssets();
+        checkSpearFxPreview();
         System.out.println("OK");
     }
 
@@ -120,6 +121,26 @@ public class HeadlessCheck {
         fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.scaled(40, 0.5F) == 20, "budget at Decreased is not 20");
         fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.scaled(40, 0.0F) == 0, "budget at Minimal is not 0");
         System.out.println("spear fx math: rift tear 0-2/3-5/6-7, dash tear snaps at " + snap + ", frames, quadratic, bolt jitter, ripple, budgets OK");
+    }
+
+    /**
+     * The {@code /spearfx rift} preview (plan 2 W8, gate R2's way to look at Rift Throw). A loop or "all" makes the rift during a
+     * client tick, after that tick's preview scripts have run, and the engine then ticks every live effect, the new one too: the
+     * rift has to be seen already when it is made, or that tick drops it and every repeat shows nothing. Its flight then keeps it
+     * alive tick by tick, its head where the script put it. RiftFx is a client class, but nothing it does in flight touches the client.
+     */
+    private static void checkSpearFxPreview() {
+        net.minecraft.world.phys.Vec3 from = new net.minecraft.world.phys.Vec3(0.5, 65.6, 0.5), target = new net.minecraft.world.phys.Vec3(3.5, 64.0, 12.5);
+        me.lovkar.wakingworld.client.fx.effects.RiftFx fx = me.lovkar.wakingworld.client.fx.effects.RiftFx.preview(0x5EA4F0L, target, from);
+        fxExpect(fx.tick(), "a /spearfx rift made during a client tick is dropped by that same tick (a loop or 'all' shows no rift after the first)");
+        int flight = Math.max(1, (int) Math.ceil(from.distanceTo(target) / me.lovkar.wakingworld.entity.ThrownTitanSpear.SPEED));
+        for (int now = 0; now < flight; now++) {
+            net.minecraft.world.phys.Vec3 at = from.lerp(target, (now + 1) / (double) flight);
+            fx.observe(me.lovkar.wakingworld.entity.ThrownTitanSpear.State.FLYING, 0, target, at);
+            fxExpect(fx.tick(), "the /spearfx rift is dropped in flight, " + now + " ticks after the throw");
+            fxExpect(fx.centre().distanceTo(at) < 1.0E-9, "the /spearfx rift's head is not where its script put it");
+        }
+        System.out.println("spear fx preview: a rift made inside a client tick lives through that tick and its " + flight + " flight ticks OK");
     }
 
     /**

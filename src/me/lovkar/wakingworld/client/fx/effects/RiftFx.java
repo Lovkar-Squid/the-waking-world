@@ -98,6 +98,18 @@ public final class RiftFx extends Fx {
         this.seeded = true;
     }
 
+    /**
+     * A rift with no entity, for the {@code /spearfx rift} preview: seeded, and already seen in the hand at {@code from} on its way
+     * to {@code target}. The engine ticks an effect in the tick it is added, and a loop or {@code all} makes this one during a
+     * client tick, after that tick's preview scripts have run: had it not been seen yet, that first tick would drop it.
+     */
+    public static RiftFx preview(long seed, Vec3 target, Vec3 from) {
+        RiftFx fx = new RiftFx();
+        fx.seed(seed);
+        fx.observe(ThrownTitanSpear.State.FLYING, 0, target, from);
+        return fx;
+    }
+
     private boolean moving() {
         return state == ThrownTitanSpear.State.FLYING || state == ThrownTitanSpear.State.RETURNING;
     }

@@ -133,18 +133,20 @@ public final class SpearFxClient {
     /** Once a client tick per thrown spear (from {@code TitanSpearClient.tick}): its ribbon, its rift and the burst. */
     public static void spear(ThrownTitanSpear spear) {
         RiftFx fx = SPEARS.get(spear.getId());
-        if (fx == null || !LIVE.contains(fx)) {
+        boolean fresh = fx == null || !LIVE.contains(fx);
+        if (fresh) {
             if (spear.state() == ThrownTitanSpear.State.LYING) return;
             fx = new RiftFx();
-            if (!add(fx, ownSpear(spear))) return;
-            SPEARS.put(spear.getId(), fx);
         }
         try {
+            // a newcomer is seen before it is added: the cap's distance rule then measures where it is, not the world's origin
             fx.observe(spear);
         } catch (RuntimeException e) {
             failed(fx.getClass().getSimpleName(), e);
             remove(fx);
+            return;
         }
+        if (fresh && add(fx, ownSpear(spear))) SPEARS.put(spear.getId(), fx);
     }
 
     private static boolean ownSpear(ThrownTitanSpear spear) {
@@ -152,9 +154,12 @@ public final class SpearFxClient {
         return mc.player != null && spear.getOwner() == mc.player;
     }
 
-    /** A rift with no entity, for {@code /spearfx rift}: the effect is driven by the caller's {@link RiftFx#observe(ThrownTitanSpear.State, int, Vec3, Vec3)}. */
-    static RiftFx previewRift() {
-        RiftFx fx = new RiftFx();
+    /**
+     * A rift with no entity, for {@code /spearfx rift}, already seen in the hand ({@link RiftFx#preview}); the caller drives it
+     * on with {@link RiftFx#observe(ThrownTitanSpear.State, int, Vec3, Vec3)}.
+     */
+    static RiftFx previewRift(long seed, Vec3 target, Vec3 from) {
+        RiftFx fx = RiftFx.preview(seed, target, from);
         return add(fx, true) ? fx : null;
     }
 

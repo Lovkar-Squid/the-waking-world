@@ -192,9 +192,8 @@ public final class SpearFxCommand {
 
     /** A throw from the hand to the crosshair, the rift and its burst, and the way home - with no spear entity. */
     private static void rift(LocalPlayer p, Vec3 from, Vec3 target) {
-        RiftFx fx = SpearFxClient.previewRift();
+        RiftFx fx = SpearFxClient.previewRift(SEED, target, from);
         if (fx == null) return;
-        fx.seed(SEED);
         int flight = Math.max(1, (int) Math.ceil(from.distanceTo(target) / ThrownTitanSpear.SPEED));
         Vec3 hover = target.add(0.0, ThrownTitanSpear.HOVER, 0.0);
         int riftEnd = ThrownTitanSpear.RIFT_TICKS + ThrownTitanSpear.RISE_TICKS;
