@@ -91,8 +91,8 @@ The sheet `tools/out/titan_spear_variants.png` (git-ignored; a copy is `docs/scr
 ## Sounds (plan section 11)
 
 18 ids, 20 files in `resources/assets/wakingworld/sounds/item/titan_spear/`, converted by `python -I tools/sfx/titan_spear.py --round2
-D:/Claude/ww-ideas/titan-spear-sfx-2` from the owner's ElevenLabs takes (`CREDITS.txt` there names the chosen take of each). Nobody on the
-build side can listen: they are unreviewed.
+<folder with the sources>` from ElevenLabs sound effects made for this mod (the chosen take of each is noted beside the sources, outside the
+repo). Nobody on the build side can listen: they are unreviewed.
 
 - The converter normalises every file's peak to -1 dBFS, so the take-to-take level differences live in `sounds.json` (volume per sound):
   `wheel_tick` 0.35, `wheel_open` 0.45, `wheel_locked` 0.45 (the take is hot for a muted buzz), `wheel_select` 0.6, `chain_pull` and
@@ -102,3 +102,58 @@ build side can listen: they are unreviewed.
 - `slam_impact`'s tail dies at about 1.25 s of its 1.76 s; `awaken` and `rite` were not checked for the choir by ear.
 - `chain_pull` is a WAV loop (never trimmed); `wheel_tick` has no subtitle on purpose (every hover would flood the list).
 - `python -I tools/sfx/titan_spear.py --check` verifies that the OGGs, `sounds.json`, `en_us.json` subtitles and `WakingSounds` agree.
+
+## Sigil screen, ritual and element effects (sigil plan 5.3, 5.4 and 7, chunk W11)
+
+Painted by `tools/textures/sigil_fx.py` (`python -P`, fixed seeds; the glyphs are `tools/textures/sigil_glyphs.py`'s, asserted equal to its raster).
+Every asset is **draft** until the owner's look and sound review. **The glows are pixel** (owner answer of 18 Dec 2026): hard 16-px-style art, binary
+alpha, ramp-quantised; the two soft textures (`spiral_ribbon`, `dust_sheet`) also have a `_smooth` twin that the client picks with `spearSmoothGlow` (off
+by default), through `SpearRenderTypes.glow`, the way round 2's glows work. World effects are greyscale (r = g = b) and tinted additively with the
+element's colour; the screen's glyphs, sockets and slots carry the element's own 8-step ramp (void to near white, step 5 = the `Rites.color`; hue within 8
+degrees of it, the six colours 25 delta E apart, Sea greener than the Dash teal: all asserted).
+
+`python -P tools/textures/sigil_fx.py` writes the textures and `tools/out/sigil_fx_sheet.png` (every asset on one sheet); `--shots <dir>` also writes the
+look sheets that stand in for a look in the game: `docs/screenshots/sigils/` has the screen laid out from the numbers the client uses in its three
+states (nothing bound, two bound with one carried, a refusal), the rite at six moments (a stand-in drawn from the same textures, not the renderer), and
+the elements' motes and decals as a GIF. Nobody has seen them in the game yet; the in-game look check is the orchestrator's, in a "... TEST" world.
+
+| Asset (under `textures/`) | Size | What | Status |
+|---|---|---|---|
+| `gui/sigil/frame`, `confirm` | 352x224, 160x64 | the screen and the bind panel (layout numbers are in the generator's docstring) | draft |
+| `gui/sigil/socket`, `slot` | 96x24, 72x18 | four 24x24 / 18x18 cells: empty, carried, bound, focused / empty, hover, filled, locked (the lit cells are grey, tinted by the client) | draft |
+| `gui/sigil/spear_plinth`, `thread`, `hold_bar` | 64x64, 4x16, 80x6 | the altar's top at 4x (the same cups), the spark thread (tiles in V), the hold bar | draft |
+| `gui/sigil/glyphs_8`, `glyphs_16`, `glyphs_32` | 48x8, 96x16, 192x32 | the six glyphs in a row, in `Rites.LANDS` order, in each element's ramp | draft |
+| `fx/spear/sigil/sigil_ring` | 256x256 | the rite's circle: six empty glyph stations at the cups' angles (30, 90, ... degrees), turned with the altar's facing | draft |
+| `fx/spear/sigil/spiral_ribbon` (+ `_smooth`) | 64x16 | the draw path and Sea's arcs (tiles in U) | draft |
+| `fx/spear/sigil/motes` | 64x96 | rows: chip, crumb, grain + glint, flake, droplet + bubble, leaf; 4 frames of 16x16 | draft |
+| `fx/spear/sigil/decals` | 192x32 | crack, root, dust, frost, ripple, vine as ground decals (cells: root, frost, crack, ripple, dust, vine) | draft |
+| `fx/spear/sigil/dust_sheet` (+ `_smooth`), `shatter_ring` | 64x32 (2 frames), 64x64 | Sand's low dust cloud (look only: it dusts nobody), Ice's shatter ring | draft |
+| `item/titan_spear_inlay` | 8x8 | the grey chip the six inlays of the held spear model are made of (tint indices 2-7, dim when the element is not bound) | draft |
+
+Reused from round 2: `flash`, `glow_soft`, `column`, `shock_ring`, `vignette_void`, `lock` and the five ability icons.
+
+### Sigil sounds (W11)
+
+Twelve ids, `item.titan_spear.<id>` in `sounds.json`, converted by `python -I tools/sfx/titan_spear.py --sigil <folder with the sources>` from
+ElevenLabs sound effects made for this mod (one chosen take per id, noted beside the sources, outside the repo). Nobody on the build side can listen:
+they are unreviewed. Credits: **ElevenLabs sound effects, made for this mod**, for all twelve.
+
+- `sigil_open` (the spear laid on the altar), `sigil_hold` (the screen's hold, holder only), `sigil_call`, `sigil_draw`, `sigil_bind`, `sigil_break`
+  and `element_stone`, `_earth`, `_sand`, `_ice`, `_sea`, `_grove` (the bind accent and the combat stinger). Every rite sound plays at the altar.
+- **Level.** Round 2 peak-normalised every file to -1 dBFS and kept the differences in `sounds.json`; its OGGs measure -12 to -23 LUFS (median about
+  -17). The sigil takes came in from -16 to -27 LUFS (the quiet ones: `element_sea` -26.6, `sigil_call` -26.3, `sigil_bind`), and a `sounds.json`
+  volume above 1 does not make a sound louder in the game, so they are levelled in the file: each is brought towards **-17 LUFS** with a limiter at
+  -1.4 dBFS (the mono mix of these stereo takes peaks above full scale, so the limiter does the levelling), the limiter never takes more than 8 dB off
+  the loudest sample, and a take that is mostly one transient (a crack, a splash, a thump) gets the mildest of four compressors (none, 2:1, 3:1, 4:1) that
+  lets it get there. The OGG that comes out is measured and corrected until its **true peak is at or below -1.0 dBTP**. `python -I
+  tools/sfx/titan_spear.py --levels` prints loudness and true peak for every OGG. Result, integrated LUFS / true peak dBTP: `sigil_open` -17.2 / -1.3,
+  `sigil_hold` -17.1 / -1.3, `sigil_call` -17.2 / -1.1 (4:1 compressor, +29 dB: the quietest source), `sigil_draw` -17.2 / -3.6, `sigil_bind` -17.2 / -1.4,
+  `sigil_break` -17.4 / -1.1, `element_stone` -21.1 / -1.2, `element_earth` -23.6 / -2.1, `element_sand` -17.1 / -1.2, `element_ice` -19.2 / -1.4,
+  `element_sea` -17.4 / -1.4 (4:1, +23 dB), `element_grove` -18.8 / -1.5 (4:1, +23 dB). The peaky ones (`element_stone`, `_earth`, `_ice`) stay below
+  -17 because more limiting would only make them crunchy; `element_earth` is the quietest of the set and sits with round 2's quietest (`shard_fire1`
+  -22.7). The compressed ones (`sigil_call`, `element_sea`, `element_grove`) are the ones to listen to first for hiss or pumping.
+- Volumes in `sounds.json` (relative levels): `sigil_hold` 0.6, `sigil_call` 0.7, `sigil_open` and `sigil_draw` 0.8, `sigil_break` 0.9, `sigil_bind` 1.0;
+  `element_earth` 1.0, `element_stone` 0.9, `element_ice` 0.85, `element_grove` 0.8, `element_sand` and `element_sea` 0.75.
+- Leading silence over 20 ms is trimmed as in round 2 (the sources were already cut to 5 ms; `sigil_call` lost 141 ms more of the sub -50 dB lead-in).
+- `python -I tools/sfx/titan_spear.py --check` verifies that the OGGs, `sounds.json`, `en_us.json` subtitles and `WakingSounds` agree, now for 43 ids.
+

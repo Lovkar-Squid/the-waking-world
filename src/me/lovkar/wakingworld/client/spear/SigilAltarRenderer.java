@@ -112,30 +112,44 @@ public final class SigilAltarRenderer implements BlockEntityRenderer<SigilAltarB
                 (int) altar.getBlockPos().asLong());
         pose.popPose();
 
-        // the cups: bound ones lit with their glyph over them, the incoming one pulsing, carried ones flickering (own client only)
-        VertexConsumer glow = buffer.getBuffer(SpearRenderTypes.additive(SpearRenderTypes.glow("fx/spear/glow_soft")));
-        VertexConsumer glyph = buffer.getBuffer(SpearRenderTypes.additive(GLYPHS));
+        // the cups: bound ones lit with their glyph over them, the incoming one pulsing, carried ones flickering (own client only). Every glow first,
+        // then every glyph: one buffer at a time, so a batch of the shared buffer is never left open behind the next
         Minecraft mc = Minecraft.getInstance();
         boolean own = player != null && player == mc.player;
-        Vector3f left = mc.gameRenderer.getMainCamera().getLeftVector(), up = mc.gameRenderer.getMainCamera().getUpVector();
         BlockPos pos = altar.getBlockPos();
+        float[] strength = new float[Element.COUNT];
+        boolean[] glyphOn = new boolean[Element.COUNT];
+        Vec3[] centre = new Vec3[Element.COUNT];
+        boolean any = false;
         for (int k = 0; k < Element.COUNT; k++) {
-            Vec3 c = cup(pos, k, turns).subtract(pos.getX(), pos.getY(), pos.getZ());
-            int colour = Rites.color(Rites.LANDS[k]);
-            float r = ((colour >> 16) & 0xFF) / 255.0F, g = ((colour >> 8) & 0xFF) / 255.0F, b = (colour & 0xFF) / 255.0F;
+            centre[k] = cup(pos, k, turns).subtract(pos.getX(), pos.getY(), pos.getZ());
             boolean lit = (bound & (1 << k)) != 0;
             float pulse = rite != null && rite.incoming() == k ? rite.pulse(partialTick) : -1.0F;
-            float strength = lit ? 1.0F : 0.0F;
-            if (pulse >= 0.0F) strength = Math.max(strength, 0.35F + 0.65F * pulse);
-            else if (!lit && own && carries(mc, k)) strength = 0.16F + 0.12F * Mth.sin((time + partialTick) * 0.4F + k);
-            if (strength <= 0.0F) continue;
-            billboard(glow, pose.last(), left, up, c.x, c.y + 0.03, c.z, 0.2 + 0.05 * strength, r, g, b, 0.55F * strength);
-            if (lit || pulse >= 0.0F) {
-                float[] u = ElementFx.glyphU(k);
-                double a = Math.toRadians(30 + 60 * k + 90 * turns);
-                double bob = 0.015 * Mth.sin((time + partialTick) * 0.1F + k);
-                flat(glyph, pose.last(), c.x, c.y + GLYPH_LIFT + bob, c.z, GLYPH_HALF, a, u[0], u[1], Math.min(1.0F, 0.55F + 0.45F * strength), r * 0.25F + 0.75F, g * 0.25F + 0.75F, b * 0.25F + 0.75F);
-            }
+            float s = lit ? 1.0F : 0.0F;
+            if (pulse >= 0.0F) s = Math.max(s, 0.35F + 0.65F * pulse);
+            else if (!lit && own && carries(mc, k)) s = 0.16F + 0.12F * Mth.sin((time + partialTick) * 0.4F + k);
+            strength[k] = s;
+            glyphOn[k] = lit || pulse >= 0.0F;
+            any |= s > 0.0F;
+        }
+        if (!any) return;
+        Vector3f left = mc.gameRenderer.getMainCamera().getLeftVector(), up = mc.gameRenderer.getMainCamera().getUpVector();
+        VertexConsumer glow = buffer.getBuffer(SpearRenderTypes.additive(SpearRenderTypes.glow("fx/spear/glow_soft")));
+        for (int k = 0; k < Element.COUNT; k++) {
+            if (strength[k] <= 0.0F) continue;
+            int colour = Rites.color(Rites.LANDS[k]);
+            billboard(glow, pose.last(), left, up, centre[k].x, centre[k].y + 0.03, centre[k].z, 0.2 + 0.05 * strength[k], ((colour >> 16) & 0xFF) / 255.0F, ((colour >> 8) & 0xFF) / 255.0F,
+                    (colour & 0xFF) / 255.0F, 0.55F * strength[k]);
+        }
+        VertexConsumer glyph = buffer.getBuffer(SpearRenderTypes.additive(GLYPHS));
+        for (int k = 0; k < Element.COUNT; k++) {
+            if (strength[k] <= 0.0F || !glyphOn[k]) continue;
+            int colour = Rites.color(Rites.LANDS[k]);
+            float[] u = ElementFx.glyphU(k);
+            double a = Math.toRadians(30 + 60 * k + 90 * turns);
+            double bob = 0.015 * Mth.sin((time + partialTick) * 0.1F + k);
+            float r = ((colour >> 16) & 0xFF) / 255.0F, g = ((colour >> 8) & 0xFF) / 255.0F, b = (colour & 0xFF) / 255.0F;
+            flat(glyph, pose.last(), centre[k].x, centre[k].y + GLYPH_LIFT + bob, centre[k].z, GLYPH_HALF, a, u[0], u[1], Math.min(1.0F, 0.55F + 0.45F * strength[k]), r * 0.25F + 0.75F, g * 0.25F + 0.75F, b * 0.25F + 0.75F);
         }
     }
 

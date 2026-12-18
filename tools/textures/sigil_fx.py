@@ -1188,7 +1188,9 @@ def screen_mock(out, state, scale=2):
         icon = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
         ImageDraw.Draw(icon).ellipse([2, 2, 17, 17], fill=(60, 40, 110, 255), outline=(150, 100, 230, 255))
         over(bg, icon, False, ox + rx + 4, oy + ry + 4)
-        d.text((ox + rx + 30, oy + ry + 9), names[r] + ("   Awakening %s" % ("III" if r == 3 else "IV") if r in locked else ""), fill=(150, 140, 175) if r in locked else (230, 212, 255), font=_font(10))
+        d.text((ox + rx + 34, oy + ry + 4), names[r], fill=(154, 154, 166) if r in locked else (230, 212, 255), font=_font(10))
+        sub = "Awakening %s" % ("III" if r == 3 else "IV") if r in locked else ", ".join(NAMES[e] for e, ab in sorted(assign.items()) if ab == r)
+        d.text((ox + rx + 34, oy + ry + 16), sub, fill=(154, 154, 166) if r in locked else (154, 143, 181), font=_font(8))
         slot_i = 0
         for e, ab in assign.items():
             if ab == r:
@@ -1319,7 +1321,7 @@ def gif(path, frames, durations):
     pal[0].save(path, save_all=True, append_images=pal[1:], duration=durations, loop=0, disposal=2, optimize=False)
 
 
-def element_gifs(out, outdir):
+def element_gifs(out, outdir, stamp=""):
     """One GIF: the six elements' mote frames and decals together (tinted, additive), and one of the Sand sheet and the ribbon."""
     made = []
     motes_ = out.img["fx/spear/sigil/motes"]
@@ -1333,7 +1335,7 @@ def element_gifs(out, outdir):
             cell = (3, 1, 0, 4, 3, 5)[i] if False else (0, 1, 4, 1, 3, 5)[i]
             over(bg, big(tint(decal_.crop((32 * cell, 0, 32 * cell + 32, 32)), c), 3), True, 4 + i * 96, 96 + 12)
         frames.append(bg)
-    p = os.path.join(outdir, "sigil_elements.gif")
+    p = os.path.join(outdir, "sigil-elements%s.gif" % stamp)
     gif(p, frames, 140)
     made.append(p)
     return made
@@ -1345,6 +1347,7 @@ def main(argv):
     ap.add_argument("--out", default=TEX, help="textures folder to write into (default: the mod's resources)")
     ap.add_argument("--no-write", action="store_true", help="only build, assert and draw the review sheet")
     ap.add_argument("--shots", default="", help="also write the look sheets and GIFs into this folder")
+    ap.add_argument("--date", default="", help="a date (YYYY-MM-DD) appended to the look sheets' file names")
     args = ap.parse_args(argv)
     built = {}
     problems = []
@@ -1378,14 +1381,15 @@ def main(argv):
             im.save(path, optimize=True)
     if args.shots:
         os.makedirs(args.shots, exist_ok=True)
+        stamp = ("-" + args.date) if args.date else ""
         for state in ("empty", "two", "refused"):
-            screen_mock(px, state).save(os.path.join(args.shots, "sigil-screen-%s.png" % state), optimize=True)
+            screen_mock(px, state).save(os.path.join(args.shots, "sigil-screen-%s%s.png" % (state, stamp)), optimize=True)
         rs, frames = rite_sheet(px)
-        rs.save(os.path.join(args.shots, "sigil-rite-frames.png"), optimize=True)
-        gif(os.path.join(args.shots, "sigil-rite.gif"), frames, 600)
-        for p in element_gifs(px, args.shots):
+        rs.save(os.path.join(args.shots, "sigil-rite-frames%s.png" % stamp), optimize=True)
+        gif(os.path.join(args.shots, "sigil-rite%s.gif" % stamp), frames, 600)
+        for p in element_gifs(px, args.shots, stamp):
             print("gif:", p)
-        sheet.save(os.path.join(args.shots, "sigil-fx-sheet.png"), optimize=True)
+        sheet.save(os.path.join(args.shots, "sigil-fx-sheet%s.png" % stamp), optimize=True)
     print("ok: %d textures (%d with a smooth twin), sha256 %s; sheet tools/out/sigil_fx_sheet.png%s"
           % (len(files), len(files) - len(px.img), digest(px)[:12], "" if not args.no_write else " (not written)"))
     return 0
