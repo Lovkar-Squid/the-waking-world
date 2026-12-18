@@ -30,7 +30,6 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Ravager;
 import net.minecraft.world.entity.monster.Zombie;
@@ -82,7 +81,7 @@ import java.util.UUID;
  *   <li>a logout mid-dash and a death mid-volley drop the state;</li>
  *   <li>a player's death inside another player's skill tick (his entry leaves the running skills mid-loop) does not stop the server;</li>
  *   <li>a chain at a zombie 12 blocks out: 4, pulled to within 2.5 of the holder by the hook tick + 12, slowed, the full cooldown, the
- *       fall protection until 40 ticks after the end; an iron golem in front does not stop it; a ravager takes 4 and is not moved
+ *       fall protection until 40 ticks after the end; a spared villager in front does not stop it; a ravager takes 4 and is not moved
  *       (REEL); a Titan's part is REEL to the part's box and its cores keep their damage; a block is a GRAPPLE at the hook point
  *       and it ends within 2 blocks, on sneak, or when the line is blocked; a miss costs 2 seconds;</li>
  *   <li>a slam: no ground within 40 blocks, in water, riding or flying is refused and costs nothing; an impact at box distance
@@ -148,7 +147,7 @@ public class SpearSkillsProbe {
         add("logout and death", this::cleanup);
         add("a death inside a skill's tick", this::deathInTick);
         add("chain: a mob pulled in", this::chainPull);
-        add("chain: through a golem, and a ravager", this::chainHeavy);
+        add("chain: through a spared villager, and a ravager", this::chainHeavy);
         add("chain: a miss", this::chainMiss);
         add("chain: a grapple", this::chainGrapple);
         add("slam: refusals", this::slamRefusals);
@@ -768,7 +767,7 @@ public class SpearSkillsProbe {
     private Zombie zD0, zD3, zDneg, zD55, zD7;
     private final double[] dBefore = new double[5];
     private Ravager ravager;
-    private IronGolem golem;
+    private Villager bystander;
     private Slam.Run srun;
     private Vec3 observed = Vec3.ZERO;
 
@@ -844,30 +843,32 @@ public class SpearSkillsProbe {
         return false;
     }
 
-    // ---- 11. through a golem, and a ravager -----------------------------------------------------------------------------
+    // ---- 11. through a spared villager, and a ravager -----------------------------------------------------------------------------
 
     private boolean chainHeavy(final ServerLevel level) throws Exception {
         final long now = now(level);
         switch (ph) {
             case 0 -> {
                 stand(a, SX + 0.5, SZ + 0.5, -90F);
-                golem = mob(level, EntityType.IRON_GOLEM, SX + 5.5, FLOOR + 1, SZ + 0.5);
+                // golems are hit since round 3 (plan 3 section 3.5), so the spared bystander is a villager (AI on, nothing to do: only a pull could move it)
+                bystander = mob(level, EntityType.VILLAGER, SX + 5.5, FLOOR + 1, SZ + 0.5);
+                bystander.getBrain().removeAllBehaviors();
                 z12 = mob(level, EntityType.ZOMBIE, SX + 12.5, FLOOR + 1, SZ + 0.5);
                 stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
                 t0 = now;
                 fire(level, a, stackA, Ability.CHAIN);
                 crun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
                 th = crun == null ? 0 : crun.plan().hookTick();
-                check("11 golem: an iron golem 5 blocks in front does not stop the chain: it reaches the zombie behind it (a PULL on the zombie)",
+                check("11 villager: a spared villager 5 blocks in front does not stop the chain: it reaches the zombie behind it (a PULL on the zombie)",
                         crun != null && crun.state() == Chain.State.PULL && z12.getUUID().equals(crun.plan().target()), "state " + (crun == null ? "-" : crun.state() + " on " + crun.plan().targetId()));
                 ph = 1;
             }
             case 1 -> {
                 if (now < t0 + th) return false;
-                check("11 golem: the zombie took 4, the golem nothing", near(z12.getHealth(), 16F) && near(golem.getHealth(), golem.getMaxHealth()),
-                        "zombie " + z12.getHealth() + ", golem " + golem.getHealth());
+                check("11 villager: the zombie took 4, the villager nothing", near(z12.getHealth(), 16F) && near(bystander.getHealth(), bystander.getMaxHealth()),
+                        "zombie " + z12.getHealth() + ", villager " + bystander.getHealth());
                 SpearSkills.clear(a.getUUID());
-                golem.discard();
+                bystander.discard();
                 z12.discard();
                 // a ravager 8 blocks out: 100 health, so it is not pulled: the state is REEL, it takes 4 and stays where it is
                 ravager = mob(level, EntityType.RAVAGER, SX + 8.5, FLOOR + 1, SZ + 0.5);

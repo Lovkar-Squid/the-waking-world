@@ -3,7 +3,6 @@ package me.lovkar.wakingworld.entity;
 import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
-import me.lovkar.wakingworld.compat.HubZone;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearBinding;
@@ -554,18 +553,17 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     }
 
     /**
-     * The R1 pull (plan 2.3 keeps it): every {@code PULL} target in reach is drawn in or held - except one this throw's direct
-     * hit was refused on, one the burst could not hurt at all ({@code isInvulnerableTo}, which fires NeoForge's
-     * side-effect-free {@code EntityInvulnerabilityCheckEvent}, so a protection can say so ahead of any blow), and one Lovkar
-     * Hub's safe zone would keep from the burst (its own rule, asked without a blow: {@link HubZone#refusesDamage}). Any other
-     * refusal that only shows when the blow lands ({@code LivingIncomingDamageEvent}, another mod's claims) cannot be asked
-     * without firing every mod's damage reactions: such a target is pulled as in R1, but the burst never pushes it.
+     * The R1 pull (plan 2.3 keeps it): every target {@link SpearTargets#pullableBeforeHurt} accepts in reach is drawn in or held -
+     * a hostile mob, a mob after the holder or a player (PvP on), but not one this throw's direct hit was refused on, one the burst
+     * could not hurt at all ({@code isInvulnerableTo}), or one Lovkar Hub's safe zone would keep from the burst. Any other refusal
+     * that only shows when the blow lands ({@code LivingIncomingDamageEvent}, another mod's claims) cannot be asked without firing
+     * every mod's damage reactions: such a target is pulled as in R1, but the burst never pushes it. Round 3 adds mobs that are
+     * hit but not hostile (animals, golems, neutral mobs): they are never pulled, only pushed by a burst that landed.
      */
     private void pull(ServerLevel level, Entity owner) {
         AABB area = new AABB(centre, centre).inflate(PULL_RADIUS);
         DamageSource source = riftSource(level, owner);
-        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area, x -> SpearTargets.roleOf(x, owner) == SpearTargets.Role.PULL
-                && x.getId() != refusedId && !x.isInvulnerableTo(source) && !HubZone.refusesDamage(x, source))) {
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area, x -> SpearTargets.pullableBeforeHurt(x, owner, source, refusedId))) {
             double d = distanceToBox(e.getBoundingBox(), centre);
             if (d > PULL_RADIUS) continue;
             Vec3 v = e.getDeltaMovement();

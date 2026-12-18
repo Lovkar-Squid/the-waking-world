@@ -12,3 +12,5 @@
 	spearMinShare = 0.1
 	spearCooldown = 8
 	spearRiftHitsPlayers = false
+	spearHitsAllMobs = true
+	spearSparesNamedMobs = false
