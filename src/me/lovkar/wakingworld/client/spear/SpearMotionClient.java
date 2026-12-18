@@ -266,6 +266,7 @@ public final class SpearMotionClient {
         fov = false;
         chainWaiting = false;
         grappleDelay = -1;
+        tail = 0;
         SpearFxClient.cancelDash();
         SpearFxClient.cancelSlam();
         // the hand and arms of the refused use go back too, and the camera's kick with them
