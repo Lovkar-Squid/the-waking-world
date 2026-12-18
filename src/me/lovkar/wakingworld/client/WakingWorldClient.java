@@ -85,8 +85,8 @@ public final class WakingWorldClient {
             }
 
             @Override
-            public void spearDash(net.minecraft.world.entity.player.Player player, Vec3 start, Vec3 dir, double length) {
-                me.lovkar.wakingworld.client.spear.SpearMotionClient.startDash(player, start, dir, length);
+            public void spearDash(net.minecraft.world.entity.player.Player player, Vec3 start, Vec3 dir, double length, double range, double speed, int ticks) {
+                me.lovkar.wakingworld.client.spear.SpearMotionClient.startDash(player, start, dir, length, range, speed, ticks);
             }
 
             @Override

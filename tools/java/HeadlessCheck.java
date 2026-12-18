@@ -2681,8 +2681,9 @@ public class HeadlessCheck {
         System.out.println("round 3 (R3p): the blade forward at rest, in every charge, release beat and the Slam's overhead hold OK");
     }
 
-    /** R3b fills this. */
+    /** R3b: the charge scales the abilities (cases 3, 4, 5, 6, 7, 17), in Round3bCheck. */
     private static void round3b() {
+        Round3bCheck.run();
     }
 
     /** R3c fills this. */

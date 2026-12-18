@@ -9,6 +9,7 @@ import me.lovkar.wakingworld.titanspear.SpearBinding;
 import me.lovkar.wakingworld.titanspear.SpearDamage;
 import me.lovkar.wakingworld.titanspear.SpearGuard;
 import me.lovkar.wakingworld.titanspear.SpearMark;
+import me.lovkar.wakingworld.titanspear.SpearMotion;
 import me.lovkar.wakingworld.titanspear.SpearPower;
 import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.sigil.ElementHooks;
@@ -23,10 +24,12 @@ import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -107,6 +110,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     public static final float SPEED = 2.5F;
     public static final double GRAVITY = 0.05;
     public static final double DRAG = 0.99;
+    /** The flight's tick limit at the minimum charge (round 3: a charged throw flies longer, see {@link #maxFlight()}). */
     public static final int MAX_FLIGHT = 30;
     public static final float HIT_DAMAGE = 9.0F;
     /** Ticks from the impact to the burst. */
@@ -122,8 +126,20 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     public static final int RISE_TICKS = 4;
     public static final double CATCH_RADIUS = 1.5;
     public static final double RETURN_SPEED = 1.4;
-    public static final int RETURN_MIN = 10, RETURN_MAX = 36;
+    public static final int RETURN_MIN = 10, RETURN_MAX = 60;
+    /** The lying spear's recall distance (round 3 keeps it): beyond it a holder gets it back straight in his inventory. */
     public static final double GONE_DISTANCE = 96.0;
+    /** The least a thrown spear (rift or way home) may be from its thrower for the return to start: 96, or the longest throw plus 26 blocks. */
+    public static final double THROWN_GONE_MIN = 96.0;
+
+    /** How far the thrower may be from a thrown spear's rift for it to fly home: {@code max(96, spearRiftRangeFull + 26)}. */
+    public static double thrownGone() {
+        return Math.max(THROWN_GONE_MIN, WakingConfig.spearRiftRangeFull() + 26.0);
+    }
+
+    /** The burst is heard through the far cue when it is more than this many blocks from the holder; the cue sits this far from him towards it. */
+    public static final double FAR_CUE_DISTANCE = 64.0, FAR_CUE_PLACE = 16.0;
+    public static final float FAR_CUE_VOLUME = 0.6F;
     /** The entity event for the burst: the client shakes the camera. */
     public static final byte EVENT_BURST = 80;
 
@@ -142,6 +158,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     private static final EntityDataAccessor<Integer> DATA_RIFT_TICK = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.INT);
     /** The rift's centre, synced so the client can draw the swirl round the right spot from the first tick (C4). */
     private static final EntityDataAccessor<Vector3f> DATA_CENTRE = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.VECTOR3);
+    /** The flight's gravity (round 3: a charged throw falls less), synced so the client's own stepping between updates matches. */
+    private static final EntityDataAccessor<Float> DATA_GRAVITY = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.FLOAT);
 
     /** The server's own reference to the stack (the very object that was taken from the hand). */
     private ItemStack held = ItemStack.EMPTY;
@@ -172,6 +190,9 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     private boolean castTried;
     /** The relics the copy carried when it was thrown (round 3 plan 3.7: bit 0 the Void Sigil, bit 1 the Heart); saved, never synced. */
     private int relics;
+    /** The gravity the server steps the flight with (0.05 at the minimum charge) and the flight's tick limit (30); saved. */
+    private double gravity = GRAVITY;
+    private int maxFlight = MAX_FLIGHT;
 
     public ThrownTitanSpear(EntityType<? extends ThrownTitanSpear> type, Level level) {
         super(type, level);
@@ -221,6 +242,26 @@ public class ThrownTitanSpear extends ThrowableProjectile {
 
     public void setRelics(int relics) {
         this.relics = relics & TitanSpearLedger.RELIC_MASK;
+    }
+
+    /**
+     * Scales the throw to the charge fraction {@code f} (round 3 plan 3.1): its gravity and its tick limit, for a throw of range
+     * {@code spearRiftRangeFull}. The speed is the caller's ({@link SpearMotion#riftSpeed}). 0.05 and 30 at f = 0.
+     */
+    public void setCharge(float f, double rangeFull) {
+        this.gravity = SpearMotion.riftGravity(f, rangeFull);
+        this.maxFlight = SpearMotion.riftMaxFlight(f, rangeFull);
+        this.entityData.set(DATA_GRAVITY, (float) gravity);
+    }
+
+    /** The ticks this flight lasts before the rift opens in mid air. */
+    public int maxFlight() {
+        return maxFlight;
+    }
+
+    /** The gravity of this flight (the synced value on a client). */
+    public double flightGravity() {
+        return this.level().isClientSide ? this.entityData.get(DATA_GRAVITY) : gravity;
     }
 
     /** The cast of this throw, or null when its thrower is gone (a burst with no owner gets no riders). */
@@ -324,6 +365,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         builder.define(DATA_STATE, (byte) State.FLYING.ordinal());
         builder.define(DATA_RIFT_TICK, 0);
         builder.define(DATA_CENTRE, new Vector3f());
+        builder.define(DATA_GRAVITY, (float) GRAVITY);
     }
 
     // ---- closed doors -----------------------------------------------------------------------------------------
@@ -405,7 +447,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
 
     @Override
     protected double getDefaultGravity() {
-        return GRAVITY;
+        return flightGravity();
     }
 
     @Override
@@ -436,6 +478,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         }
         // a lying spear sorts out its own staleness (it goes silently: what replaced it is elsewhere)
         if (state() != State.LYING && settleInFlight(level)) return;
+        // in the air it tells the ledger it is alive: one whose chunk stops ticking it is sent home after SpearBinding.STALE_THROWN ticks
+        if (state() != State.LYING) SpearBinding.touchFlight(held, this, level.getServer().getTickCount());
         switch (state()) {
             case FLYING -> tickFlying(level);
             case RIFT -> tickRift(level);
@@ -458,6 +502,12 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     // ---- 1. flight --------------------------------------------------------------------------------------------
 
     private void tickFlying(ServerLevel level) {
+        // the loaded area (round 3): a step into ground that is not entity-ticking opens the rift here, as at the path limit; a step is at most
+        // 4 blocks, so the clip below never loads or generates a chunk
+        if (!level.isPositionEntityTicking(BlockPos.containing(this.position().add(this.getDeltaMovement())))) {
+            openRift(level, this.position(), false);
+            return;
+        }
         HitResult hit = ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity);
         if (hit.getType() != HitResult.Type.MISS) {
             this.setPos(hit.getLocation());
@@ -475,7 +525,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         this.setDeltaMovement(motion.scale(DRAG));
         this.applyGravity();
         this.updateRotation();
-        if (++age >= MAX_FLIGHT) openRift(level, this.position(), false);          // nothing in reach: the rift opens in mid air
+        if (++age >= maxFlight) openRift(level, this.position(), false);          // nothing in reach: the rift opens in mid air
     }
 
     private void onHitEntity(ServerLevel level, EntityHitResult hit, boolean cancelled) {
@@ -628,8 +678,23 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         level.sendParticles(ParticleTypes.SQUID_INK, x, y, z, 30, 0.4, 0.4, 0.4, 0.3);
         level.sendParticles(ParticleTypes.FLASH, x, y, z, 1, 0, 0, 0, 0);
         sound(level, centre, WakingSounds.SPEAR_BURST.get(), 2.0F, 0.95F + level.random.nextFloat() * 0.1F);
+        farCue(level, owner);
         level.broadcastEntityEvent(this, EVENT_BURST);
         ElementHooks.finish(element, level, centre);
+    }
+
+    /**
+     * A burst more than 64 blocks from its thrower would be silent for him (a sound carries 16 blocks a volume): he is sent the burst's own
+     * sound, placed 16 blocks from him towards the rift, at volume 0.6 (round 3 plan 3.1).
+     */
+    private void farCue(ServerLevel level, Entity owner) {
+        if (!(owner instanceof ServerPlayer sp) || sp.level() != level || sp.hasDisconnected()) return;
+        Vec3 to = centre.subtract(sp.position());
+        double d = to.length();
+        if (d <= FAR_CUE_DISTANCE) return;
+        Vec3 at = sp.position().add(to.scale(FAR_CUE_PLACE / d));
+        sp.connection.send(new ClientboundSoundPacket(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(WakingSounds.SPEAR_BURST.get()), SoundSource.PLAYERS,
+                at.x, at.y, at.z, FAR_CUE_VOLUME, 0.95F + level.random.nextFloat() * 0.1F, level.random.nextLong()));
     }
 
     /** The burst, as the client sees it: the camera shakes for players near the rift. */
@@ -643,12 +708,13 @@ public class ThrownTitanSpear extends ThrowableProjectile {
 
     /**
      * No return is possible: the thrower is gone (disconnected or removed, and any owner a load could not find),
-     * dead, in another dimension, or - at the start only - more than 96 blocks away.
+     * dead, in another dimension, or - at the start only - more than {@link #thrownGone()} blocks away (96, or the longest throw plus 26).
      */
     private boolean canReturn(Entity owner, boolean atStart) {
         if (!(owner instanceof ServerPlayer sp)) return false;
         if (sp.hasDisconnected() || sp.isRemoved() || !sp.isAlive() || sp.level() != this.level()) return false;
-        return !atStart || sp.distanceToSqr(this.position()) <= GONE_DISTANCE * GONE_DISTANCE;
+        double gone = thrownGone();
+        return !atStart || sp.distanceToSqr(this.position()) <= gone * gone;
     }
 
     private void startReturn(ServerLevel level) {
@@ -690,6 +756,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         ItemStack stack = held;
         TitanSpears.giveBack(player, stack, slot);
         this.setStack(ItemStack.EMPTY);                                          // before the discard: the leave handler must not count it lost
+        SpearBinding.forgetFlight(this);
         player.swing(InteractionHand.MAIN_HAND, true);
         sound(level, player.position(), WakingSounds.SPEAR_CATCH.get(), 0.9F, 1.0F);
         this.discard();
@@ -699,6 +766,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     private void dropHere(ServerLevel level, Vec3 at, boolean tell) {
         ItemStack stack = held;
         this.setStack(ItemStack.EMPTY);
+        SpearBinding.forgetFlight(this);
         if (!stack.isEmpty()) TitanSpears.dropProtected(level, at, stack, ownerId);
         if (tell) {
             // getOwner() sees only this level: an owner online in another dimension, after a load, is found by the player list
@@ -911,6 +979,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         tag.putInt("ReturnTicks", returnTicks);
         if (elements != 0) tag.putInt("Elements", elements);
         if (relics != 0) tag.putInt("Relics", relics);
+        tag.putDouble("Gravity", gravity);
+        tag.putInt("MaxFlight", maxFlight);
         if (state() == State.LYING) {
             tag.putInt("PickupDelay", pickupDelay);
             tag.putInt("LyingAge", lyingAge);
@@ -938,6 +1008,9 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         returnTicks = tag.getInt("ReturnTicks");
         elements = tag.getInt("Elements") & 0x3F;
         relics = tag.getInt("Relics") & TitanSpearLedger.RELIC_MASK;              // a spear saved before round 3 carries none
+        gravity = tag.contains("Gravity") ? tag.getDouble("Gravity") : GRAVITY;   // a spear saved before round 3 flies as it did
+        maxFlight = tag.contains("MaxFlight") ? tag.getInt("MaxFlight") : MAX_FLIGHT;
+        this.entityData.set(DATA_GRAVITY, (float) gravity);
         pickupDelay = tag.getInt("PickupDelay");
         lyingAge = tag.getInt("LyingAge");
         farTicks = tag.getInt("FarTicks");
@@ -986,6 +1059,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     private void becomeHollowDrop(ServerLevel level) {
         ItemStack stack = held;
         this.setStack(ItemStack.EMPTY);
+        SpearBinding.forgetFlight(this);
         if (!stack.isEmpty()) {
             TitanSpears.refreshState(stack, level.getServer());
             level.addFreshEntity(new ItemEntity(level, this.getX(), this.getY(), this.getZ(), stack));

@@ -13,6 +13,8 @@ import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearPower;
+import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
+import me.lovkar.wakingworld.titanspear.WakingComponents;
 import me.lovkar.wakingworld.titanspear.WheelMath;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -314,7 +316,39 @@ public final class SpearWheelScreen extends Screen {
             }
         }
         g.pose().popPose();
-        drawCentre(g, power, hovered >= 0 ? Ability.byIndex(hovered) : current, open);
+        Ability shown = hovered >= 0 ? Ability.byIndex(hovered) : current;
+        drawCentre(g, power, shown, open);
+        drawFooter(g, stack, power, shown, open);
+    }
+
+    /**
+     * Under the ring (round 3): how far the shown ability reaches from the minimum charge to full, how many volleys a full charge fires, and
+     * the relics bound to this spear, one line each. Nothing for a locked power; the lines of a relic the spear has not got are not there.
+     */
+    private void drawFooter(GuiGraphics g, ItemStack stack, SpearPower power, Ability a, float open) {
+        int cx = centreX(), y = centreY() + (int) WheelMath.RING_OUTER + 14;
+        float maxWidth = 190.0F;
+        if (power.has(a)) {
+            int[] reach = WheelMath.reach(a, WakingConfig.spearDashRangeFull(), WakingConfig.spearChainRangeFull(), WakingConfig.spearVolleyRangeFull(),
+                    WakingConfig.spearRiftRangeFull());
+            if (reach != null) {
+                fit(g, Component.translatable("gui.wakingworld.spear_wheel.reach", reach[0], reach[1]), cx, y, TEXT, maxWidth, 0.8F, open);
+                y += 10;
+            }
+            if (a == Ability.VOLLEY) {
+                fit(g, Component.translatable("gui.wakingworld.spear_wheel.volleys", WakingConfig.spearVolleysFull()), cx, y, TEXT, maxWidth, 0.8F, open);
+                y += 10;
+            }
+        }
+        int relics = stack.getOrDefault(WakingComponents.TITAN_SPEAR_RELICS.get(), 0);
+        if ((relics & TitanSpearLedger.RELIC_VOID) != 0) {
+            fit(g, Component.translatable("gui.wakingworld.spear_wheel.relic.void"), cx, y, a.accent(), maxWidth, 0.8F, open);
+            y += 10;
+        }
+        if ((relics & TitanSpearLedger.RELIC_HEART) != 0) {
+            fit(g, Component.translatable("gui.wakingworld.spear_wheel.relic.heart", Math.round(WakingConfig.spearHeartCooldownCut() * 100.0),
+                    Math.round(WakingConfig.spearLifeSteal() * 100.0)), cx, y, 0xFF8FA3, maxWidth, 0.8F, open);
+        }
     }
 
     /** The middle of the wheel: the name in its accent, one line, the damage and the cooldown; a locked power names its Awakening. */

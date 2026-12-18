@@ -26,7 +26,7 @@ import java.util.List;
  * next. The render system's model-view already holds the camera's turn and the event's pose stack is the identity at this
  * stage, so vertices are world positions minus the camera's (never multiplied by the model-view again); under Fabulous the
  * draw goes into the particles target that is bound here. An effect outside the frustum is skipped, one beyond {@link #FAR}
- * blocks drops its second glow layers, one beyond {@link #GONE} is not drawn. A failure is logged once and turns the drawing
+ * blocks drops its second glow layers, one beyond {@link #GONE} ({@link #GONE_OWN} for the local player's own) is not drawn. A failure is logged once and turns the drawing
  * off for the session; the GL state is put back either way.
  */
 public final class FxRenderer {
@@ -37,6 +37,8 @@ public final class FxRenderer {
     public static final int DARK = 0, DECAL = 1, ADDITIVE = 2;
     /** Beyond this many blocks an effect drops its second glow layers; beyond {@link #GONE} it is not drawn at all. */
     public static final double FAR = 48.0, GONE = 96.0;
+    /** The local player's own effects (a 40-block dash, a 64-block chain, a rift 150 blocks out) are drawn this far (round 3). */
+    public static final double GONE_OWN = 176.0;
     private static final int BUFFER_BYTES = 262144;
 
     private static MultiBufferSource.BufferSource buffers;
@@ -68,7 +70,7 @@ public final class FxRenderer {
                     Vec3 c = fx.centre();
                     double r = fx.radius();
                     double away = c.distanceTo(cam) - r;
-                    if (away > GONE) continue;
+                    if (away > (fx.own() ? GONE_OWN : GONE)) continue;
                     if (frustum != null && !frustum.isVisible(new AABB(c.x - r, c.y - r, c.z - r, c.x + r, c.y + r, c.z + r))) continue;
                     DRAW.far = away > FAR;
                     fx.render(DRAW);

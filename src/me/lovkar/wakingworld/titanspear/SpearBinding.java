@@ -33,6 +33,10 @@ import java.util.Map;
  *   <li>The ledger tick, every 20 ticks: a lying copy whose entity has not ticked for more than 40 ticks, while its holder
  *       is online, alive and far away (another dimension, or farther than {@code spearRecallDistance}), is sent home
  *       ({@link TitanSpears#remint}).</li>
+ *   <li>{@link #FLIGHT} (round 3 plan 3.1): copy -> the thrown (not lying) spear in the air and the server tick of its last own tick. A
+ *       charged rift can open at the edge of the ticking area; if its chunk then drops to loaded-only the entity simply stops ticking and no
+ *       leave event fires. The ledger tick sends every copy whose entry is older than {@link #STALE_THROWN} ticks home to its holder (or
+ *       parks it as a lying copy where it froze when he is not here). No chunk ticket is added and no chunk loaded.</li>
  * </ul>
  */
 public final class SpearBinding {
@@ -43,6 +47,8 @@ public final class SpearBinding {
     public static final int LEDGER_INTERVAL = 20;
     /** A lying entity that has not ticked for longer than this is not there as far as the ledger tick is concerned. */
     public static final int STALE_TICKS = 40;
+    /** A thrown spear in the air whose entity has not ticked for longer than this many ticks is sent home by the ledger tick (round 3). */
+    public static final int STALE_THROWN = 100;
     /** At most this many queued lying spears are spawned in one tick. */
     public static final int DRAIN_PER_TICK = 16;
 
@@ -59,6 +65,39 @@ public final class SpearBinding {
     }
 
     public static final Map<TitanSpearLedger.Key, Live> LIVE = new HashMap<>();
+
+    /** The thrown spear of a copy that is in the air, and the server tick of its last own tick. */
+    public static final Map<TitanSpearLedger.Key, Live> FLIGHT = new HashMap<>();
+
+    /** The key of the copy a stack carries, or null for a stack with no mark (a plain item, a test stack). */
+    private static TitanSpearLedger.Key keyOf(ItemStack stack) {
+        SpearMark m = stack == null || stack.isEmpty() ? null : stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        return m == null ? null : new TitanSpearLedger.Key(m.limited(), m.n());
+    }
+
+    /** A thrown spear in the air ticked: its copy's entry holds it, with this tick. */
+    public static void touchFlight(ItemStack stack, ThrownTitanSpear entity, long tick) {
+        TitanSpearLedger.Key key = keyOf(stack);
+        if (key == null) return;
+        Live live = FLIGHT.get(key);
+        if (live == null) {
+            FLIGHT.put(key, new Live(entity, tick));
+        } else {
+            live.entity = entity;
+            live.lastTick = tick;
+        }
+    }
+
+    /** A thrown spear is caught, lies down, goes home or is dropped: its flight entry goes. */
+    public static void forgetFlight(ThrownTitanSpear entity) {
+        FLIGHT.values().removeIf(live -> live.entity == entity);
+    }
+
+    /** Test seam: ages a flight's last tick, as if its entity had stopped ticking. */
+    public static void setFlightLastTickForTest(TitanSpearLedger.Key key, long tick) {
+        Live live = FLIGHT.get(key);
+        if (live != null) live.lastTick = tick;
+    }
 
     /** A lying spear to spawn at the end of the tick: where, how it moved, its stack and its pickup delay. */
     private record Lay(ResourceKey<Level> dim, Vec3 pos, Vec3 motion, ItemStack stack, int pickupDelay) {
@@ -143,6 +182,7 @@ public final class SpearBinding {
         long now = server.getTickCount();
         int distance = WakingConfig.spearRecallDistance();
         int sent = 0;
+        recoverFlights(server, now);
         for (Iterator<Map.Entry<TitanSpearLedger.Key, Live>> it = LIVE.entrySet().iterator(); it.hasNext(); ) {
             TitanSpearLedger.Key key = it.next().getKey();
             TitanSpearLedger.Copy c = ledger.copy(key.limited(), key.n());
@@ -170,8 +210,42 @@ public final class SpearBinding {
         return sent;
     }
 
+    /**
+     * The thrown spears in the air that have not ticked for more than {@link #STALE_THROWN} ticks (their chunk stopped being ticked while the
+     * entity stayed loaded): the copy goes home to its holder when he is online and alive, else it is parked as a lying copy where it froze. The
+     * entity's stack is set to EMPTY first, so that the leave handler counts no loss, and the entity is discarded. An entry whose entity is gone
+     * (removed, unloaded - the leave handler has parked it - or lying) is dropped. Returns how many were recovered.
+     */
+    static int recoverFlights(MinecraftServer server, long now) {
+        int recovered = 0;
+        for (Iterator<Map.Entry<TitanSpearLedger.Key, Live>> it = FLIGHT.entrySet().iterator(); it.hasNext(); ) {
+            Live live = it.next().getValue();
+            ThrownTitanSpear e = live.entity;
+            if (e == null || e.isRemoved() || e.state() == ThrownTitanSpear.State.LYING || !(e.level() instanceof ServerLevel level)) {
+                it.remove();
+                continue;
+            }
+            if (now - live.lastTick <= STALE_THROWN) continue;
+            it.remove();
+            ItemStack stack = e.getStack();
+            TitanSpearLedger.Copy c = TitanSpears.bound(stack, server);
+            e.setStack(ItemStack.EMPTY);                                          // before the discard: the leave handler must not count it lost
+            if (c != null) {
+                ServerPlayer holder = TitanSpears.playerOf(server, c.holder());
+                WakingWorld.LOGGER.info("titan spear {} froze in the air at {} ({} ticks unseen): it goes back to him", c.label(),
+                        e.blockPosition().toShortString(), now - live.lastTick);
+                if (holder != null && holder.isAlive() && !holder.hasDisconnected() && !holder.isRemoved()) TitanSpears.remint(server, c, stack);
+                else SpearGuard.parkInFlight(level, e, stack);
+            }
+            e.discard();
+            recovered++;
+        }
+        return recovered;
+    }
+
     /** The server stopped: no entity, level or stack is held on to. */
     public static void onServerStopped(ServerStoppedEvent event) {
+        FLIGHT.clear();
         LIVE.clear();
         QUEUE.clear();
     }

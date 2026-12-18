@@ -18,7 +18,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Shard Volley (plan 2 section 4.3): one shard per entry of the packet ({@code a} the spear's tip, {@code b} the look,
+ * Shard Volley (plan 2 section 4.3): one shard per entry of the packet ({@code a} the spear's tip, {@code b} the far end of its reach,
  * {@code ids} the target of each or -1, {@code ticks} the tick each lands). A shard leaves on its wave from its place in the fan
  * and flies the stand-in's curve - a quadratic from the tip, out along the fan, to its target's aim point (the last one seen if
  * the target is gone, a straight 16 blocks if it had none) - and arrives on its tick, drawn as a shard particle stretched along
@@ -35,6 +35,8 @@ public final class VolleyFx extends Fx {
     /** The elements on the Volley (the top bits of the packet's seed): the rim of every trail; 0 draws exactly what round 2 drew. */
     private final int mask;
     private final Shard[] shards;
+    /** How far the volley reaches from its tip (20 at the minimum charge, up to 60). */
+    private final double reach;
     private final double[] rx = new double[TRAIL_TICKS + 3], ry = new double[TRAIL_TICKS + 3], rz = new double[TRAIL_TICKS + 3];
     private final float[] ru = new float[TRAIL_TICKS + 3], ra = new float[TRAIL_TICKS + 3];
 
@@ -44,7 +46,10 @@ public final class VolleyFx extends Fx {
         this.mask = SpearFx.elementsOf(fx.seed());
         int n = Math.min(Math.min(fx.ids().length, fx.ticks().length), SpearMotion.SHARDS);
         this.shards = new Shard[n];
-        Vec3 look = fx.b();
+        // b is the far end of the volley's reach (round 3): the direction of the look is from the tip to it
+        Vec3 look = fx.b().subtract(tip);
+        look = look.lengthSqr() < 1.0E-9 ? new Vec3(0.0, 0.0, 1.0) : look.normalize();
+        this.reach = Math.max(SpearMotion.VOLLEY_RANGE, fx.b().distanceTo(tip));
         for (int s = 0; s < n; s++) shards[s] = new Shard(s, fx.ids()[s], fx.ticks()[s], look);
         this.age = -1;
     }
@@ -78,7 +83,7 @@ public final class VolleyFx extends Fx {
 
     @Override
     public double radius() {
-        return SpearMotion.SHARD_LIVE_RANGE;
+        return reach * SpearMotion.SHARD_LIVE_FACTOR;
     }
 
     private final class Shard {

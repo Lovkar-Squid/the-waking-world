@@ -90,9 +90,9 @@ public final class SpearFxClient {
             case SpearFx.SOCKET_ABORT -> SigilRiteFx.abort(fx);
             case SpearFx.DASH -> {
                 add(new DashFx(fx.a(), fx.b(), fx.seed()), preview);
-                add(new Afterimages(fx.entityId(), fx.a(), fx.b()), preview);
+                add(new Afterimages(fx.entityId(), fx.a(), fx.b(), fx.ticks().length > 1 ? fx.ticks()[1] / 1000.0F : 0.0F), preview);
             }
-            case SpearFx.VOLLEY -> add(new VolleyFx(fx), preview);
+            case SpearFx.VOLLEY -> add(new VolleyFx(fx), preview || isLocal(fx.entityId()));
             case SpearFx.CHAIN_THROW -> chain(fx, preview);
             case SpearFx.CHAIN_END -> chainEnd(fx);
             case SpearFx.SLAM_START -> slam(fx.entityId(), fx.seed(), preview);
@@ -130,6 +130,11 @@ public final class SpearFxClient {
      * takes back; another player's dash comes through {@link #play}.
      */
     public static void dash(Vec3 start, Vec3 end, long seed, boolean own) {
+        dash(start, end, seed, own, 0.0F);
+    }
+
+    /** {@link #dash(Vec3, Vec3, long, boolean)} of a charged dash: {@code f} sets how many afterimages it leaves and how fast. */
+    public static void dash(Vec3 start, Vec3 end, long seed, boolean own, float f) {
         Minecraft mc = Minecraft.getInstance();
         // the holder's own dash is predicted here with a random seed, so its elements (the rim of the bolt and the tear, and the element
         // trail beside them) are read from the spear in his hand (the others' come from the packet's seed)
@@ -139,7 +144,7 @@ public final class SpearFxClient {
         if (add(fx, own) && own) ownDash = fx;
         if (own && mc.player != null) ElementFx.dash(mask, start, end, seed);
         if (own && mc.player != null) {
-            Afterimages ghosts = new Afterimages(mc.player.getId(), start, end);
+            Afterimages ghosts = new Afterimages(mc.player.getId(), start, end, f);
             if (add(ghosts, true)) ownGhosts = ghosts;
         }
     }

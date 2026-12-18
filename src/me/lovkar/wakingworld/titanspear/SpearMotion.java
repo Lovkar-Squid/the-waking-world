@@ -313,4 +313,266 @@ public final class SpearMotion {
     public static double slamKnockback(double d) {
         return SLAM_KNOCKBACK * (1.0 - 0.5 * Mth.clamp(d, 0.0, SLAM_REACH) / SLAM_REACH);
     }
+
+    // ---- Round 3: the charge scales the abilities (plan 3 sections 2 and 3.1) ------------------------------------------------
+    //
+    // f is the charge fraction, 0 at the ability's minimum charge and 1 at full charge ({@link SpearCharge#fraction}); lerp(a, b, f)
+    // runs from today's number (f = 0: exactly the round-2 constant above) to the full-charge one. Everything here is pure.
+
+    /** The dash's speed at full charge, blocks a tick. */
+    public static final double DASH_SPEED_FULL = 4.0;
+    /** A fall-protected dash that never touched down is protected for at most this many ticks after its motion ended. */
+    public static final int NO_FALL_CAP = 120;
+    /** After a landing the fall protection lasts this many ticks more. */
+    public static final int NO_FALL_AFTER_LANDING = 2;
+
+    /** The chain's head, pull and grapple at full charge: head speed, pull speed cap, pull ticks, grapple speed, grapple ticks. */
+    public static final double CHAIN_SPEED_FULL = 4.0, PULL_SPEED_CAP_FULL = 2.0, GRAPPLE_SPEED_FULL = 2.0;
+    public static final int PULL_TICKS_FULL = 34, GRAPPLE_TICKS_FULL = 36;
+    /** The chain's ray is looked along and clipped in segments of this many blocks, and ends at the first one that is not alive. */
+    public static final double CHAIN_SEGMENT = 16.0;
+
+    /** A volley starts every this many ticks. */
+    public static final int VOLLEY_GAP = 12;
+    /** The shards' speed at full charge. */
+    public static final double SHARD_SPEED_FULL = 3.2;
+    /** A volley's shard lives this many times the volley's range. */
+    public static final double SHARD_LIVE_FACTOR = 1.5;
+    /** The volley's line-of-sight test runs on at most this many candidates, in priority order. */
+    public static final int LOS_CHECKS = 24;
+
+    /** The thrown spear's speed at full charge, its f = 0 path in blocks, and how far a level f = 0 throw lands on flat ground. */
+    public static final double RIFT_SPEED_FULL = 4.0, RIFT_PATH_BASE = 65.0, RIFT_LAND_BASE = 20.2;
+    /** The gravity of the spear at f = 0, the bisection's lowest gravity, and the height of the eye above the ground it solves from. */
+    public static final double RIFT_GRAVITY = 0.05, RIFT_GRAVITY_MIN = 0.0005, RIFT_THROW_HEIGHT = 1.52;
+    /** The thrown spear's drag per tick. */
+    public static final double RIFT_DRAG = 0.99;
+
+    public static double lerp(double a, double b, float f) {
+        return a + (b - a) * f;
+    }
+
+    // -- Void Dash
+
+    /** The blocks the dash is meant to go at charge {@code f}: 8 at f = 0, {@code full} at f = 1. */
+    public static double dashRange(float f, double full) {
+        return lerp(DASH_RANGE, full, f);
+    }
+
+    /** The dash's speed at charge {@code f}: 1.6 at f = 0, 4.0 at f = 1. */
+    public static double dashSpeed(float f) {
+        return lerp(DASH_SPEED, DASH_SPEED_FULL, f);
+    }
+
+    /** The ticks the dash runs: {@code ceil(range / speed)} (5 at f = 0, 10 at full charge). */
+    public static int dashTicks(double range, double speed) {
+        return Math.max(1, (int) Math.ceil(Math.max(0.0, range) / Math.max(1.0E-6, speed) - 1.0E-9));
+    }
+
+    /** How far along a plan of {@code length} blocks the dasher is at the end of tick {@code tick}, going {@code speed} a tick for {@code ticks} ticks. */
+    public static double dashDistance(int tick, double length, double speed, int ticks) {
+        if (tick <= 0) return 0.0;
+        return Math.min(Math.max(length, 0.0), speed * Math.min(tick, ticks));
+    }
+
+    /**
+     * The speed on tick {@code tick}: the plan's own until it is used up, then (tick {@code ticks + 1}) the 0.3 coast, only for a plan that
+     * reached its whole {@code range} (a wall's clip is not coasted out of).
+     */
+    public static double dashSpeed(int tick, double length, double range, double speed, int ticks) {
+        if (tick < 1) return 0.0;
+        if (tick <= ticks) return dashDistance(tick, length, speed, ticks) - dashDistance(tick - 1, length, speed, ticks);
+        if (tick == ticks + 1) return length >= range - 1.0E-9 ? DASH_EXIT_SPEED : 0.0;
+        return 0.0;
+    }
+
+    /** The velocity the holder's client sets on tick {@code tick} of a scaled dash. */
+    public static Vec3 dashVelocity(Vec3 dir, int tick, double length, double range, double speed, int ticks) {
+        return dir.scale(dashSpeed(tick, length, range, speed, ticks));
+    }
+
+    /**
+     * Whether the dash's fall damage is cancelled on tick {@code t} after the release: until the first landing (a dash that climbed lands long
+     * after its motion ended), at most {@link #NO_FALL_CAP} ticks after {@code motionEnd}; after a landing ({@code landedAt >= 0}) two ticks more.
+     */
+    public static boolean noFall(int t, int motionEnd, int landedAt) {
+        if (landedAt < 0) return t <= motionEnd + NO_FALL_CAP;
+        return t <= landedAt + NO_FALL_AFTER_LANDING;
+    }
+
+    // -- the vanilla floating counter (anti-cheat)
+
+    /** Vanilla's floating check counts a move packet whose dy is at least this (and that is airborne, with no block around). */
+    public static final double FLOAT_DY = -0.03125;
+    /** From this count on a spear mode sags at its first tick that is not rising; at {@link #SAG_FORCE} whatever the plan. Vanilla kicks above 80. */
+    public static final int SAG_SOFT = 60, SAG_FORCE = 76;
+    /** The y velocity a sag sets (below {@link #FLOAT_DY}, so it resets the counter), and the planned y velocity that counts as rising. */
+    public static final double SAG_VELOCITY = -0.0625, SAG_RISING = 0.1;
+
+    /** The next counter value and whether the next tick's y velocity is set to {@link #SAG_VELOCITY}. */
+    public record Sag(int count, boolean sag) {
+    }
+
+    /**
+     * Mirrors vanilla's floating counter ({@code aboveGroundTickCount}): a tick that is airborne with {@code dy >= -0.03125} counts, a tick
+     * on the ground or with a lower dy resets it. While a spear mode (or its fall-protection tail) is active ({@code spearActive}) the next
+     * tick sags - its y velocity becomes -0.0625 - from a count of 60 at the first tick whose planned y velocity ({@code plannedVy}) is
+     * below 0.1, and from 76 whatever the plan. The server never sets the holder's velocity: the holder's own client does.
+     */
+    public static Sag sagCounter(int count, boolean airborne, double dy, double plannedVy, boolean spearActive) {
+        int next = airborne && dy >= FLOAT_DY ? count + 1 : 0;
+        boolean sag = spearActive && airborne && (next >= SAG_FORCE || (next >= SAG_SOFT && plannedVy < SAG_RISING));
+        return new Sag(next, sag);
+    }
+
+    // -- Void Chain
+
+    /** The ray's length at charge {@code f}: 20 at f = 0, {@code full} (64) at f = 1. */
+    public static double chainRange(float f, double full) {
+        return lerp(CHAIN_RANGE, full, f);
+    }
+
+    public static double chainSpeed(float f) {
+        return lerp(CHAIN_SPEED, CHAIN_SPEED_FULL, f);
+    }
+
+    /** The tick the hook lands for a hit {@code distance} blocks out when the head flies {@code speed} a tick. */
+    public static int chainHookTick(double distance, double speed) {
+        return Math.max(1, (int) Math.ceil(Math.max(0.0, distance) / Math.max(1.0E-6, speed) - 1.0E-9));
+    }
+
+    public static double pullSpeedCap(float f) {
+        return lerp(PULL_SPEED_CAP, PULL_SPEED_CAP_FULL, f);
+    }
+
+    public static int pullTicks(float f) {
+        return (int) Math.round(lerp(PULL_TICKS, PULL_TICKS_FULL, f));
+    }
+
+    public static double grappleSpeed(float f) {
+        return lerp(GRAPPLE_SPEED, GRAPPLE_SPEED_FULL, f);
+    }
+
+    public static int grappleTicks(float f) {
+        return (int) Math.round(lerp(GRAPPLE_TICKS, GRAPPLE_TICKS_FULL, f));
+    }
+
+    /** {@link #pullVelocity(Vec3, Vec3, double)} with the speed cap of the charge. */
+    public static Vec3 pullVelocity(Vec3 from, Vec3 point, double knockbackResistance, double cap) {
+        Vec3 to = point.subtract(from);
+        double d = to.length();
+        if (d < 1.0E-6) return Vec3.ZERO;
+        double speed = Math.min(cap, d * PULL_GAIN) * (1.0 - Mth.clamp(knockbackResistance, 0.0, 1.0));
+        Vec3 v = to.scale(speed / d);
+        return v.y > PULL_UP_CAP ? new Vec3(v.x, PULL_UP_CAP, v.z) : v;
+    }
+
+    /** {@link #grappleVelocity(Vec3, Vec3)} at the charge's speed. */
+    public static Vec3 grappleVelocity(Vec3 from, Vec3 to, double speed) {
+        Vec3 d = to.subtract(from);
+        double l = d.length();
+        if (l < 1.0E-6) return Vec3.ZERO;
+        return d.scale(Math.min(speed, l) / l);
+    }
+
+    // -- Shard Volley
+
+    /** How many volleys a charge fires: {@code 1 + floor((full - 1) f)} (1 at f = 0, {@code full} at f = 1). */
+    public static int volleys(float f, int full) {
+        return 1 + (int) Math.floor(Math.max(0, full - 1) * Math.max(0.0F, Math.min(1.0F, f)) + 1.0E-6);
+    }
+
+    /** The tick volley {@code v} (0-based) starts. */
+    public static int volleyStart(int v) {
+        return VOLLEY_GAP * Math.max(0, v);
+    }
+
+    /** The volley's reach: 20 at f = 0, {@code full} (60) at f = 1. */
+    public static double volleyRange(float f, double full) {
+        return lerp(VOLLEY_RANGE, full, f);
+    }
+
+    /** How far a shard lives: {@link #SHARD_LIVE_FACTOR} times the volley's range (30 at f = 0). */
+    public static double shardLiveRange(double volleyRange) {
+        return volleyRange * SHARD_LIVE_FACTOR;
+    }
+
+    public static double shardSpeed(float f) {
+        return lerp(SHARD_SPEED, SHARD_SPEED_FULL, f);
+    }
+
+    /** The tick a shard lands when it flies {@code speed} a tick: its wave + 2 + ceil(distance / speed). */
+    public static int hitTick(int waveTick, double distance, double speed) {
+        return waveTick + 2 + (int) Math.ceil(Math.max(0.0, distance) / Math.max(1.0E-6, speed) - 1.0E-9);
+    }
+
+    /**
+     * The order a volley looks at its candidates in: by {@code tiers} (0 the entity under the crosshair, 1 something after the holder, 2
+     * anything else the spear may hit), then by {@code distances}, nearest first. Returns the indices; equal ones keep their place.
+     */
+    public static int[] volleyOrder(int[] tiers, double[] distances) {
+        Integer[] idx = new Integer[tiers.length];
+        for (int i = 0; i < idx.length; i++) idx[i] = i;
+        java.util.Arrays.sort(idx, (x, y) -> {
+            int c = Integer.compare(tiers[x], tiers[y]);
+            return c != 0 ? c : Double.compare(distances[x], distances[y]);
+        });
+        int[] out = new int[idx.length];
+        for (int i = 0; i < out.length; i++) out[i] = idx[i];
+        return out;
+    }
+
+    // -- the Rift Throw
+
+    /** The thrown spear's speed at charge {@code f}: 2.5 at f = 0, 4.0 at f = 1. */
+    public static double riftSpeed(float f) {
+        return lerp(2.5, RIFT_SPEED_FULL, f);
+    }
+
+    /** The path the spear flies before it opens in mid air, in blocks: {@code max(65, lerp(65, full, f))}. */
+    public static double riftPath(float f, double full) {
+        return Math.max(RIFT_PATH_BASE, lerp(RIFT_PATH_BASE, full, f));
+    }
+
+    /** The ticks of flight whose path ({@code speed (1 - 0.99^n) / 0.01}) first reaches {@link #riftPath}: 30 at f = 0, 47 at 150 blocks. */
+    public static int riftMaxFlight(float f, double full) {
+        double speed = riftSpeed(f), path = riftPath(f, full);
+        int n = 1;
+        while (n < 1000 && speed * (1.0 - Math.pow(RIFT_DRAG, n)) / (1.0 - RIFT_DRAG) < path - 1.0E-9) n++;
+        return n;
+    }
+
+    /**
+     * How far a level throw from {@link #RIFT_THROW_HEIGHT} above flat ground lands with gravity {@code g}, in blocks, stepping as the
+     * entity does (move, then drag, then gravity); the crossing of the ground is interpolated inside its tick.
+     */
+    public static double riftLanding(double speed, double g) {
+        double x = 0.0, y = RIFT_THROW_HEIGHT, vx = speed, vy = 0.0;
+        for (int i = 0; i < 2000; i++) {
+            double nx = x + vx, ny = y + vy;
+            if (ny <= 0.0) return x + vx * (y / (y - ny));
+            x = nx;
+            y = ny;
+            vx *= RIFT_DRAG;
+            vy = vy * RIFT_DRAG - g;
+        }
+        return x;
+    }
+
+    /**
+     * The gravity of a thrown spear at charge {@code f}: exactly 0.05 at f = 0, else the gravity (bisected in 30 steps between 0.0005 and
+     * 0.05) at which a level throw lands at {@code lerp(20.2, full, f)} blocks. About 0.0192 at f = 0.1, 0.00377 at 0.5, 0.00164 at 1.
+     */
+    public static double riftGravity(float f, double full) {
+        if (f <= 0.0F) return RIFT_GRAVITY;
+        double speed = riftSpeed(f), target = lerp(RIFT_LAND_BASE, full, f);
+        double lo = RIFT_GRAVITY_MIN, hi = RIFT_GRAVITY;
+        for (int i = 0; i < 30; i++) {
+            double mid = (lo + hi) * 0.5;
+            if (riftLanding(speed, mid) < target) hi = mid;               // lands too short: less gravity
+            else lo = mid;
+        }
+        return (lo + hi) * 0.5;
+    }
+
 }

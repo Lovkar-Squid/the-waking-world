@@ -332,16 +332,18 @@ public class TitanSpearItem extends Item implements IItemExtension {
             if (movesHolder(ability)) SpearSkills.abort(player);
             return;
         }
+        // the charge fraction of the reconciled count (round 3): 0 at the ability's minimum, 1 at full charge
+        float f = SpearCharge.fraction(held.held(), ability, false, WakingConfig.spearFullChargeTicks());
         switch (ability) {
-            case DASH -> releaseDash(server, player, hand, stack);
-            case VOLLEY -> releaseVolley(server, player, hand, stack);
-            case CHAIN -> releaseChain(server, player, hand, stack);
+            case DASH -> releaseDash(server, player, hand, stack, f);
+            case VOLLEY -> releaseVolley(server, player, hand, stack, f);
+            case CHAIN -> releaseChain(server, player, hand, stack, f);
             case SLAM -> releaseSlam(server, player, hand, stack);
-            default -> releaseThrow(server, player, hand, stack, ability);
+            default -> releaseThrow(server, player, hand, stack, ability, f);
         }
     }
 
-    private void releaseThrow(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, Ability ability) {
+    private void releaseThrow(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, Ability ability, float f) {
         int slot = TitanSpears.slotOf(player, hand);
         ItemStack taken = TitanSpears.takeForThrow(player, hand, stack);
         if (taken == null) return;                                               // nothing is thrown: no use, so no session ends and no calm is lost
@@ -351,7 +353,9 @@ public class TitanSpearItem extends Item implements IItemExtension {
         ThrownTitanSpear spear = new ThrownTitanSpear(server, player, taken, slot);
         spear.setCast(cast);
         spear.setRelics(TitanSpears.relicsOf(taken, server.getServer()));          // its own, for the life steal of its blows (R3d)
-        spear.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0F, ThrownTitanSpear.SPEED, 0.0F);
+        // a charged throw flies faster and farther on less gravity (round 3); f = 0 is the round-2 throw, 2.5 blocks a tick at 0.05
+        spear.setCharge(f, WakingConfig.spearRiftRangeFull());
+        spear.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0F, f <= 0.0F ? ThrownTitanSpear.SPEED : (float) SpearMotion.riftSpeed(f), 0.0F);
         server.addFreshEntity(spear);
         server.playSound(null, player.getX(), player.getY(), player.getZ(), WakingSounds.SPEAR_THROW.get(), SoundSource.PLAYERS, 1.0F,
                 0.95F + server.random.nextFloat() * 0.1F);
@@ -382,27 +386,27 @@ public class TitanSpearItem extends Item implements IItemExtension {
                 .used(ability, TitanSpears.now(server.getServer()), cooldownTicks, SpearCooldowns.comboTicks(WakingConfig.spearComboSeconds())));
     }
 
-    private void releaseDash(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        if (Dash.plan(server, player).length() < SpearMotion.MIN_DASH) {
+    private void releaseDash(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f) {
+        if (Dash.plan(server, player, f).length() < SpearMotion.MIN_DASH) {
             refuse(player, "chat.wakingworld.titan_spear.no_room");
             SpearSkills.abort(player);
             return;
         }
         ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.DASH);
         spend(server, inHand(player, hand, stack), Ability.DASH, cast);
-        Dash.start(server, player, cast);
+        Dash.start(server, player, cast, f);
     }
 
-    private void releaseVolley(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
+    private void releaseVolley(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f) {
         ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.VOLLEY);
         spend(server, inHand(player, hand, stack), Ability.VOLLEY, cast);
-        Volley.start(server, player, cast);
+        Volley.start(server, player, cast, f);
     }
 
     /** The chain flies at once; what the ray found decides the cooldown: the full one, or 2 seconds for a miss (plan 2.1). */
-    private void releaseChain(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
+    private void releaseChain(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f) {
         ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.CHAIN);
-        Chain.Run run = Chain.start(server, player, cast);
+        Chain.Run run = Chain.start(server, player, cast, f);
         // a miss is never dearer than a hit, even with spearChainCooldown set below 2 seconds (SpearCooldowns takes the smaller)
         spend(server, inHand(player, hand, stack), Ability.CHAIN, cooldown(Ability.CHAIN, cast, run.state() == Chain.State.MISS));
     }
@@ -424,13 +428,15 @@ public class TitanSpearItem extends Item implements IItemExtension {
         if (!(entity instanceof Player player) || hollow(stack)) return;
         Ability ability = abilityIn(player.getUsedItemHand(), stack);
         // the client's own count (the server reconciles it with the report this client sent the tick before)
-        if (getUseDuration(stack, entity) - timeLeft < SpearCharge.minCharge(ability, false)) return;
+        int held = getUseDuration(stack, entity) - timeLeft;
+        float f = SpearCharge.fraction(held, ability, false, WakingConfig.spearFullChargeTicks());
+        if (f < 0.0F) return;
         if (refusal(level, player, stack, ability) != null) return;
         switch (ability) {
             case DASH -> {
-                Dash.Plan plan = Dash.plan(level, player);
+                Dash.Plan plan = Dash.plan(level, player, f);
                 if (plan.length() < SpearMotion.MIN_DASH) return;
-                WakingWorld.hooks.spearDash(player, plan.start(), plan.dir(), plan.length());
+                WakingWorld.hooks.spearDash(player, plan.start(), plan.dir(), plan.length(), plan.range(), plan.speed(), plan.ticks());
             }
             case CHAIN -> WakingWorld.hooks.spearChainReleased(player);
             case SLAM -> WakingWorld.hooks.spearSlam(player);

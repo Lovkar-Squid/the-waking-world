@@ -99,7 +99,7 @@ public final class TitanSpearClient {
             case SpearFx.DASH -> {
                 if (!own) {
                     me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
-                    SpearAnim.start(fx.entityId(), Beat.DASH, 0);
+                    SpearAnim.start(fx.entityId(), Beat.DASH, fx.ticks().length > 0 ? fx.ticks()[0] : 0);
                 }
             }
             case SpearFx.SLAM_START -> {
@@ -156,7 +156,7 @@ public final class TitanSpearClient {
         int id = player.getId();
         switch (ability) {
             case RIFT -> SpearAnim.start(id, Beat.THROW, 0);
-            case DASH -> SpearAnim.start(id, Beat.DASH, 0);
+            case DASH -> SpearAnim.start(id, Beat.DASH, me.lovkar.wakingworld.client.spear.SpearMotionClient.plannedDashTicks());
             case VOLLEY -> SpearAnim.start(id, Beat.VOLLEY, 0);
             case CHAIN -> SpearAnim.start(id, Beat.CHAIN, 0);
             case SLAM -> SpearAnim.start(id, Beat.SLAM, 0);

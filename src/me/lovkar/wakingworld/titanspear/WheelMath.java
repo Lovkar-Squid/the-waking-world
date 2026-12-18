@@ -167,4 +167,18 @@ public final class WheelMath {
             return wanted;
         }
     }
+
+    /**
+     * The reach of an ability in blocks from the minimum charge to full charge, {@code {low, high}} (round 3 plan 3.1), for the wheel's
+     * "Reach 8-40 blocks" line; null for the Slam, which does not reach. The highs are the config's ({@code spearDashRangeFull} and the others).
+     */
+    public static int[] reach(Ability a, double dashFull, double chainFull, double volleyFull, double riftFull) {
+        return switch (a) {
+            case RIFT -> new int[] {(int) Math.round(SpearMotion.RIFT_LAND_BASE), (int) Math.round(riftFull)};
+            case DASH -> new int[] {(int) Math.round(SpearMotion.DASH_RANGE), (int) Math.round(dashFull)};
+            case VOLLEY -> new int[] {(int) Math.round(SpearMotion.VOLLEY_RANGE), (int) Math.round(volleyFull)};
+            case CHAIN -> new int[] {(int) Math.round(SpearMotion.CHAIN_RANGE), (int) Math.round(chainFull)};
+            case SLAM -> null;
+        };
+    }
 }

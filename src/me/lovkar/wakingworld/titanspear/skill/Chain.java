@@ -1,16 +1,19 @@
 package me.lovkar.wakingworld.titanspear.skill;
 
+import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearDamage;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearMotion;
+import me.lovkar.wakingworld.titanspear.SpearReach;
 import me.lovkar.wakingworld.titanspear.SpearSkills;
 import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
 import me.lovkar.wakingworld.titanspear.sigil.ElementHooks;
 import me.lovkar.wakingworld.titanspear.sigil.ElementTable;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
@@ -48,6 +51,10 @@ import java.util.UUID;
  * <p>The holder's own motion (the reel and the grapple) is his client's: the server never sets it. It runs the timeline for the
  * hits, ends the state when the holder is near enough, sneaks, or the line to a grapple's hook is blocked (looked at every 4
  * ticks), and keeps the fall damage off until 40 ticks after the end.</p>
+ *
+ * <p>Round 3 (plan 3 section 3.1): the charge fraction {@code f} scales it. The ray is 20 to {@code spearChainRangeFull} (64) blocks, the
+ * head 2.5 to 4.0 blocks a tick, the pull's speed cap 1.1 to 2.0 for 12 to 34 ticks, the grapple 1.2 to 2.0 blocks a tick for 24 to 36 ticks.
+ * The ray is clipped in 16-block segments and ends at the first segment whose end is not entity-ticking, so it never loads a chunk.</p>
  */
 public final class Chain {
     private Chain() {
@@ -66,7 +73,7 @@ public final class Chain {
      * {@link SpearSkills#hitBoxes} that was hit (0: the entity's own, 1 and on: its parts); {@code box} that box when the hook
      * met an entity, else null.
      */
-    public record Plan(State state, Vec3 eye, Vec3 dir, Vec3 hook, double distance, int hookTick, UUID target, int targetId, int boxIndex, AABB box) {
+    public record Plan(State state, Vec3 eye, Vec3 dir, Vec3 hook, double distance, int hookTick, UUID target, int targetId, int boxIndex, AABB box, float f) {
     }
 
     /** The tick the grapple's or the reel's motion starts: the hook tick. */
@@ -76,12 +83,31 @@ public final class Chain {
 
     /** Works out what the ray from the holder's eye hits (the server's rule; the holder's client learns it from the packet). */
     public static Plan plan(ServerLevel level, ServerPlayer player) {
+        return plan(level, player, 0.0F);
+    }
+
+    /** The reach the ray may use at charge {@code f}: its range, cut at the first 16-block segment whose end is not loaded and entity-ticking. */
+    static double usableReach(ServerLevel level, Vec3 eye, Vec3 dir, double range) {
+        double ok = 0.0;
+        while (ok < range - 1.0E-9) {
+            double next = Math.min(range, ok + SpearMotion.CHAIN_SEGMENT);
+            if (!SpearReach.loaded(level, BlockPos.containing(eye.add(dir.scale(next))))) break;
+            ok = next;
+        }
+        return ok;
+    }
+
+    /** {@link #plan(ServerLevel, ServerPlayer)} at the charge fraction {@code f}. */
+    public static Plan plan(ServerLevel level, ServerPlayer player, float f) {
         Vec3 eye = player.getEyePosition();
         Vec3 dir = player.getLookAngle().normalize();
-        Vec3 end = eye.add(dir.scale(SpearMotion.CHAIN_RANGE));
+        double range = SpearMotion.chainRange(f, WakingConfig.spearChainRangeFull());
+        double speed = SpearMotion.chainSpeed(f);
+        double usable = usableReach(level, eye, dir, range);
+        Vec3 end = eye.add(dir.scale(usable));
         BlockHitResult block = level.clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
         boolean blocked = block.getType() == HitResult.Type.BLOCK;
-        double reach = blocked ? eye.distanceTo(block.getLocation()) : SpearMotion.CHAIN_RANGE;
+        double reach = blocked ? eye.distanceTo(block.getLocation()) : usable;
         Vec3 stop = eye.add(dir.scale(reach));
         // entities: nearest box along the ray that is nearer than the block; what the spear never hits does not count
         LivingEntity best = null;
@@ -116,13 +142,13 @@ public final class Chain {
         if (best != null) {
             SpearTargets.Role role = SpearTargets.roleOf(best, player);
             boolean heavy = role == SpearTargets.Role.BURST_ONLY || best.getMaxHealth() > SpearMotion.CHAIN_PULL_MAX_HEALTH;
-            return new Plan(heavy ? State.REEL : State.PULL, eye, dir, bestPoint, bestDistance, SpearMotion.chainHookTick(bestDistance),
-                    best.getUUID(), best.getId(), bestIndex, bestBox);
+            return new Plan(heavy ? State.REEL : State.PULL, eye, dir, bestPoint, bestDistance, SpearMotion.chainHookTick(bestDistance, speed),
+                    best.getUUID(), best.getId(), bestIndex, bestBox, f);
         }
         if (blocked) {
-            return new Plan(State.GRAPPLE, eye, dir, block.getLocation(), reach, SpearMotion.chainHookTick(reach), null, -1, 0, null);
+            return new Plan(State.GRAPPLE, eye, dir, block.getLocation(), reach, SpearMotion.chainHookTick(reach, speed), null, -1, 0, null, f);
         }
-        return new Plan(State.MISS, eye, dir, end, SpearMotion.CHAIN_RANGE, SpearMotion.chainHookTick(SpearMotion.CHAIN_RANGE), null, -1, 0, null);
+        return new Plan(State.MISS, eye, dir, end, usable, SpearMotion.chainHookTick(usable, speed), null, -1, 0, null, f);
     }
 
     /**
@@ -136,15 +162,22 @@ public final class Chain {
 
     /** {@link #start(ServerLevel, ServerPlayer)} for a use that has already read its elements ({@link ElementHooks#resolve}). */
     public static Run start(ServerLevel level, ServerPlayer player, ElementHooks.Cast cast) {
-        Plan plan = plan(level, player);
+        return start(level, player, cast, 0.0F);
+    }
+
+    /** {@link #start(ServerLevel, ServerPlayer, ElementHooks.Cast)} at the charge fraction {@code f}. */
+    public static Run start(ServerLevel level, ServerPlayer player, ElementHooks.Cast cast, float f) {
+        Plan plan = plan(level, player, f);
         lastPlan = plan;
         long now = TitanSpears.now(level.getServer());
         Run run = new Run(player, level, now, plan, cast);
         level.playSound(null, player.getX(), player.getEyeY(), player.getZ(), WakingSounds.SPEAR_CHAIN_THROW.get(), SoundSource.PLAYERS, 1.0F,
                 0.95F + level.random.nextFloat() * 0.1F);
         Vec3 tip = Volley.tipOf(player, plan.dir());
-        WakingNet.sendSpearFx(level, new SpearFx(SpearFx.CHAIN_THROW, player.getId(), tip, plan.hook(),
-                new int[] {plan.state().ordinal(), plan.targetId(), plan.boxIndex()}, new int[] {plan.hookTick()}, level.random.nextLong()), cast.mask());
+        // for everyone within 96 blocks of the holder or of the hook: a 64-block chain is seen from its far end too; ticks[1] is the charge x 1000 (the holder's client predicts by it)
+        WakingNet.sendSpearFxSpan(level, new SpearFx(SpearFx.CHAIN_THROW, player.getId(), tip, plan.hook(),
+                new int[] {plan.state().ordinal(), plan.targetId(), plan.boxIndex()}, new int[] {plan.hookTick(), Math.round(1000.0F * plan.f())},
+                level.random.nextLong()), tip, plan.hook(), cast.mask(), false);
         SpearSkills.add(run);
         return run;
     }
@@ -159,11 +192,16 @@ public final class Chain {
         private Vec3 pullStart = Vec3.ZERO;
         private LivingEntity pullTarget;
         private final ElementHooks.Cast cast;
+        private final int pullTicks, grappleTicks;
+        private final double pullCap;
 
         Run(ServerPlayer player, ServerLevel level, long t0, Plan plan, ElementHooks.Cast cast) {
             super(player, level, t0);
             this.plan = plan;
             this.cast = cast;
+            this.pullTicks = SpearMotion.pullTicks(plan.f());
+            this.grappleTicks = SpearMotion.grappleTicks(plan.f());
+            this.pullCap = SpearMotion.pullSpeedCap(plan.f());
             // a pulled mob gets Earth, Ice and Sand when the pull ends (Earth's root replaces the Slowness); a reeled one at the hook
             cast.deferControl(plan.state() == State.PULL);
         }
@@ -234,7 +272,7 @@ public final class Chain {
         @Override
         protected boolean over(int t) {
             return (endTick >= 0 && t > endTick + SpearMotion.CHAIN_NO_FALL_AFTER)
-                    || t > plan.hookTick() + SpearMotion.GRAPPLE_TICKS + SpearMotion.CHAIN_NO_FALL_AFTER + SpearMotion.STATE_GRACE;
+                    || t > plan.hookTick() + Math.max(grappleTicks, pullTicks) + SpearMotion.CHAIN_NO_FALL_AFTER + SpearMotion.STATE_GRACE;
         }
 
         /** The hook lands: the sounds, and for a mob its 4. */
@@ -286,14 +324,14 @@ public final class Chain {
             int th = plan.hookTick();
             boolean isPlayer = e instanceof Player;
             Vec3 point = SpearMotion.pullPoint(player.position(), e.position());
-            boolean done = pulled >= SpearMotion.PULL_TICKS || e.position().distanceTo(point) <= SpearMotion.PULL_DONE
-                    || (isPlayer && e.position().distanceTo(pullStart) >= SpearMotion.PLAYER_PULL_MAX) || t - th >= SpearMotion.PULL_TICKS;
+            boolean done = pulled >= pullTicks || e.position().distanceTo(point) <= SpearMotion.PULL_DONE
+                    || (isPlayer && e.position().distanceTo(pullStart) >= SpearMotion.PLAYER_PULL_MAX) || t - th >= pullTicks;
             if (done) {
                 finishPull(e, t);
                 return;
             }
             double resist = Mth.clamp(e.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE), 0.0, 1.0);
-            Vec3 v = SpearMotion.pullVelocity(e.position(), point, resist);
+            Vec3 v = SpearMotion.pullVelocity(e.position(), point, resist, pullCap);
             if (isPlayer) v = v.scale(SpearMotion.PLAYER_PULL_SCALE);
             e.setDeltaMovement(v);
             e.hurtMarked = true;
@@ -313,7 +351,7 @@ public final class Chain {
         private void follow(int t) {
             int th = plan.hookTick();
             boolean grapple = plan.state() == State.GRAPPLE;
-            if (t - th >= SpearMotion.GRAPPLE_TICKS || player.isShiftKeyDown() || player.isPassenger() || player.isFallFlying()) {
+            if (t - th >= grappleTicks || player.isShiftKeyDown() || player.isPassenger() || player.isFallFlying()) {
                 end(t);
                 return;
             }

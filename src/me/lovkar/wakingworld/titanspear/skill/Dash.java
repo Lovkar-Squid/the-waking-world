@@ -1,5 +1,6 @@
 package me.lovkar.wakingworld.titanspear.skill;
 
+import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.particle.WakingParticles;
@@ -7,11 +8,13 @@ import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearDamage;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearMotion;
+import me.lovkar.wakingworld.titanspear.SpearReach;
 import me.lovkar.wakingworld.titanspear.SpearSkills;
 import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
 import me.lovkar.wakingworld.titanspear.sigil.ElementHooks;
 import me.lovkar.wakingworld.titanspear.sigil.ElementTable;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -33,6 +36,11 @@ import java.util.UUID;
  * holder's client to move and by the server to know the path) and the server's timeline ({@link Run}): every mob within 1.2
  * blocks of the path takes 8 once as the plan passes it and is pushed 0.4 sideways and 0.2 up; at tick 20 the rift behind
  * snaps shut for 4 within 2.5 blocks of the start and a 0.3 tug inward; no fall damage until tick 26.
+ *
+ * <p>Round 3 (plan 3 section 3.1): the charge fraction {@code f} scales it. The range runs from 8 to {@code spearDashRangeFull} (40), the
+ * speed from 1.6 to 4.0 blocks a tick and the ticks to {@code ceil(range / speed)}; the plan also stops at the first step that is not
+ * loaded (on the server: not entity-ticking). The fall protection lasts until the holder has landed (a dash that climbed lands long after
+ * its motion ended), and the run stays until then.</p>
  */
 public final class Dash {
     private Dash() {
@@ -42,10 +50,16 @@ public final class Dash {
     public static volatile Plan lastPlan;
 
     /**
-     * A dash plan: where it starts (the middle of the player's body), the unit direction, and how many blocks of the 8 the world
-     * lets it go. The motion each tick comes from {@link SpearMotion#dashVelocity}.
+     * A dash plan: where it starts (the middle of the player's body), the unit direction, how many blocks of the {@code range} the world
+     * lets it go, and the charge's own {@code speed}, {@code ticks} and fraction {@code f}. The motion each tick comes from
+     * {@link SpearMotion#dashVelocity(Vec3, int, double, double, double, int)}.
      */
-    public record Plan(Vec3 start, Vec3 dir, double length) {
+    public record Plan(Vec3 start, Vec3 dir, double length, double range, double speed, int ticks, float f) {
+        /** A plan at the minimum charge (f = 0): 8 blocks at 1.6 a tick for 5 ticks, as in round 2. */
+        public Plan(Vec3 start, Vec3 dir, double length) {
+            this(start, dir, length, SpearMotion.DASH_RANGE, SpearMotion.DASH_SPEED, SpearMotion.DASH_TICKS, 0.0F);
+        }
+
         /** Where the plan ends. */
         public Vec3 end() {
             return start.add(dir.scale(length));
@@ -64,6 +78,11 @@ public final class Dash {
      * that was free.
      */
     public static Plan plan(Level level, Player player) {
+        return plan(level, player, 0.0F);
+    }
+
+    /** {@link #plan(Level, Player)} at the charge fraction {@code f}: the range, speed and ticks of that charge; it also stops at ground that is not loaded. */
+    public static Plan plan(Level level, Player player, float f) {
         float pitch = SpearMotion.clampPitch(player.getXRot());
         Vec3 dir = SpearMotion.dashDirection(player.getYRot(), pitch);
         if (player.onGround() && dir.y < 0.0) {
@@ -71,15 +90,19 @@ public final class Dash {
             double l = dir.length();
             dir = l < 1.0E-6 ? new Vec3(0.0, 0.0, 1.0) : dir.scale(1.0 / l);
         }
+        double range = SpearMotion.dashRange(f, WakingConfig.spearDashRangeFull());
+        double speed = SpearMotion.dashSpeed(f);
         AABB box = player.getBoundingBox();
+        Vec3 from = player.position();
         double length = 0.0;
-        for (double s = SpearMotion.CLIP_STEP; s <= SpearMotion.DASH_RANGE + 1.0E-9; s += SpearMotion.CLIP_STEP) {
+        for (double s = SpearMotion.CLIP_STEP; s <= range + 1.0E-9; s += SpearMotion.CLIP_STEP) {
+            if (!SpearReach.loaded(level, BlockPos.containing(from.add(dir.scale(s))))) break;
             AABB at = box.move(dir.scale(s));
             boolean free = isFree(level, player, at) || isFree(level, player, at.move(0.0, SpearMotion.CLIP_LIFT, 0.0));
             if (!free) break;
-            length = Math.min(s, SpearMotion.DASH_RANGE);
+            length = Math.min(s, range);
         }
-        return new Plan(player.position().add(0.0, player.getBbHeight() * 0.5, 0.0), dir, length);
+        return new Plan(player.position().add(0.0, player.getBbHeight() * 0.5, 0.0), dir, length, range, speed, SpearMotion.dashTicks(range, speed), f);
     }
 
     private static boolean isFree(Level level, Player player, AABB box) {
@@ -96,7 +119,12 @@ public final class Dash {
 
     /** {@link #start(ServerLevel, ServerPlayer)} for a use that has already read its elements ({@link ElementHooks#resolve}). */
     public static Run start(ServerLevel level, ServerPlayer player, ElementHooks.Cast cast) {
-        Plan plan = plan(level, player);
+        return start(level, player, cast, 0.0F);
+    }
+
+    /** {@link #start(ServerLevel, ServerPlayer, ElementHooks.Cast)} at the charge fraction {@code f} (the reconciled held count's, see {@code SpearCharge.fraction}). */
+    public static Run start(ServerLevel level, ServerPlayer player, ElementHooks.Cast cast, float f) {
+        Plan plan = plan(level, player, f);
         lastPlan = plan;
         long now = TitanSpears.now(level.getServer());
         Run run = new Run(player, level, now, plan, cast);
@@ -106,10 +134,11 @@ public final class Dash {
             for (AABB box : SpearSkills.hitBoxes(e)) d = Math.min(d, SpearMotion.segmentBoxDistance(plan.start(), plan.end(), box));
             return d <= SpearMotion.DASH_HIT_RADIUS + 0.5;
         });
-        // t0: the zip at the holder, the tearing behind him at the start point; the effect for everybody near
+        // t0: the zip at the holder, the tearing behind him at the start point; the effect for everybody near the path (a 40-block dash is seen from its far end too)
         level.playSound(null, player.getX(), player.getY(), player.getZ(), WakingSounds.SPEAR_DASH.get(), SoundSource.PLAYERS, 1.0F, 0.95F + level.random.nextFloat() * 0.1F);
         level.playSound(null, plan.start().x, plan.start().y, plan.start().z, WakingSounds.SPEAR_DASH_RIFT.get(), SoundSource.PLAYERS, 0.9F, 1.0F);
-        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.DASH, player.getId(), plan.start(), plan.end(), level.random.nextLong()), cast.mask());
+        WakingNet.sendSpearFxSpan(level, new SpearFx(SpearFx.DASH, player.getId(), plan.start(), plan.end(), new int[0],
+                new int[] {plan.ticks(), Math.round(1000.0F * plan.f())}, level.random.nextLong()), plan.start(), plan.end(), cast.mask(), false);
         SpearSkills.add(run);
         return run;
     }
@@ -120,6 +149,8 @@ public final class Dash {
         private final Set<UUID> hit = new HashSet<>();
         private boolean snapped;
         private final ElementHooks.Cast cast;
+        /** The first tick after the motion at which the holder was on the ground, in a fluid, on a ladder or gliding; -1 until then. */
+        private int landedAt = -1;
 
         Run(ServerPlayer player, ServerLevel level, long t0, Plan plan, ElementHooks.Cast cast) {
             super(player, level, t0);
@@ -146,26 +177,49 @@ public final class Dash {
             return "dash";
         }
 
+        /** The ticks of the dash itself: the sweep runs on 1 to this, and the motion is over after it (plus the coast). */
+        public int ticks() {
+            return plan.ticks();
+        }
+
+        /** The first tick after the dash at which the holder was seen landed, or -1 (test seam). */
+        public int landedAt() {
+            return landedAt;
+        }
+
+        /** No fall damage from the release until he has landed (two ticks after the first touch-down; at most 120 ticks after the dash's motion). */
         @Override
         public boolean noFall(long now) {
-            return now - t0 <= SpearMotion.NO_FALL_UNTIL;
+            return SpearMotion.noFall((int) Math.min(Integer.MAX_VALUE, now - t0), plan.ticks(), landedAt);
+        }
+
+        /** Moving while the plan is flown (through its last tick): a cut (R3c) may end it there. */
+        @Override
+        public boolean moving() {
+            return ran() <= plan.ticks();
         }
 
         @Override
         protected void at(int t) {
-            if (t >= 1 && t <= SpearMotion.DASH_TICKS) sweep(t);
+            if (t >= 1 && t <= plan.ticks()) sweep(t);
+            if (landedAt < 0 && t > plan.ticks() && landed()) landedAt = t;
             if (t == SpearMotion.SNAP_TICK) snap();
         }
 
+        private boolean landed() {
+            return player.onGround() || player.isInWater() || player.isInLava() || player.onClimbable() || player.isFallFlying();
+        }
+
+        /** Over once the protection has run out and the snap is done: a dash that climbed stays until its holder lands. */
         @Override
         protected boolean over(int t) {
-            return t > SpearMotion.NO_FALL_UNTIL || t > SpearMotion.DASH_TICKS + SpearMotion.STATE_GRACE;
+            return (!SpearMotion.noFall(t, plan.ticks(), landedAt) && snapped) || t > plan.ticks() + SpearMotion.NO_FALL_CAP + SpearMotion.STATE_GRACE;
         }
 
         /** The stretch of the path the plan covers on tick {@code t}: everything within 1.2 blocks of it that has not been hit takes the blow. */
         private void sweep(int t) {
-            Vec3 from = plan.at(SpearMotion.dashDistance(t - 1, plan.length()));
-            Vec3 to = plan.at(SpearMotion.dashDistance(t, plan.length()));
+            Vec3 from = plan.at(SpearMotion.dashDistance(t - 1, plan.length(), plan.speed(), plan.ticks()));
+            Vec3 to = plan.at(SpearMotion.dashDistance(t, plan.length(), plan.speed(), plan.ticks()));
             if (from.distanceToSqr(to) < 1.0E-9 && t > 1) return;
             AABB area = new AABB(from, to).inflate(SpearMotion.DASH_HIT_RADIUS + 0.5);
             DamageSource source = SpearSkills.source(level, SpearDamage.VOID_DASH, player);
