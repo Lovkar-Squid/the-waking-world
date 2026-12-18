@@ -107,6 +107,27 @@ public final class ConfigCheck {
             if (a.defaultCooldownSeconds() != table[a.index()]) throw new AssertionError(a + " table cooldown " + a.defaultCooldownSeconds() + " is not the config's " + table[a.index()]);
             if (a.cooldownTicks() != a.defaultCooldownTicks()) throw new AssertionError(a + " cooldownTicks with no config loaded");
         }
+        // the cooldown stamp's clock guard covers the largest legal cooldown: each cooldown key and the dual surcharge pushed far above
+        // their range are corrected to their maxima, and the longest of them plus the surcharge fits SpearReady.MAX_COOLDOWN_TICKS
+        int longestSeconds = 0;
+        for (String path : new String[]{"titan.spearCooldown", "titan.spearDashCooldown", "titan.spearVolleyCooldown", "titan.spearChainCooldown",
+                "titan.spearSlamCooldown", "titan.spearDualCooldownSeconds"}) {
+            com.electronwill.nightconfig.core.CommentedConfig c = com.electronwill.nightconfig.core.CommentedConfig.inMemory();
+            WakingConfig.SPEC.correct(c);
+            c.set(path, 1_000_000);
+            WakingConfig.SPEC.correct(c);
+            int max = ((Number) c.get(path)).intValue();
+            if (path.endsWith("DualCooldownSeconds")) {
+                if (max != me.lovkar.wakingworld.titanspear.SpearReady.MAX_DUAL_SURCHARGE_SECONDS) throw new AssertionError(path + " max " + max + " is not SpearReady's");
+            } else {
+                longestSeconds = Math.max(longestSeconds, max);
+            }
+        }
+        if (longestSeconds != me.lovkar.wakingworld.titanspear.SpearReady.MAX_ABILITY_COOLDOWN_SECONDS
+                || (longestSeconds + me.lovkar.wakingworld.titanspear.SpearReady.MAX_DUAL_SURCHARGE_SECONDS) * 20L > me.lovkar.wakingworld.titanspear.SpearReady.MAX_COOLDOWN_TICKS) {
+            throw new AssertionError("the longest legal cooldown " + longestSeconds + " s + the dual surcharge is beyond SpearReady.MAX_COOLDOWN_TICKS "
+                    + me.lovkar.wakingworld.titanspear.SpearReady.MAX_COOLDOWN_TICKS);
+        }
         // the client keys, in [spear], all on
         com.electronwill.nightconfig.core.CommentedConfig emptyClient = com.electronwill.nightconfig.core.CommentedConfig.inMemory();
         WakingConfig.CLIENT_SPEC.correct(emptyClient);

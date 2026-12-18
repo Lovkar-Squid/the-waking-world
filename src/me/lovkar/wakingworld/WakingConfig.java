@@ -1,5 +1,6 @@
 package me.lovkar.wakingworld;
 
+import me.lovkar.wakingworld.titanspear.SpearReady;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /**
@@ -231,11 +232,11 @@ public final class WakingConfig {
                 .defineInRange("spearCooldown", 8, 2, 60);
         SPEAR_RIFT_HITS_PLAYERS = b.comment("The spear's abilities (the rift, the dash, the shards, the chain, the slam) hurt other players too",
                 "(only with PvP on).").define("spearRiftHitsPlayers", false);
-        SPEAR_DASH_COOLDOWN = b.comment("Seconds before the Void Dash can be used again.").defineInRange("spearDashCooldown", 6, 1, 120);
-        SPEAR_VOLLEY_COOLDOWN = b.comment("Seconds before the Shard Volley can be used again.").defineInRange("spearVolleyCooldown", 7, 1, 120);
+        SPEAR_DASH_COOLDOWN = b.comment("Seconds before the Void Dash can be used again.").defineInRange("spearDashCooldown", 6, 1, SpearReady.MAX_ABILITY_COOLDOWN_SECONDS);
+        SPEAR_VOLLEY_COOLDOWN = b.comment("Seconds before the Shard Volley can be used again.").defineInRange("spearVolleyCooldown", 7, 1, SpearReady.MAX_ABILITY_COOLDOWN_SECONDS);
         SPEAR_CHAIN_COOLDOWN = b.comment("Seconds before the Void Chain can be used again (it is 2 seconds after a miss).")
-                .defineInRange("spearChainCooldown", 8, 1, 120);
-        SPEAR_SLAM_COOLDOWN = b.comment("Seconds before the Sky Slam can be used again.").defineInRange("spearSlamCooldown", 12, 1, 120);
+                .defineInRange("spearChainCooldown", 8, 1, SpearReady.MAX_ABILITY_COOLDOWN_SECONDS);
+        SPEAR_SLAM_COOLDOWN = b.comment("Seconds before the Sky Slam can be used again.").defineInRange("spearSlamCooldown", 12, 1, SpearReady.MAX_ABILITY_COOLDOWN_SECONDS);
         SPEAR_PVP_SCALE = b.comment("The factor on every spear ability's damage against another player (0.7 = 30 percent less).")
                 .defineInRange("spearPvpScale", 0.7, 0.0, 2.0);
         SPEAR_RECALL_DISTANCE = b.comment("A spear lying forgotten comes back to its holder once he is this many blocks away (0 = never).")
@@ -262,7 +263,7 @@ public final class WakingConfig {
         SPEAR_ELEMENT_STRAIN_SCALE = b.comment("The factor on the Strain an element adds against bosses, colossi and the Titan.")
                 .defineInRange("spearElementStrainScale", 1.0, 0.0, 2.0);
         SPEAR_DUAL_COOLDOWN_SECONDS = b.comment("Seconds added to an ability's cooldown when it carries two elements.")
-                .defineInRange("spearDualCooldownSeconds", 2, 0, 10);
+                .defineInRange("spearDualCooldownSeconds", 2, 0, SpearReady.MAX_DUAL_SURCHARGE_SECONDS);
         SPEAR_ELEMENT_HOLD_IMMUNITY_SECONDS = b.comment("Seconds a target ignores the next root or freeze after one ends.")
                 .defineInRange("spearElementHoldImmunitySeconds", 4, 0, 20);
         b.pop();

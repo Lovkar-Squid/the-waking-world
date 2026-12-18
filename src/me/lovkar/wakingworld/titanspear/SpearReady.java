@@ -22,8 +22,15 @@ import java.util.List;
 public record SpearReady(List<Long> readyAt, long lockUntil) {
     /** Every ability adds this global lock. */
     public static final int LOCK_TICKS = 10;
-    /** The longest cooldown the config allows (120 s): a stamp further ahead than this is from another clock and counts as expired. */
-    public static final long MAX_COOLDOWN_TICKS = 120L * 20L;
+    /** The largest cooldown, in seconds, the config allows for any one ability (the maximum of every {@code spear*Cooldown} key). */
+    public static final int MAX_ABILITY_COOLDOWN_SECONDS = 120;
+    /** The largest surcharge, in seconds, the config allows for an ability carrying two elements ({@code spearDualCooldownSeconds}). */
+    public static final int MAX_DUAL_SURCHARGE_SECONDS = 10;
+    /**
+     * The longest cooldown the config allows, a two-element ability at both maxima (120 + 10 s): a stamp further ahead than this
+     * is from another clock and counts as expired. The config's ranges are built from the two constants above, so they stay in step.
+     */
+    public static final long MAX_COOLDOWN_TICKS = (MAX_ABILITY_COOLDOWN_SECONDS + MAX_DUAL_SURCHARGE_SECONDS) * 20L;
 
     public static final SpearReady NONE = new SpearReady(List.of(), 0L);
 

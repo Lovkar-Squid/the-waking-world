@@ -906,6 +906,22 @@ public class HeadlessCheck {
         if (ready.withReadyAt(rift, now + 1_000_000L).remaining(rift, now) != 0 || ready.withLock(now + 1_000L).lockLeft(now) != 0) {
             throw new IllegalStateException("a stamp from another clock must count as expired");
         }
+        // the edge: the largest legal cooldown (a two-element Slam at both config maxima, 120 + 10 s) still cools to its last tick;
+        // one tick beyond it is from another clock
+        var slam = me.lovkar.wakingworld.titanspear.Ability.SLAM;
+        long maxTicks = me.lovkar.wakingworld.titanspear.SpearReady.MAX_COOLDOWN_TICKS;
+        int longest = me.lovkar.wakingworld.titanspear.sigil.ElementTable.dualCooldownTicks(0b11,
+                me.lovkar.wakingworld.titanspear.SpearReady.MAX_ABILITY_COOLDOWN_SECONDS * 20, me.lovkar.wakingworld.titanspear.SpearReady.MAX_DUAL_SURCHARGE_SECONDS);
+        var atMax = ready.used(slam, now, longest);
+        if (longest != 2600 || maxTicks != 2600 || atMax.remaining(slam, now) != 2600 || atMax.remaining(slam, now + 11) != 2589
+                || atMax.check(slam, now + 11) != me.lovkar.wakingworld.titanspear.SpearReady.Check.COOLING
+                || atMax.remaining(slam, now + 2599) != 1 || atMax.check(slam, now + 2600) != me.lovkar.wakingworld.titanspear.SpearReady.Check.OK) {
+            throw new IllegalStateException("the longest legal cooldown (" + longest + " ticks) must cool to its end, MAX_COOLDOWN_TICKS " + maxTicks
+                    + ", left after 11 ticks " + atMax.remaining(slam, now + 11));
+        }
+        if (ready.withReadyAt(slam, now + maxTicks + 1).remaining(slam, now) != 0) {
+            throw new IllegalStateException("a stamp one tick beyond the longest legal cooldown must count as expired");
+        }
         if (new me.lovkar.wakingworld.titanspear.SpearReady(java.util.List.of(5L, 6L, 7L, 8L, 9L, 10L, 11L), 3L).readyAt().size() != 5
                 || new me.lovkar.wakingworld.titanspear.SpearReady(java.util.List.of(5L), 3L).readyAt(me.lovkar.wakingworld.titanspear.Ability.SLAM) != 0) {
             throw new IllegalStateException("a list of the wrong length must be made five long");
