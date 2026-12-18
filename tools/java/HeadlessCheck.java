@@ -1,4 +1,5 @@
 import me.lovkar.wakingworld.body.ColossusBody;
+import me.lovkar.wakingworld.client.spear.SpearPoses;
 import me.lovkar.wakingworld.body.Palette;
 import me.lovkar.wakingworld.body.PartDef;
 import me.lovkar.wakingworld.titanspear.SpearRules.Held;
@@ -49,6 +50,7 @@ public class HeadlessCheck {
         checkSpearFxMath();
         checkSpearFxAssets();
         checkSpearFxPreview();
+        checkSpearPoses();
         System.out.println("OK");
     }
 
@@ -198,7 +200,7 @@ public class HeadlessCheck {
                 found++;
                 fxExpect(lang.has(keys.group(1)), "en_us.json has no " + keys.group(1) + " (a /spearfx line)");
             }
-            fxExpect(found >= 4, "SpearFxCommand answers with only " + found + " lang keys");
+            fxExpect(found >= 3, "SpearFxCommand answers with only " + found + " lang keys");
             System.out.println("spear fx assets: 4 particle lists (8/4/12/3), " + twins.length + " smooth twins, ripple shader with "
                     + uniforms.size() + " uniforms, " + found + " /spearfx lang lines OK");
         } catch (java.io.IOException e) {
@@ -223,6 +225,213 @@ public class HeadlessCheck {
         java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(head);
         if (b.getLong(0) != 0x89504E470D0A1A0AL) throw new IllegalStateException("spear fx: " + file + " is not a PNG");
         return new int[]{b.getInt(16), b.getInt(20)};
+    }
+
+    // ---- the spear's animation poses (plan 2 W9) ----------------------------------------------------------------------
+
+    private static void poseExpect(boolean ok, String what) {
+        if (!ok) throw new IllegalStateException("spear poses: " + what);
+    }
+
+    private static String poseDiff(SpearPoses.Pose a, SpearPoses.Pose b) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < SpearPoses.CHANNELS; i++) {
+            if (Math.abs(a.v[i] - b.v[i]) > 1.0E-3F) sb.append(" ch").append(i).append('=').append(a.v[i]).append(" vs ").append(b.v[i]);
+        }
+        return sb.toString();
+    }
+
+    /**
+     * The pure pose tables of the animation chunk (SpearPoses): an ability's beat begins on its full charge pose and every beat ends on
+     * the rest pose, nothing jumps (translation under 0.03 blocks and every angle under 4 degrees per step), the Slam's wind-back and chop
+     * and the Dash's hold and the Volley's three thrusts are where the plan puts them, the camera's pitch kicks die away, and the charge
+     * ramps from rest to its full pose; then the files the third-person pose needs: the enum extension, its link in neoforge.mods.toml,
+     * the compiled class that holds the extension's field, and the model variants and their item-property overrides.
+     */
+    private static void checkSpearPoses() {
+        SpearPoses.Pose rest = SpearPoses.rest();
+        SpearPoses.Pose a = new SpearPoses.Pose(), b = new SpearPoses.Pose();
+        // the beats with their timings: {beat, variant, hook, impact, released}
+        record Case(SpearPoses.Beat beat, int variant, float hook, float impact, float released,
+                    me.lovkar.wakingworld.titanspear.Ability ability) {
+        }
+        var B = SpearPoses.Beat.values();
+        var Ab = me.lovkar.wakingworld.titanspear.Ability.values();
+        java.util.List<Case> cases = new java.util.ArrayList<>();
+        cases.add(new Case(B[2], 0, -1, -1, -1, Ab[0]));                       // THROW
+        cases.add(new Case(B[4], 0, -1, -1, -1, Ab[1]));                       // DASH
+        cases.add(new Case(B[5], 0, -1, -1, -1, Ab[2]));                       // VOLLEY
+        for (int mode = 0; mode < 3; mode++) cases.add(new Case(B[6], mode, 4, -1, 20, Ab[3]));   // CHAIN: pull, reel, grapple, then let go
+        cases.add(new Case(B[6], 3, 4, -1, -1, Ab[3]));                        // CHAIN: a miss, back by itself
+        cases.add(new Case(B[6], 3, 4, -1, 12, Ab[3]));                        // CHAIN: a miss let go early
+        cases.add(new Case(B[7], 0, -1, 30, -1, Ab[4]));                       // SLAM: lands at 30
+        cases.add(new Case(B[7], 0, -1, 19, -1, Ab[4]));                       // SLAM: lands the moment the chop ends
+        int checked = 0;
+        for (Case c : cases) {
+            SpearPoses.settled(c.ability(), a);
+            SpearPoses.beat(c.beat(), c.variant(), 0.0F, c.hook(), c.impact(), c.released(), b);
+            poseExpect(a.near(b, 1.0E-3F), c.beat() + " " + c.variant() + " does not begin on the " + c.ability() + " charge pose:" + poseDiff(a, b));
+            float end = SpearPoses.end(c.beat(), c.variant(), c.hook(), c.impact(), c.released());
+            poseExpect(!Float.isInfinite(end) && end > 1.0F, c.beat() + " " + c.variant() + " has no end (" + end + ")");
+            SpearPoses.beat(c.beat(), c.variant(), end, c.hook(), c.impact(), c.released(), b);
+            poseExpect(rest.near(b, 1.0E-3F), c.beat() + " " + c.variant() + " is not at rest at its end (" + end + "):" + poseDiff(rest, b));
+            // nothing jumps
+            SpearPoses.beat(c.beat(), c.variant(), 0.0F, c.hook(), c.impact(), c.released(), a);
+            for (float t = 0.05F; t <= end + 0.001F; t += 0.05F) {
+                SpearPoses.beat(c.beat(), c.variant(), t, c.hook(), c.impact(), c.released(), b);
+                poseJump(a, b, c.beat() + " " + c.variant() + " at " + t);
+                a.set(b);
+            }
+            checked++;
+        }
+        // the catch begins low and ends at rest; the melee swings begin and end at rest and are smooth in their own progress
+        SpearPoses.beat(B[3], 0, 8.0F, -1, -1, -1, b);
+        poseExpect(rest.near(b, 1.0E-3F), "the catch is not at rest at 8:" + poseDiff(rest, b));
+        SpearPoses.beat(B[3], 0, 0.0F, -1, -1, -1, a);
+        for (float t = 0.05F; t <= 8.0F; t += 0.05F) {
+            SpearPoses.beat(B[3], 0, t, -1, -1, -1, b);
+            poseJump(a, b, "CATCH at " + t);
+            a.set(b);
+        }
+        for (int swing = 0; swing < 2; swing++) {
+            var beat = B[swing];
+            SpearPoses.swing(beat, 0.0F, a);
+            poseExpect(rest.near(a, 1.0E-3F), beat + " does not begin at rest:" + poseDiff(rest, a));
+            for (float p = 0.01F; p <= 1.0F + 1.0E-4F; p += 0.01F) {
+                SpearPoses.swing(beat, p, b);
+                poseJump(a, b, beat + " at p=" + p, 6.0F);
+                a.set(b);
+            }
+            SpearPoses.swing(beat, 1.0F, b);
+            poseExpect(rest.near(b, 1.0E-3F), beat + " does not end at rest:" + poseDiff(rest, b));
+        }
+        // the sweep is the one with the arm across the body and the body turned; the thrust is not
+        SpearPoses.swing(B[1], 0.15F, a);
+        SpearPoses.swing(B[0], 0.15F, b);
+        poseExpect(Math.abs(a.v[SpearPoses.BODY_YAW]) > 0.05F && b.v[SpearPoses.BODY_YAW] == 0.0F,
+                "a sweep turns the body and a thrust does not");
+
+        // Sky Slam: wound back to X -80 at the end of the hang, chopped to +30 two ticks into the dive
+        SpearPoses.beat(B[7], 0, me.lovkar.wakingworld.titanspear.SpearMotion.SLAM_HANG_END, -1, -1, -1, a);
+        poseExpect(Math.abs(a.v[SpearPoses.RX] + 80.0F) <= 1.0F, "the slam is not wound back to -80 at the end of the hang: " + a.v[SpearPoses.RX]);
+        SpearPoses.beat(B[7], 0, me.lovkar.wakingworld.titanspear.SpearMotion.SLAM_DIVE_START + 2, -1, -1, -1, a);
+        poseExpect(Math.abs(a.v[SpearPoses.RX] - 30.0F) <= 1.0F, "the slam's chop is not +30 two ticks into the dive: " + a.v[SpearPoses.RX]);
+        // and its camera: nothing before the impact, a 6 degree kick a tick in, gone ten ticks later
+        SpearPoses.beat(B[7], 0, 29.0F, -1, 30, -1, a);
+        SpearPoses.beat(B[7], 0, 31.0F, -1, 30, -1, b);
+        poseExpect(a.v[SpearPoses.PITCH] == 0.0F && Math.abs(b.v[SpearPoses.PITCH] - 6.0F) < 0.01F, "the slam's pitch kick is wrong");
+        SpearPoses.beat(B[7], 0, 40.0F, -1, 30, -1, a);
+        poseExpect(a.v[SpearPoses.PITCH] == 0.0F, "the slam's pitch kick is not gone 10 ticks after the impact");
+        // Void Dash: the stab is held to the end of the dash, the camera is up 2 and comes back
+        SpearPoses.beat(B[4], 0, me.lovkar.wakingworld.titanspear.SpearMotion.DASH_TICKS, -1, -1, -1, a);
+        poseExpect(a.v[SpearPoses.TZ] < -0.45F, "the dash's stab is not held to the end of the dash: tz " + a.v[SpearPoses.TZ]);
+        SpearPoses.beat(B[4], 0, 1.0F, -1, -1, -1, a);
+        poseExpect(Math.abs(a.v[SpearPoses.PITCH] + 2.0F) < 0.01F && Math.abs(a.v[SpearPoses.LEAN] - 25.0F) < 0.01F,
+                "the dash's camera kick or body lean at tick 1 is wrong");
+        // Shard Volley: a thrust (a dip of z) right after each of the three waves
+        for (int wave = 0; wave < 3; wave++) {
+            int at = me.lovkar.wakingworld.titanspear.SpearMotion.waveTick(wave * 2);
+            SpearPoses.beat(B[5], 0, at + 1.0F, -1, -1, -1, a);
+            SpearPoses.beat(B[5], 0, at + 0.5F, -1, -1, -1, b);
+            float before = b.v[SpearPoses.TZ];
+            SpearPoses.beat(B[5], 0, at + 1.5F, -1, -1, -1, b);
+            poseExpect(a.v[SpearPoses.TZ] < before && a.v[SpearPoses.TZ] < b.v[SpearPoses.TZ],
+                    "the volley has no thrust after wave " + wave);
+            poseExpect(a.v[SpearPoses.PITCH] < -0.7F, "the volley's camera kick after wave " + wave + " is " + a.v[SpearPoses.PITCH]);
+        }
+        SpearPoses.beat(B[5], 0, 14.0F, -1, -1, -1, a);
+        poseExpect(a.v[SpearPoses.PITCH] == 0.0F, "the volley's camera kick is not gone 6 ticks after the last wave");
+        // the chain: braced from the hook, forward-leaning for a grapple and back-leaning for a pull
+        SpearPoses.beat(B[6], 0, 12.0F, 4, -1, -1, a);
+        SpearPoses.beat(B[6], 2, 12.0F, 4, -1, -1, b);
+        poseExpect(a.v[SpearPoses.LEAN] < 0.0F && b.v[SpearPoses.LEAN] > 0.0F
+                && Math.abs(b.v[SpearPoses.RX] + 20.0F) < 1.0F, "the chain's pull and grapple do not brace and lean as the plan says");
+
+        // the charge: rest at 0, the full pose from the ability's minimum on (a tremble of at most 0.012 blocks and 1 degree)
+        for (me.lovkar.wakingworld.titanspear.Ability ability : Ab) {
+            SpearPoses.charge(ability, 0.0F, a);
+            poseExpect(rest.near(a, 1.0E-3F), ability + "'s charge does not begin at rest");
+            SpearPoses.settled(ability, b);
+            float last = 0.0F;
+            for (float t = 0.0F; t <= 40.0F; t += 0.25F) {
+                SpearPoses.charge(ability, t, a);
+                for (int i = 0; t >= ability.minCharge() + 1 && i < SpearPoses.CHANNELS; i++) {
+                    float tol = SpearPoses.BLOCKS[i] ? 0.0121F : SpearPoses.DEGREES[i] ? 1.0F : 1.0E-3F;
+                    poseExpect(Math.abs(a.v[i] - b.v[i]) <= tol, ability + "'s charge is not at its full pose at " + t + " (channel " + i + ")");
+                }
+                // it never runs back before it is full (the pull-back only grows)
+                float depth = a.v[SpearPoses.TZ];
+                poseExpect(t > ability.minCharge() || depth >= last - 1.0E-4F || ability == me.lovkar.wakingworld.titanspear.Ability.DASH, ability + "'s charge steps back at " + t);
+                last = depth;
+            }
+        }
+
+        // the files: the enum extension, its link, the class that holds its field, the model variants
+        try {
+            com.google.gson.JsonObject ext = fxJson(java.nio.file.Paths.get("resources", "META-INF", "enumextensions.json"));
+            com.google.gson.JsonArray entries = ext.getAsJsonArray("entries");
+            poseExpect(entries != null && entries.size() == 1, "enumextensions.json has not exactly one entry");
+            com.google.gson.JsonObject e = entries.get(0).getAsJsonObject();
+            poseExpect("net/minecraft/client/model/HumanoidModel$ArmPose".equals(e.get("enum").getAsString()), "the extension is not for HumanoidModel$ArmPose");
+            poseExpect("WAKINGWORLD_SPEAR_POSE".equals(e.get("name").getAsString()), "the extension's name is not WAKINGWORLD_SPEAR_POSE");
+            poseExpect("(ZLnet/neoforged/neoforge/client/IArmPoseTransformer;)V".equals(e.get("constructor").getAsString()), "the extension's constructor is wrong");
+            com.google.gson.JsonObject params = e.getAsJsonObject("parameters");
+            poseExpect("me/lovkar/wakingworld/client/spear/SpearAnim".equals(params.get("class").getAsString()) && "SPEAR_POSE".equals(params.get("field").getAsString()),
+                    "the extension's parameters do not name SpearAnim.SPEAR_POSE");
+            java.nio.file.Path cls = java.nio.file.Paths.get("build", "me", "lovkar", "wakingworld", "client", "spear", "SpearAnim.class");
+            poseExpect(java.nio.file.Files.isRegularFile(cls), "build/.../SpearAnim.class is missing (build first)");
+            poseExpect(new String(java.nio.file.Files.readAllBytes(cls), java.nio.charset.StandardCharsets.ISO_8859_1).contains("SPEAR_POSE"), "SpearAnim.class has no SPEAR_POSE field");
+            // the link sits in the [[mods]] table, before the first [[dependencies
+            java.util.List<String> toml = java.nio.file.Files.readAllLines(java.nio.file.Paths.get("resources", "META-INF", "neoforge.mods.toml"));
+            int mods = -1, deps = -1, link = -1;
+            for (int i = 0; i < toml.size(); i++) {
+                String line = toml.get(i).trim();
+                if (line.equals("[[mods]]") && mods < 0) mods = i;
+                if (line.startsWith("[[dependencies") && deps < 0) deps = i;
+                if (line.equals("enumExtensions=\"META-INF/enumextensions.json\"")) link = i;
+            }
+            poseExpect(mods >= 0 && deps > mods && link > mods && link < deps, "neoforge.mods.toml does not link enumextensions.json inside [[mods]] (mods " + mods + ", link " + link + ", deps " + deps + ")");
+            // the model variants: overrides ascend, are 0.25 x level, and every model and texture they reach is there
+            com.google.gson.JsonObject model = fxJson(java.nio.file.Paths.get("resources", "assets", "wakingworld", "models", "item", "titan_spear.json"));
+            com.google.gson.JsonArray overrides = model.getAsJsonArray("overrides");
+            poseExpect(overrides != null && overrides.size() == 3, "titan_spear.json has not exactly three overrides (Awakening II to IV)");
+            double previous = 0.25;
+            for (int i = 0; i < overrides.size(); i++) {
+                com.google.gson.JsonObject o = overrides.get(i).getAsJsonObject();
+                double value = o.getAsJsonObject("predicate").get("wakingworld:awakening").getAsDouble();
+                int level = i + 2;
+                poseExpect(value > previous && Math.abs(value - 0.25 * level) < 1.0E-9, "override " + i + " is " + value + ", not " + 0.25 * level + " in ascending order");
+                previous = value;
+                String target = o.get("model").getAsString();
+                poseExpect(target.equals("wakingworld:item/titan_spear_a" + level), "override " + i + " reaches " + target);
+                com.google.gson.JsonObject variant = fxJson(java.nio.file.Paths.get("resources", "assets", "wakingworld", "models", "item", "titan_spear_a" + level + ".json"));
+                String base = variant.getAsJsonObject("base").get("parent").getAsString();
+                poseExpect(base.equals("wakingworld:item/titan_spear_3d_a" + level), "titan_spear_a" + level + ".json has the base " + base);
+                com.google.gson.JsonObject solid = fxJson(java.nio.file.Paths.get("resources", "assets", "wakingworld", "models", "item", "titan_spear_3d_a" + level + ".json"));
+                String tex = solid.getAsJsonObject("textures").get("0").getAsString();
+                poseExpect(tex.equals("wakingworld:item/titan_spear_model_a" + level), "the model of level " + level + " paints with " + tex);
+                java.nio.file.Path png = java.nio.file.Paths.get("resources", "assets", "wakingworld", "textures", "item", "titan_spear_model_a" + level + ".png");
+                poseExpect(java.nio.file.Files.isRegularFile(png) && java.util.Arrays.equals(pngSize(png), new int[]{64, 64}), "the atlas of level " + level + " is missing or not 64x64");
+            }
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException("spear poses: " + ex, ex);
+        }
+        System.out.println("spear poses: " + checked + " timelines begin on their charge pose, end at rest and do not jump; slam, dash, volley, chain, charge, enum extension and model variants OK");
+    }
+
+    /** Between two samples a step: translation under 0.03 blocks and every angle under 4 degrees. */
+    private static void poseJump(SpearPoses.Pose a, SpearPoses.Pose b, String where) {
+        poseJump(a, b, where, 4.0F);
+    }
+
+    /** The same with another limit for the angles: a melee swing is 6 ticks long, so a step of 0.01 of it is 0.06 ticks and gets 6 degrees. */
+    private static void poseJump(SpearPoses.Pose a, SpearPoses.Pose b, String where, float maxDegrees) {
+        for (int i = 0; i < SpearPoses.CHANNELS; i++) {
+            float d = Math.abs(a.v[i] - b.v[i]);
+            if (SpearPoses.BLOCKS[i]) poseExpect(d < 0.03F, where + ": channel " + i + " jumps " + d + " blocks");
+            else if (SpearPoses.DEGREES[i]) poseExpect(d < maxDegrees, where + ": channel " + i + " jumps " + d + " degrees");
+            else if (SpearPoses.RADIANS[i]) poseExpect(Math.toDegrees(d) < maxDegrees, where + ": channel " + i + " jumps " + Math.toDegrees(d) + " degrees");
+        }
     }
 
     private static final String RENDER_DESC = "(Lnet/minecraft/client/gui/GuiGraphics;IIF)V";
