@@ -1210,7 +1210,7 @@ public class SpearSigilsProbe {
         return false;
     }
 
-    private static final java.lang.reflect.Method ON_HIT_ENTITY = method(ThrownTitanSpear.class, "onHitEntity", ServerLevel.class, EntityHitResult.class);
+    private static final java.lang.reflect.Method ON_HIT_ENTITY = method(ThrownTitanSpear.class, "onHitEntity", ServerLevel.class, EntityHitResult.class, boolean.class);
 
     private static java.lang.reflect.Method method(final Class<?> type, final String name, final Class<?>... args) {
         try {
@@ -1231,7 +1231,7 @@ public class SpearSigilsProbe {
         final ThrownTitanSpear spear = new ThrownTitanSpear(level, a, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0);
         spear.setCast(cast);
         try {
-            ON_HIT_ENTITY.invoke(spear, level, new EntityHitResult(target));
+            ON_HIT_ENTITY.invoke(spear, level, new EntityHitResult(target), false);                // an impact no protection cancelled
         } finally {
             spear.setStack(ItemStack.EMPTY);
             spear.discard();

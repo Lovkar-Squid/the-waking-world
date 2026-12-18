@@ -84,12 +84,15 @@ public final class SpearTargets {
     }
 
     /**
-     * True when a hit on this entity must not land: it is (or is a part of) a living entity whose {@link #roleOf role} is
-     * {@link Role#NONE}. The thrown spear's direct hit flies through such an entity, so the "never hit" list holds for the
-     * whole Rift Throw and not only for its pull and burst. Anything that is not alive (a boat, an end crystal) is not on the
-     * list and may still be hit, as in round 1.
+     * True when a hit on this entity must not land: its type (or, for a part, its parent's type) is in {@link #SAFE}, whatever kind
+     * of entity it is, or it is (or is a part of) a living entity whose {@link #roleOf role} is {@link Role#NONE}. The thrown
+     * spear's direct hit flies through such an entity, so the "never hit" list holds for the whole Rift Throw and not only for its
+     * pull and burst. Anything else that is not alive (a boat, an end crystal) is not on the list and may still be hit, as in
+     * round 1.
      */
     public static boolean spared(Entity hit, Entity holder) {
+        if (hit.getType().is(SAFE)) return true;
+        if (hit instanceof PartEntity<?> part && part.getParent() != null && part.getParent().getType().is(SAFE)) return true;
         LivingEntity living = livingOf(hit);
         return living != null && roleOf(living, holder) == Role.NONE;
     }

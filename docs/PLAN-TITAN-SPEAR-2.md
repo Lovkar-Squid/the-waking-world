@@ -65,9 +65,13 @@ The server checks unlocks **in the ledger**, never on the stack, and writes to *
 - `titanspear/SpearTargets`, extracted from `ThrownTitanSpear.roleOf`, roles unchanged: candidates are `Enemy` mobs and mobs targeting the
   holder; BURST_ONLY (damaged, never moved): colossi, Ender Dragon, Wither, mage, `c:bosses`.
 - **Never hit**: the holder and his pets, villagers, traders, golems, kingdom humans, MineColonies citizens and visitors, allays, armour
-  stands, passive animals, players without PvP, the new empty entity tag `wakingworld:spear_safe`.
+  stands, passive animals, players without PvP, team mates the holder cannot harm (friendly fire off), the new empty entity tag
+  `wakingworld:spear_safe` (any entity type in it, alive or not: an item frame, a cart).
+- The Rift Throw's direct hit fires NeoForge's `ProjectileImpactEvent` like any projectile; a cancelled hit on an entity opens the rift
+  there with no blow (V1).
 - **Movement follows damage**: an ability moves an entity only if its `hurt` returned true that tick, so claims, colonies and the hub's
-  safe zone stop pulls too (the R1 rift pull is unchanged).
+  safe zone stop pulls too; the burst's push too (V1). The R1 rift pull is kept, but it skips an entity the burst could not hurt at all
+  (`isInvulnerableTo`, NeoForge's `EntityInvulnerabilityCheckEvent`) and the one this throw's direct hit was refused on.
 - All damage goes through `hurt` with the holder as causing entity. Colossi are hurt **through the main entity only**, never a core.
   **No block is changed**; fissures, debris and tears are client-only.
 - **Colossus parts**: a `PartEntity` hit (a `ColossusPart` met first by the dash path, the chain ray or the slam box) counts as its parent,

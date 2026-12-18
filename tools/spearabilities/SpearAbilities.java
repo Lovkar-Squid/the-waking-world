@@ -17,6 +17,7 @@ import me.lovkar.wakingworld.titanspear.WakingComponents;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.MinecraftServer;
@@ -31,21 +32,29 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.decoration.GlowItemFrame;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,7 +62,9 @@ import org.slf4j.LoggerFactory;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -70,6 +81,12 @@ import java.util.UUID;
  *   <li>an ownerless burst uses {@code void_rift_wild};</li>
  *   <li>the direct hit flies through what no ability may hit (a husk in the probe's {@code spear_safe} tag, a villager) and
  *       lands on the zombie behind them;</li>
+ *   <li>4c: it flies through an armour stand and an item frame in the probe's {@code spear_safe} tag (the tag holds for what is not
+ *       alive too), and a protection that cancels its {@code ProjectileImpactEvent} keeps a glow frame's item and a zombie's
+ *       health: the rift opens there with no blow; then a protection's refusals move nobody: a zombie the burst cannot hurt
+ *       ({@code EntityInvulnerabilityCheckEvent}) is neither pulled nor pushed, one whose damage is cancelled
+ *       ({@code LivingIncomingDamageEvent}) is not pushed, the zombie whose impact was cancelled is not pulled, and a control is
+ *       pulled, hurt and pushed;</li>
  *   <li>after 160 ticks the same stack can be used again.</li>
  * </ol>
  * The FakePlayer facts of the plan's common rules apply. Prints CHECK lines, then RESULT, then stops the server.
@@ -124,6 +141,17 @@ public class SpearAbilities {
     private Villager villager;
     private Zombie behind;
 
+    // 4c. the tag on what is not alive, and a protection's refusals
+    private ThrownTitanSpear frameThrow, refuseThrow;
+    private ArmorStand stand;
+    private ItemFrame safeFrame;
+    private GlowItemFrame cancelFrame;
+    private Zombie cancelled, guarded, refused, pulled;
+    private Vec3 cancelledAt, guardedAt, refusedAt, pulledAt, refusedBefore, pulledBefore;
+    private final Set<Integer> cancelIds = new HashSet<>();
+    private int impactSeen;
+    private int lastRt3 = -1;
+
     // the frame
     private ItemStack held;
     /** The game time of the last accepted change, the clock the 4-tick gap is kept in. */
@@ -139,8 +167,31 @@ public class SpearAbilities {
         add("owned throw and burst", this::ownedBurst);
         add("ownerless burst", this::wildBurst);
         add("direct hit", this::directHit);
+        add("4c frames", this::frames);
+        add("4c refusals", this::refusals);
         add("cooldown over", this::cooldownOver);
         NeoForge.EVENT_BUS.addListener(this::onTick);
+        NeoForge.EVENT_BUS.addListener(this::onImpact);
+        NeoForge.EVENT_BUS.addListener(this::onInvulnerable);
+        NeoForge.EVENT_BUS.addListener(this::onIncoming);
+    }
+
+    /** A protection mod's way with projectiles: the spear's impact on the entities this probe names is cancelled. */
+    private void onImpact(final ProjectileImpactEvent e) {
+        if (e.getProjectile() instanceof ThrownTitanSpear && e.getRayTraceResult() instanceof EntityHitResult hit && cancelIds.contains(hit.getEntity().getId())) {
+            impactSeen++;
+            e.setCanceled(true);
+        }
+    }
+
+    /** A protection that says ahead of any blow that an entity cannot be hurt. */
+    private void onInvulnerable(final EntityInvulnerabilityCheckEvent e) {
+        if (guarded != null && e.getEntity() == guarded) e.setInvulnerable(true);
+    }
+
+    /** A protection that only refuses the blow itself, when it comes. */
+    private void onIncoming(final LivingIncomingDamageEvent e) {
+        if (refused != null && e.getEntity() == refused) e.setCanceled(true);
     }
 
     private void add(final String name, final Step step) {
@@ -672,6 +723,153 @@ public class SpearAbilities {
                 through.discard();
                 clearScrap();
                 return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // ---- 4c. the tag holds for what is not alive, and a cancelled impact is no blow -------------------------------------
+
+    private boolean frames(final ServerLevel level) throws Exception {
+        switch (ph) {
+            case 0 -> {
+                // in one line along +x at z0: an armour stand, an item frame (in this probe's spear_safe tag), a glow frame (not in it)
+                final double z0 = SZ + 8.8;
+                final int fz = SZ + 8;                                           // the frames hang on the north faces of blocks at fz + 1, beside the line
+                stand = EntityType.ARMOR_STAND.create(level);
+                stand.moveTo(SX + 3.5, FLOOR + 1, z0, 0F, 0F);
+                level.addFreshEntity(stand);
+                scrap.add(stand);
+                level.setBlock(new BlockPos(SX + 6, FLOOR + 2, fz + 1), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(SX + 10, FLOOR + 2, fz + 1), Blocks.STONE.defaultBlockState(), 3);
+                safeFrame = new ItemFrame(level, new BlockPos(SX + 6, FLOOR + 2, fz), Direction.NORTH);
+                safeFrame.setItem(new ItemStack(Items.DIAMOND), false);
+                level.addFreshEntity(safeFrame);
+                scrap.add(safeFrame);
+                cancelFrame = new GlowItemFrame(level, new BlockPos(SX + 10, FLOOR + 2, fz), Direction.NORTH);
+                cancelFrame.setItem(new ItemStack(Items.EMERALD), false);
+                level.addFreshEntity(cancelFrame);
+                scrap.add(cancelFrame);
+                cancelIds.add(cancelFrame.getId());
+                check("4c spared: the armour stand, and the item frame (not alive) in this probe's spear_safe tag; the glow frame is not",
+                        SpearTargets.spared(stand, a) && SpearTargets.spared(safeFrame, a) && !SpearTargets.spared(cancelFrame, a),
+                        "stand " + SpearTargets.spared(stand, a) + ", frame " + SpearTargets.spared(safeFrame, a) + ", glow frame " + SpearTargets.spared(cancelFrame, a));
+                frameThrow = new ThrownTitanSpear(level, a, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0);
+                frameThrow.moveTo(SX + 0.5, FLOOR + 2.5, z0, -90F, 0F);
+                frameThrow.setDeltaMovement(ThrownTitanSpear.SPEED, 0, 0);
+                level.addFreshEntity(frameThrow);
+                scrap.add(frameThrow);
+                impactSeen = 0;
+                ph = 1;
+            }
+            case 1 -> {
+                if (frameThrow.isRemoved()) throw new IllegalStateException("the spear vanished in flight");
+                if (frameThrow.state() == ThrownTitanSpear.State.FLYING) {
+                    if (n() > 60) throw new IllegalStateException("no hit: still flying");
+                    return false;
+                }
+                final Vec3 c = frameThrow.centre();
+                check("4c the direct hit flies through the armour stand and the item frame in spear_safe (the diamond stays); a protection cancels the impact on the glow frame: it saw the spear, the emerald stays, the rift opens there",
+                        stand.isAlive() && !stand.isRemoved() && safeFrame.isAlive() && safeFrame.getItem().is(Items.DIAMOND) && cancelFrame.isAlive()
+                                && cancelFrame.getItem().is(Items.EMERALD) && impactSeen >= 1 && Math.abs(c.x - cancelFrame.getX()) < 1.0,
+                        "stand " + stand.isAlive() + ", frame " + safeFrame.getItem() + ", glow frame " + cancelFrame.getItem() + ", impacts seen " + impactSeen
+                                + ", rift x " + round(c.x) + " (glow frame at " + round(cancelFrame.getX()) + ")");
+                frameThrow.setStack(ItemStack.EMPTY);
+                frameThrow.discard();
+                cancelIds.clear();
+                clearScrap();
+                level.setBlock(new BlockPos(SX + 6, FLOOR + 2, SZ + 9), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(new BlockPos(SX + 10, FLOOR + 2, SZ + 9), Blocks.AIR.defaultBlockState(), 3);
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    private boolean refusals(final ServerLevel level) throws Exception {
+        final double zb = SZ + 20.5;
+        switch (ph) {
+            case 0 -> {
+                // the spear's target, whose impact a protection cancels; one the burst cannot hurt (EntityInvulnerabilityCheckEvent),
+                // one whose damage is cancelled when it comes (LivingIncomingDamageEvent), and a control behind the target
+                cancelled = mob(level, EntityType.ZOMBIE, SX + 28.5, FLOOR + 1, zb);
+                guarded = mob(level, EntityType.ZOMBIE, SX + 28.5, FLOOR + 1, zb + 4.0);
+                refused = mob(level, EntityType.ZOMBIE, SX + 28.5, FLOOR + 1, zb - 3.0);
+                pulled = mob(level, EntityType.ZOMBIE, SX + 34.5, FLOOR + 1, zb);
+                for (Zombie z : List.of(cancelled, guarded, refused, pulled)) {
+                    z.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100);
+                    z.setHealth(100F);
+                }
+                cancelIds.add(cancelled.getId());
+                refuseThrow = new ThrownTitanSpear(level, a, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0);
+                refuseThrow.moveTo(SX + 20.5, FLOOR + 2.5, zb, -90F, 0F);
+                refuseThrow.setDeltaMovement(ThrownTitanSpear.SPEED, 0, 0);
+                level.addFreshEntity(refuseThrow);
+                scrap.add(refuseThrow);
+                impactSeen = 0;
+                lastRt3 = -1;
+                cancelledAt = null;
+                ph = 1;
+            }
+            case 1 -> {
+                if (refuseThrow.isRemoved()) throw new IllegalStateException("the spear vanished");
+                if (refuseThrow.state() != ThrownTitanSpear.State.RIFT) {
+                    if (n() > 100) throw new IllegalStateException("no rift: state " + refuseThrow.state());
+                    return false;
+                }
+                final int rt = refuseThrow.riftTick();
+                if (rt == lastRt3) return false;
+                lastRt3 = rt;
+                final Vec3 c = refuseThrow.centre();
+                if (cancelledAt == null) {
+                    check("4c a protection cancels the impact on a zombie: it saw the spear, the zombie took no blow, and the rift opened at it",
+                            impactSeen >= 1 && cancelled.getHealth() == cancelled.getMaxHealth() && Math.abs(c.x - cancelled.getX()) < 1.0,
+                            "impacts seen " + impactSeen + ", health " + round(cancelled.getHealth()) + ", rift x " + round(c.x) + " (zombie at " + round(cancelled.getX()) + ")");
+                    // the target and the control, 6 blocks either side: in the pull's reach (7), out of the burst's (5)
+                    cancelled.teleportTo(c.x - 6.0, FLOOR + 1.0, zb);
+                    pulled.teleportTo(c.x + 6.0, FLOOR + 1.0, zb);
+                    for (Zombie z : List.of(cancelled, guarded, refused, pulled)) z.setDeltaMovement(Vec3.ZERO);
+                    cancelledAt = cancelled.position();
+                    guardedAt = guarded.position();
+                    refusedAt = refused.position();
+                    pulledAt = pulled.position();
+                    return false;
+                }
+                if (rt == ThrownTitanSpear.RIFT_TICKS - 1) {
+                    refusedBefore = refused.position();
+                    pulledBefore = pulled.position();
+                    check("4c the pull: the control was drawn in; the zombie whose impact was cancelled and the one the burst cannot hurt were not moved",
+                            pulledBefore.distanceTo(pulledAt) > 1.0 && cancelled.position().distanceTo(cancelledAt) < 0.05 && guarded.position().distanceTo(guardedAt) < 0.05,
+                            "control moved " + round(pulledBefore.distanceTo(pulledAt)) + ", cancelled one " + round(cancelled.position().distanceTo(cancelledAt))
+                                    + ", invulnerable one " + round(guarded.position().distanceTo(guardedAt)) + ", damage-refused one (pulled as in R1) "
+                                    + round(refusedBefore.distanceTo(refusedAt)));
+                }
+                if (rt == ThrownTitanSpear.RIFT_TICKS + 2) {
+                    ThrownTitanSpear.BurstHit hp = null, hq = null, hr = null;
+                    for (ThrownTitanSpear.BurstHit h : refuseThrow.burstLog()) {
+                        if (h.id().equals(pulled.getUUID())) hp = h;
+                        if (h.id().equals(refused.getUUID())) hq = h;
+                        if (h.id().equals(guarded.getUUID())) hr = h;
+                    }
+                    check("4c the burst: the control was hurt and pushed; the one whose damage was refused and the one it cannot hurt took nothing and were not pushed; neither of these two moved after it",
+                            hp != null && hp.pushed() && pulled.getHealth() < pulled.getMaxHealth() && hq != null && !hq.pushed() && refused.getHealth() == refused.getMaxHealth()
+                                    && hr != null && !hr.pushed() && guarded.getHealth() == guarded.getMaxHealth() && guarded.position().distanceTo(guardedAt) < 0.05
+                                    && refused.position().distanceTo(refusedBefore) < 0.3,
+                            "control " + hp + " health " + round(pulled.getHealth()) + ", damage-refused " + hq + " health " + round(refused.getHealth()) + " moved after "
+                                    + round(refused.position().distanceTo(refusedBefore)) + ", invulnerable " + hr + " health " + round(guarded.getHealth())
+                                    + " moved " + round(guarded.position().distanceTo(guardedAt)));
+                    refuseThrow.setStack(ItemStack.EMPTY);
+                    refuseThrow.discard();
+                    cancelIds.clear();
+                    guarded = null;
+                    refused = null;
+                    clearScrap();
+                    return true;
+                }
             }
             default -> {
             }
