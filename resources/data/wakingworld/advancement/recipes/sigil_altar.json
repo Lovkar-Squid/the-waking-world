@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_void_sigil": { "conditions": { "items": [ { "items": "wakingworld:void_sigil" } ] }, "trigger": "minecraft:inventory_changed" },
+    "has_rune_stone": { "conditions": { "items": [ { "items": "wakingworld:rune_stone" } ] }, "trigger": "minecraft:inventory_changed" },
+    "has_rune_earth": { "conditions": { "items": [ { "items": "wakingworld:rune_earth" } ] }, "trigger": "minecraft:inventory_changed" },
+    "has_rune_sandstone": { "conditions": { "items": [ { "items": "wakingworld:rune_sandstone" } ] }, "trigger": "minecraft:inventory_changed" },
+    "has_rune_ice": { "conditions": { "items": [ { "items": "wakingworld:rune_ice" } ] }, "trigger": "minecraft:inventory_changed" },
+    "has_rune_prismarine": { "conditions": { "items": [ { "items": "wakingworld:rune_prismarine" } ] }, "trigger": "minecraft:inventory_changed" },
+    "has_rune_moss": { "conditions": { "items": [ { "items": "wakingworld:rune_moss" } ] }, "trigger": "minecraft:inventory_changed" },
+    "has_the_recipe": { "conditions": { "recipe": "wakingworld:sigil_altar" }, "trigger": "minecraft:recipe_unlocked" }
+  },
+  "requirements": [ [ "has_void_sigil", "has_rune_stone", "has_rune_earth", "has_rune_sandstone", "has_rune_ice", "has_rune_prismarine", "has_rune_moss", "has_the_recipe" ] ],
+  "rewards": { "recipes": [ "wakingworld:sigil_altar" ] }
+}
