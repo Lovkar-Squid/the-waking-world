@@ -1065,6 +1065,7 @@ public class SpearBound {
                         spearSlot(chest) >= 0 && countDirt(chest) == 0 && countDirt(hopper) == 2 && spearSlot(hopper) < 0,
                         "spear in the chest " + (spearSlot(chest) >= 0) + ", dirt left " + countDirt(chest) + ", dirt in the hopper " + countDirt(hopper)
                                 + ", spear in the hopper " + (spearSlot(hopper) >= 0));
+                if (spearSlot(chest) < 0) throw new IllegalStateException("the spear left the chest through the hopper");
                 // by hand out of the first chest, by hand into the second
                 ChestMenu menu = ChestMenu.threeRows(1, a.getInventory(), chest);
                 menu.quickMoveStack(a, spearSlot(chest));
@@ -1088,6 +1089,7 @@ public class SpearBound {
                         spearSlot(second) >= 0 && countDirt(second) == 0 && countDirt(cart) == 2 && spearSlot(cart) < 0,
                         "spear in the chest " + (spearSlot(second) >= 0) + ", dirt left " + countDirt(second) + ", dirt in the cart " + countDirt(cart)
                                 + ", spear in the cart " + (spearSlot(cart) >= 0));
+                if (spearSlot(second) < 0) throw new IllegalStateException("the spear left the second chest through the hopper minecart");
                 final ChestMenu menu = ChestMenu.threeRows(1, a.getInventory(), second);
                 menu.quickMoveStack(a, spearSlot(second));
                 menu.removed(a);
