@@ -100,6 +100,15 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   rests `spearTransferCooldown` (600 s) after each hand-over. Without Ink on the server (no hub, or singleplayer and LAN) only free
   hand-overs work. Offers live 60 seconds, one per giver and one for a receiver at a time; their ids are random; only the named receiver
   can answer. Every step is logged and the copy remembers its last 16 hand-overs (`/wakingworld titanspear history`).
+- **The spear's own effects.** A thrown spear leaves a void ribbon, its rift opens as a tear over a turning disc with three arms of
+  motes and bursts in a flash, a ring and (with `spearScreenDistortion`) a short ripple on the screen; Void Dash draws a jittering
+  teal bolt between a tear that snaps shut; Shard Volley's shards fly as real shards with lilac trails and flash where they hit; an
+  awakening raises a column and a ring with its own sound; a spear coming home opens a small tear by its holder; the hand-over rite
+  draws circles under both players, a thread between them and a ghost of the spear along it. A spear on the ground leans less, its
+  vein glows every two seconds and only its holder sees a faint beam over it. All of it follows the particle setting (half at
+  Decreased; no motes or sparks at Minimal). `/spearfx <rift|dash|volley|chain|slam|awaken|rite|all> [loop]` and `/spearfx stop`
+  preview the effects on your own screen only. New client key `spearSmoothGlow` (off): smooth flashes and glows instead of pixel steps.
+  Void Chain and Sky Slam keep their first look for now.
 
 ### Changed
 - The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight
