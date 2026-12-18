@@ -69,6 +69,12 @@ public final class WakingWorldClient {
             }
 
             @Override
+            public void handoverOpen(java.util.UUID target, String targetName, long suggested, boolean inkAvailable) {
+                net.minecraft.client.Minecraft.getInstance().setScreen(
+                        new me.lovkar.wakingworld.client.spear.HandoverScreen(target, targetName, suggested, inkAvailable));
+            }
+
+            @Override
             public void spearDash(net.minecraft.world.entity.player.Player player, Vec3 start, Vec3 dir, double length) {
                 me.lovkar.wakingworld.client.spear.SpearMotionClient.startDash(player, start, dir, length);
             }

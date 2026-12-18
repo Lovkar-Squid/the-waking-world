@@ -9,6 +9,7 @@ import me.lovkar.wakingworld.titanspear.SpearGuard;
 import me.lovkar.wakingworld.titanspear.SpearMark;
 import me.lovkar.wakingworld.titanspear.SpearPower;
 import me.lovkar.wakingworld.titanspear.SpearReady;
+import me.lovkar.wakingworld.titanspear.SpearRite;
 import me.lovkar.wakingworld.titanspear.SpearRules;
 import me.lovkar.wakingworld.titanspear.SpearState;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
@@ -29,6 +30,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -242,6 +244,29 @@ public class TitanSpearItem extends Item implements IItemExtension {
         }
         player.startUsingItem(hand);
         return InteractionResultHolder.consume(stack);
+    }
+
+    /**
+     * The hand-over (plan 2 section 9.1 step 1): its holder, sneaking, right-clicks another player with the working spear in his main
+     * hand. No power fires; the server runs the checks of an offer and opens the screen on his client. The client answers from the
+     * synced power mirror alone (it is the holder's own copy and not hollow), so that it does not wind up for a use the server
+     * consumed. Anyone else, an off-hand spear, a hollow one or a stack that is not a holder's own falls through to the ordinary use.
+     */
+    @Override
+    public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity target, InteractionHand hand) {
+        if (hand != InteractionHand.MAIN_HAND || !player.isShiftKeyDown() || !(target instanceof Player other) || other == player || hollow(stack)) {
+            return InteractionResult.PASS;
+        }
+        if (player.level().isClientSide) {
+            SpearPower power = stack.get(WakingComponents.TITAN_SPEAR_POWER.get());
+            boolean mine = power != null && power.holder().isPresent() && power.holder().get().equals(player.getUUID());
+            return mine ? InteractionResult.SUCCESS : InteractionResult.PASS;
+        }
+        if (!(player instanceof ServerPlayer giver) || !(other instanceof ServerPlayer receiver)) return InteractionResult.PASS;
+        var copy = TitanSpears.bound(stack, giver.server);
+        if (copy == null || !giver.getUUID().equals(copy.holder())) return InteractionResult.PASS;
+        SpearRite.open(giver, receiver, stack);
+        return InteractionResult.SUCCESS;
     }
 
     private static void refuseHollow(Level level, Player player) {

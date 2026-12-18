@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="wwspearrite"
+version="1.0.0"
+displayName="Waking World Titan's Void Spear test (the hand-over ritual)"
+description="Headless test: does a spear change hands only through the rite - free or for Ink, in front of its named receiver, within reach and with the spear still in the giver's hands - keep its level, power and enchantments, and never cost Ink without moving the spear or move it without the Ink?"
+[[dependencies.wwspearrite]]
+modId="wakingworld"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="SERVER"

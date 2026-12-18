@@ -34,6 +34,13 @@ public interface ClientHooks {
     }
 
     /**
+     * The hand-over screen (plan 2 section 9.1 step 3): the giver asked to hand the spear in his hand to {@code target}; the server
+     * suggests {@code suggested} Ink, and {@code inkAvailable} says whether there is Ink here at all. Real work: client/spear/HandoverScreen.
+     */
+    default void handoverOpen(java.util.UUID target, String targetName, long suggested, boolean inkAvailable) {
+    }
+
+    /**
      * The holder's own client starts a Void Dash (plan 2 section 2.4: motion is predicted, like vanilla's Riptide): {@code start} is
      * the middle of the body, {@code dir} the unit direction of the plan, {@code length} the blocks the world lets it go. The
      * real work is in client/spear/SpearMotionClient.

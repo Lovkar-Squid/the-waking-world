@@ -41,6 +41,8 @@ public final class SpearFallbackFx {
     private static final int VIOLET = Ability.CHAIN.accent();
     private static final int TITAN = Ability.SLAM.accent();
     private static final int WHITE = 0xFFFFFF;
+    /** A broken rite's ash: a dim grey violet. */
+    private static final int DUSK = 0x4A3F5C;
 
     private interface Fx {
         /** Advances one client tick; true when it is over. */
@@ -51,6 +53,7 @@ public final class SpearFallbackFx {
     private static DashFx dash;
     private static final Map<Integer, ChainFx> CHAINS = new HashMap<>();
     private static final Map<Integer, SlamFx> SLAMS = new HashMap<>();
+    private static final Map<Integer, RiteFx> RITES = new HashMap<>();
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(SpearFallbackFx::onClientTick);
@@ -63,6 +66,7 @@ public final class SpearFallbackFx {
             LIVE.clear();
             CHAINS.clear();
             SLAMS.clear();
+            RITES.clear();
             dash = null;
             return;
         }
@@ -71,6 +75,7 @@ public final class SpearFallbackFx {
         LIVE.removeIf(fx -> fx.tick(level, rand));
         CHAINS.values().removeIf(c -> !LIVE.contains(c));
         SLAMS.values().removeIf(c -> !LIVE.contains(c));
+        RITES.values().removeIf(c -> !LIVE.contains(c));
     }
 
     /** 1 at "All" particles, a half at "Decreased", 0 at "Minimal". */
@@ -452,6 +457,105 @@ public final class SpearFallbackFx {
                 level.addParticle(WakingParticles.ring(TITAN, (float) (radius / 3.0) * (1.0F - age / 12.0F)), at.x, at.y, at.z, 0.0, radius / 10.0, 0.0);
             }
             return ++age > 6;
+        }
+    }
+
+    // ---- the hand-over rite -------------------------------------------------------------------------------------
+
+    /**
+     * The rite begins (RITE_START: {@code entityId} = the giver, {@code ids[0]} = the receiver, {@code ticks[0]} = how long): a violet
+     * circle of embers at each one's feet, a thread of motes from the spear to the receiver and a ghost spear drifting along it, until the
+     * server's RITE_END. Everyone near sees it, both players too.
+     */
+    public static void rite(SpearFx fx) {
+        if (density() <= 0.0F || fx.ids().length < 1) return;
+        RiteFx old = RITES.remove(fx.entityId());
+        if (old != null) LIVE.remove(old);
+        RiteFx rite = new RiteFx(fx.entityId(), fx.ids()[0], fx.ticks().length > 0 ? fx.ticks()[0] : 60);
+        RITES.put(fx.entityId(), rite);
+        add(rite);
+    }
+
+    /**
+     * The rite is over (RITE_END: {@code a} = the receiver, {@code ticks[0]} = 1 when it was sealed, 0 when it broke): the thread goes
+     * out; a sealed one ends in a flash, a ring and a burst of sparks at the receiver, a broken one in a little grey ash (all our own sprites).
+     */
+    public static void riteEnd(SpearFx fx) {
+        RiteFx rite = RITES.remove(fx.entityId());
+        if (rite != null) LIVE.remove(rite);
+        if (density() <= 0.0F) return;
+        boolean sealed = fx.ticks().length > 0 && fx.ticks()[0] == 1;
+        add(new RiteEndFx(fx.a(), sealed, fx.seed()));
+    }
+
+    private static final class RiteFx implements Fx {
+        private final int giverId, receiverId, length;
+        private int age;
+
+        RiteFx(int giverId, int receiverId, int length) {
+            this.giverId = giverId;
+            this.receiverId = receiverId;
+            this.length = length;
+        }
+
+        @Override
+        public boolean tick(ClientLevel level, RandomSource rand) {
+            Entity giver = level.getEntity(giverId), receiver = level.getEntity(receiverId);
+            if (giver == null || receiver == null || age > length + 40) return true;     // a lost RITE_END ends it by itself
+            float d = density();
+            if (age % 8 == 0) {
+                for (Entity e : new Entity[]{giver, receiver}) {
+                    level.addParticle(WakingParticles.ring(VIOLET, 0.9F), e.getX(), e.getY() + 0.05, e.getZ(), 0.0, 0.0, 0.0);
+                }
+            }
+            Vec3 from = giver.position().add(0.0, giver.getBbHeight() * 0.6, 0.0);
+            Vec3 to = receiver.position().add(0.0, receiver.getBbHeight() * 0.6, 0.0);
+            int motes = Math.round(4 * d);
+            for (int i = 0; i < motes; i++) {
+                Vec3 at = from.lerp(to, rand.nextDouble()).add((rand.nextDouble() - 0.5) * 0.12, (rand.nextDouble() - 0.5) * 0.12, (rand.nextDouble() - 0.5) * 0.12);
+                level.addParticle(WakingParticles.ember(i % 2 == 0 ? LILAC : VIOLET, 0.3F), at.x, at.y, at.z, 0.0, 0.004, 0.0);
+            }
+            // the ghost spear: a bright spark that runs the thread, twice in the three seconds, with a short tail behind it
+            double u = (age % 30) / 30.0;
+            for (int k = 0; k < 3; k++) {
+                Vec3 at = from.lerp(to, Math.max(0.0, u - k * 0.03));
+                level.addParticle(WakingParticles.ember(WHITE, k == 0 ? 0.5F : 0.25F), at.x, at.y, at.z, 0.0, 0.0, 0.0);
+            }
+            age++;
+            return false;
+        }
+    }
+
+    private static final class RiteEndFx implements Fx {
+        private final Vec3 at;
+        private final boolean sealed;
+        private final long seed;
+
+        RiteEndFx(Vec3 at, boolean sealed, long seed) {
+            this.at = at;
+            this.sealed = sealed;
+            this.seed = seed;
+        }
+
+        @Override
+        public boolean tick(ClientLevel level, RandomSource rand) {
+            float d = density();
+            RandomSource shape = RandomSource.create(seed);
+            if (sealed) {
+                level.addParticle(WakingParticles.ember(WHITE, 1.6F), at.x, at.y + 1.0, at.z, 0.0, 0.0, 0.0);
+                level.addParticle(WakingParticles.ring(VIOLET, 1.4F), at.x, at.y + 0.05, at.z, 0.0, 0.0, 0.0);
+                for (int i = 0; i < Math.round(24 * d); i++) {
+                    double a = shape.nextDouble() * Math.PI * 2.0, s = 0.05 + shape.nextDouble() * 0.2;
+                    level.addParticle(WakingParticles.ember(i % 2 == 0 ? WHITE : LILAC, 0.35F), at.x, at.y + 1.0, at.z,
+                            Math.cos(a) * s, 0.02 + shape.nextDouble() * 0.1, Math.sin(a) * s);
+                }
+            } else {
+                for (int i = 0; i < Math.round(8 * d); i++) {
+                    level.addParticle(WakingParticles.ember(DUSK, 0.3F), at.x + (shape.nextDouble() - 0.5) * 0.6, at.y + 0.9 + shape.nextDouble() * 0.5, at.z + (shape.nextDouble() - 0.5) * 0.6,
+                            0.0, 0.02, 0.0);
+                }
+            }
+            return true;
         }
     }
 }

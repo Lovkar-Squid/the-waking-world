@@ -44,7 +44,148 @@ public class HeadlessCheck {
         checkSpearChainSlam();
         checkWheelMath();
         checkPendingPick();
+        checkSpearPrice();
+        checkScreenBackgrounds();
         System.out.println("OK");
+    }
+
+    private static final String RENDER_DESC = "(Lnet/minecraft/client/gui/GuiGraphics;IIF)V";
+
+    /**
+     * Every screen of the mod blurs and dims the world once a frame. Screen.render (1.21.1) calls renderBackground and then draws the
+     * widgets, so a render override that calls renderBackground itself and then super.render runs the blur and the dark gradient a second
+     * time, over everything it drew in between: the hand-over screen's panel and lines (plan 2 section 9.1 step 3) came out dimmed and
+     * blurred under sharp buttons. Read from the class files in the build, without loading them (no client classes in a headless run).
+     */
+    private static void checkScreenBackgrounds() {
+        String anchor = "me/lovkar/wakingworld/client/spear/HandoverScreen.class";
+        java.net.URL url = HeadlessCheck.class.getClassLoader().getResource(anchor);
+        if (url == null || !"file".equals(url.getProtocol())) throw new IllegalStateException("screen backgrounds: " + anchor + " is not in a build folder: " + url);
+        int screens = 0;
+        java.util.List<String> twice = new java.util.ArrayList<>();
+        try {
+            java.nio.file.Path root = java.nio.file.Paths.get(url.toURI()).getParent().getParent().getParent();      // .../me/lovkar/wakingworld
+            java.util.List<java.nio.file.Path> files;
+            try (var walk = java.nio.file.Files.walk(root)) {
+                files = walk.filter(p -> p.toString().endsWith(".class")).sorted().toList();
+            }
+            for (java.nio.file.Path file : files) {
+                int calls = renderCalls(java.nio.file.Files.readAllBytes(file), file.getFileName().toString());
+                if (calls < 0) continue;                                                     // no render(GuiGraphics, int, int, float) of its own
+                screens++;
+                if (calls == 3) twice.add(file.getFileName().toString());
+            }
+        } catch (java.io.IOException | java.net.URISyntaxException e) {
+            throw new IllegalStateException("screen backgrounds: " + e, e);
+        }
+        if (!twice.isEmpty()) throw new IllegalStateException("screen backgrounds: render calls renderBackground and then super.render (a second blur over the screen) in " + twice);
+        if (screens < 2) throw new IllegalStateException("screen backgrounds: only " + screens + " render methods found");
+        System.out.println("screen backgrounds: " + screens + " render methods, none blurs and dims the world twice");
+    }
+
+    /**
+     * What render(GuiGraphics, int, int, float) in one class file calls: -1 when the class has none, else bit 1 for renderBackground
+     * with the same arguments (on this or on super) and bit 2 for super.render (invokespecial).
+     */
+    private static int renderCalls(byte[] bytes, String name) {
+        java.nio.ByteBuffer in = java.nio.ByteBuffer.wrap(bytes);
+        if (in.getInt() != 0xCAFEBABE) throw new IllegalStateException(name + ": not a class file");
+        in.getInt();                                                                         // minor and major version
+        int count = in.getShort() & 0xFFFF;
+        String[] utf = new String[count];
+        int[][] ref = new int[count][];
+        for (int i = 1; i < count; i++) {
+            int tag = in.get() & 0xFF;
+            switch (tag) {
+                case 1 -> {
+                    byte[] s = new byte[in.getShort() & 0xFFFF];
+                    in.get(s);
+                    utf[i] = new String(s, java.nio.charset.StandardCharsets.UTF_8);
+                }
+                case 3, 4 -> in.getInt();
+                case 5, 6 -> {
+                    in.getLong();
+                    i++;
+                }
+                case 7, 8, 16, 19, 20 -> in.getShort();
+                case 9, 10, 11, 12, 17, 18 -> ref[i] = new int[]{in.getShort() & 0xFFFF, in.getShort() & 0xFFFF};
+                case 15 -> {
+                    in.get();
+                    in.getShort();
+                }
+                default -> throw new IllegalStateException(name + ": constant pool tag " + tag);
+            }
+        }
+        in.getShort();
+        in.getShort();
+        in.getShort();                                                                       // access, this, super
+        int interfaces = in.getShort() & 0xFFFF;
+        in.position(in.position() + 2 * interfaces);
+        int fields = in.getShort() & 0xFFFF;
+        for (int f = 0; f < fields; f++) {
+            in.position(in.position() + 6);
+            skipAttributes(in);
+        }
+        int methods = in.getShort() & 0xFFFF;
+        for (int m = 0; m < methods; m++) {
+            in.getShort();
+            String method = utf[in.getShort() & 0xFFFF] + utf[in.getShort() & 0xFFFF];
+            int attributes = in.getShort() & 0xFFFF;
+            for (int a = 0; a < attributes; a++) {
+                String attribute = utf[in.getShort() & 0xFFFF];
+                int length = in.getInt();
+                int end = in.position() + length;
+                if (attribute.equals("Code") && method.equals("render" + RENDER_DESC)) {
+                    in.getInt();                                                             // max stack, max locals
+                    int start = in.position() + 4;
+                    int stop = start + in.getInt();
+                    int calls = 0;
+                    for (int pc = start; pc < stop; ) {
+                        int op = bytes[pc] & 0xFF;
+                        if (op == 0xB6 || op == 0xB7) {                                      // invokevirtual, invokespecial
+                            int[] nat = ref[ref[((bytes[pc + 1] & 0xFF) << 8) | (bytes[pc + 2] & 0xFF)][1]];
+                            String called = utf[nat[0]] + utf[nat[1]];
+                            if (called.equals("renderBackground" + RENDER_DESC)) calls |= 1;
+                            if (op == 0xB7 && called.equals("render" + RENDER_DESC)) calls |= 2;
+                        }
+                        pc += opLength(bytes, pc, start);
+                    }
+                    return calls;
+                }
+                in.position(end);
+            }
+        }
+        return -1;
+    }
+
+    private static void skipAttributes(java.nio.ByteBuffer in) {
+        int attributes = in.getShort() & 0xFFFF;
+        for (int a = 0; a < attributes; a++) {
+            in.getShort();
+            int length = in.getInt();
+            in.position(in.position() + length);
+        }
+    }
+
+    /** The length of the JVM instruction at {@code pc} (JVMS 6.5), {@code start} being the first byte of the code. */
+    private static int opLength(byte[] code, int pc, int start) {
+        int op = code[pc] & 0xFF;
+        if (op == 0xAA || op == 0xAB) {                                                      // tableswitch, lookupswitch: padded to 4
+            int p = pc + 1 + ((4 - (pc + 1 - start) % 4) % 4);
+            java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(code);
+            if (op == 0xAA) {
+                int low = b.getInt(p + 4), high = b.getInt(p + 8);
+                return p - pc + 12 + 4 * (high - low + 1);
+            }
+            return p - pc + 8 + 8 * b.getInt(p + 4);
+        }
+        if (op == 0xC4) return (code[pc + 1] & 0xFF) == 0x84 ? 6 : 4;                         // wide
+        if (op == 0x10 || op == 0x12 || op >= 0x15 && op <= 0x19 || op >= 0x36 && op <= 0x3A || op == 0xA9 || op == 0xBC) return 2;
+        if (op == 0x11 || op == 0x13 || op == 0x14 || op == 0x84 || op >= 0x99 && op <= 0xA8 || op >= 0xB2 && op <= 0xB8
+                || op == 0xBB || op == 0xBD || op == 0xC0 || op == 0xC1 || op == 0xC6 || op == 0xC7) return 3;
+        if (op == 0xC5) return 4;
+        if (op == 0xB9 || op == 0xBA || op == 0xC8 || op == 0xC9) return 5;
+        return 1;
     }
 
     /**
@@ -346,6 +487,45 @@ public class HeadlessCheck {
             throw new IllegalStateException("angleDegrees or turnedAboutY is off");
         }
         System.out.println("spear motion: volley assignment for k = 0..5, waves 0/4/8, landing ticks, fan OK");
+    }
+
+    /**
+     * The hand-over's suggested price without a game (titanspear.SpearPrice, plan 2 section 9.3): the plan's own examples, the rounding to
+     * 50, the clamp to 0..100,000, a free copy's missing copy factor and the cap on the enchantment factor.
+     */
+    private static void checkSpearPrice() {
+        // base 800, cap 5: {abilities, number, enchantment levels, wanted}
+        int[][] cases = {{2, 5, 0, 800}, {2, 1, 0, 1000}, {3, 3, 0, 1350}, {5, 1, 0, 2500}, {5, 1, 10, 3500}};
+        for (int[] c : cases) {
+            int got = me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, c[0], c[1], 5, true, c[2]);
+            if (got != c[3]) throw new IllegalStateException("spear price a=" + c[0] + " n=" + c[1] + " e=" + c[2] + " is " + got + ", wanted " + c[3]);
+        }
+        // the enchantment factor stops at 40 % (10 levels): 40 levels cost no more
+        if (me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 5, 1, 5, true, 40) != 3500) throw new IllegalStateException("spear price: enchantment factor not capped");
+        // a free copy has no number factor: its price is the same whatever its number
+        int free = me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 7, 0, false, 0);
+        if (free != 800 || me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 1, 0, false, 0) != 800) throw new IllegalStateException("spear price: free copy " + free);
+        // rounding to the nearest 50 (a half goes up) and the clamp
+        long[] rounded = {0, 24, 25, 26, 74, 75, 1349, 1375};
+        long[] wanted = {0, 0, 50, 50, 50, 100, 1350, 1400};
+        for (int i = 0; i < rounded.length; i++) {
+            if (me.lovkar.wakingworld.titanspear.SpearPrice.round50(rounded[i]) != wanted[i]) {
+                throw new IllegalStateException("spear price: round50(" + rounded[i] + ") is " + me.lovkar.wakingworld.titanspear.SpearPrice.round50(rounded[i]));
+            }
+        }
+        if (me.lovkar.wakingworld.titanspear.SpearPrice.suggest(100000, 5, 1, 5, true, 10) != 100000
+                || me.lovkar.wakingworld.titanspear.SpearPrice.suggest(0, 5, 1, 5, true, 10) != 0
+                || me.lovkar.wakingworld.titanspear.SpearPrice.clamp(-5) != 0 || me.lovkar.wakingworld.titanspear.SpearPrice.clamp(1_000_000L) != 100000) {
+            throw new IllegalStateException("spear price: clamp");
+        }
+        // what a client may send: 0 to 100,000 and nothing else
+        if (!me.lovkar.wakingworld.titanspear.SpearPrice.valid(0) || !me.lovkar.wakingworld.titanspear.SpearPrice.valid(100000)
+                || me.lovkar.wakingworld.titanspear.SpearPrice.valid(-1) || me.lovkar.wakingworld.titanspear.SpearPrice.valid(100001)) {
+            throw new IllegalStateException("spear price: valid() range");
+        }
+        // cap 1 must not divide by zero
+        if (me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 1, 1, true, 0) != 800) throw new IllegalStateException("spear price: cap 1");
+        System.out.println("spear price: 800 / 1000 / 1350 / 2500 / 3500 as planned, round50, clamp, free copy, cap 1, valid() 0..100000");
     }
 
     /**
