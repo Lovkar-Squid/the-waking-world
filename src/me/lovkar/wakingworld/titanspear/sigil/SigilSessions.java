@@ -583,7 +583,8 @@ public final class SigilSessions {
         int socketed = copy == null ? 0 : copy.sigSocketed();
         int assign = copy == null ? 0 : copy.sigAssign();
         int unlocked = copy == null ? 0 : copy.unlocked();
-        WakingNet.sendSigilState(p, new WakingNet.SigilState(mode, socketed, assign, unlocked, calmLeft(p), altar));
+        int relics = copy == null ? 0 : copy.relics();
+        WakingNet.sendSigilState(p, new WakingNet.SigilState(mode, socketed, assign, unlocked, calmLeft(p), altar, relics));
     }
 
     // ---- events -------------------------------------------------------------------------------------------------------
