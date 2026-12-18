@@ -29,8 +29,9 @@ import java.util.List;
  * an effect on this client only, nothing is sent. Each is a made-up {@link SpearFx} at the crosshair (the block or entity hit,
  * else 12 blocks ahead) with a fixed seed, played through {@link SpearFxClient#play} as a preview; {@code rift} is a throw, a
  * rift and its burst and the way home with no spear entity at all. {@code all} plays them one after another, 3 seconds
- * apart; {@code loop} repeats every 3 seconds until {@code /spearfx stop}, a change of level or a disconnect. Void Chain and
- * Sky Slam still show the stand-in (plan 2 W9). No sounds: those are the server's.
+ * apart; {@code loop} repeats every 3 seconds until {@code /spearfx stop}, a change of level or a disconnect. {@code chain} is a
+ * grapple to the block under the crosshair, else a miss. No sounds: those are the server's. The hand and arm animations are not played
+ * here (they follow the real use of the spear).
  */
 public final class SpearFxCommand {
     private SpearFxCommand() {
@@ -40,7 +41,7 @@ public final class SpearFxCommand {
     private static final int GAP = 60;
     private static final long SEED = 0x5EA4F0L;
     private static final double AHEAD = 12.0, VOLLEY_PICK = 20.0;
-    private static final int RITE_TICKS = 60;
+    private static final int RITE_TICKS = 60, CHAIN_HOLD = 24;
 
     /** What is playing: an effect's name or "all", or null. */
     private static String current;
@@ -82,7 +83,6 @@ public final class SpearFxCommand {
         if (!repeat && !name.equals("all")) current = null;
         String key = repeat ? "commands.wakingworld.spearfx.looping" : "commands.wakingworld.spearfx.playing";
         source.sendSuccess(() -> Component.translatable(key, name), false);
-        if (name.equals("chain") || name.equals("slam")) source.sendSuccess(() -> Component.translatable("commands.wakingworld.spearfx.stand_in", name), false);
         return 1;
     }
 
@@ -125,7 +125,8 @@ public final class SpearFxCommand {
         switch (name) {
             case "rift" -> rift(p, hand, target);
             case "dash" -> {
-                Vec3 start = p.position();
+                // the plan's start is the middle of the body, as the server sends it
+                Vec3 start = p.position().add(0.0, p.getBbHeight() * 0.5, 0.0);
                 Vec3 to = new Vec3(target.x, Math.max(target.y, start.y), target.z).subtract(start);
                 double len = Math.min(to.length(), SpearMotion.DASH_RANGE);
                 Vec3 end = len < 1.0E-3 ? start : start.add(to.normalize().scale(len));
@@ -134,13 +135,17 @@ public final class SpearFxCommand {
             case "volley" -> SpearFxClient.play(volley(mc, p, hand, target), true);
             case "chain" -> {
                 int hookTick = Math.max(1, (int) Math.ceil(hand.distanceTo(target) / SpearMotion.CHAIN_SPEED));
-                SpearFxClient.play(new SpearFx(SpearFx.CHAIN_THROW, id, hand, target, new int[]{3, -1, 0}, new int[]{hookTick}, SEED), true);
-                later(hookTick + SpearMotion.MISS_RETRACT + 2, () -> SpearFxClient.play(SpearFx.of(SpearFx.CHAIN_END, id, target, target, SEED), true));
+                // a block under the crosshair is grappled to (hold it a second), anything else is a miss
+                boolean grapple = mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.BLOCK;
+                int mode = grapple ? 2 : 3;
+                SpearFxClient.play(new SpearFx(SpearFx.CHAIN_THROW, id, hand, target, new int[]{mode, -1, 0}, new int[]{hookTick}, SEED), true);
+                later(hookTick + (grapple ? CHAIN_HOLD : SpearMotion.MISS_RETRACT + 2),
+                        () -> SpearFxClient.play(SpearFx.of(SpearFx.CHAIN_END, id, target, target, SEED), true));
             }
             case "slam" -> {
                 SpearFxClient.play(SpearFx.of(SpearFx.SLAM_START, id, p.position(), p.position(), SEED), true);
                 later(SpearMotion.SLAM_DIVE_START + 3, () -> SpearFxClient.play(SpearFx.of(SpearFx.SLAM_IMPACT, id, target,
-                        new Vec3(SpearMotion.SLAM_RADIUS, 0.0, 8.0), SEED), true));
+                        new Vec3(SpearMotion.SLAM_RADIUS, 3.0, 12.0), SEED), true));
             }
             case "awaken" -> SpearFxClient.play(SpearFx.of(SpearFx.AWAKEN, -1, target, new Vec3(2.0, Ability.RIFT.accent(), 1.0), SEED), true);
             case "rite" -> {
