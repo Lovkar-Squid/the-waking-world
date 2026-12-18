@@ -1,5 +1,6 @@
 package me.lovkar.wakingworld.client.fx;
 
+import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.client.fx.effects.ArriveFx;
 import me.lovkar.wakingworld.client.fx.effects.AwakenFx;
 import me.lovkar.wakingworld.client.fx.effects.DashFx;
@@ -53,6 +54,7 @@ public final class SpearFxClient {
     private static final Map<Integer, RiteFx> RITES = new HashMap<>();
     private static DashFx ownDash;
     private static ClientLevel lastLevel;
+    private static boolean loggedFailure;
 
     public static void register(IEventBus modBus) {
         NeoForge.EVENT_BUS.addListener(SpearFxClient::onClientTick);
@@ -137,7 +139,12 @@ public final class SpearFxClient {
             if (!add(fx, ownSpear(spear))) return;
             SPEARS.put(spear.getId(), fx);
         }
-        fx.observe(spear);
+        try {
+            fx.observe(spear);
+        } catch (RuntimeException e) {
+            failed(fx.getClass().getSimpleName(), e);
+            remove(fx);
+        }
     }
 
     private static boolean ownSpear(ThrownTitanSpear spear) {
@@ -232,17 +239,36 @@ public final class SpearFxClient {
             clear();
         }
         if (level == null || mc.isPaused()) return;
-        SpearFxCommand.tick();
+        try {
+            SpearFxCommand.tick();
+        } catch (RuntimeException e) {
+            failed("/spearfx", e);
+            SpearFxCommand.stop();
+        }
         for (int i = 0; i < LIVE.size(); i++) {
             Fx fx = LIVE.get(i);
-            if (!fx.tick()) {
-                LIVE.remove(i--);
+            boolean on;
+            try {
+                on = fx.tick();
+            } catch (RuntimeException e) {
+                // one broken effect is dropped, not the game
+                failed(fx.getClass().getSimpleName(), e);
+                on = false;
+                fx.discard();
             }
+            if (!on) LIVE.remove(i--);
         }
         if (ownDash != null && !LIVE.contains(ownDash)) ownDash = null;
         SPEARS.values().removeIf(f -> !LIVE.contains(f));
         RITES.values().removeIf(f -> !LIVE.contains(f));
         ScreenFx.tick();
+    }
+
+    /** An effect (or a preview) that threw is dropped; the first such failure of a session is logged. */
+    private static void failed(String what, RuntimeException e) {
+        if (loggedFailure) return;
+        loggedFailure = true;
+        WakingWorld.LOGGER.error("A spear effect ({}) failed and was dropped; later failures are not logged", what, e);
     }
 
     private static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {

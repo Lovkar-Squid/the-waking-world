@@ -198,7 +198,8 @@ public final class VolleyFx extends Fx {
                 ra[n] = 1.0F;
                 n++;
             }
-            for (int i = 0; i < count && n < rx.length; i++, n++) {
+            // the newest point is where the head is going: it is drawn by the head itself
+            for (int i = n > 0 && count > 0 && born[0] == age ? 1 : 0; i < count && n < rx.length; i++, n++) {
                 rx[n] = tx[i];
                 ry[n] = ty[i];
                 rz[n] = tz[i];
