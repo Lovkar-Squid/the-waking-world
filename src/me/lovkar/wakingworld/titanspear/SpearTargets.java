@@ -38,8 +38,9 @@ import net.neoforged.neoforge.entity.PartEntity;
  *   <li>{@link Role#BURST_ONLY}: damaged, never moved - colossi, the Ender Dragon, the Wither, the mage and anything
  *       in {@code c:bosses};</li>
  *   <li>{@link Role#NONE}: never hit - the holder and his pets, villagers and traders, friendly golems, the kingdom's
- *       people, MineColonies citizens and visitors, allays, armour stands, passive animals, players without PvP, and
- *       every entity type in the tag {@code wakingworld:spear_safe} (empty here; another mod or a pack may fill it).</li>
+ *       people, MineColonies citizens and visitors, allays, armour stands, passive animals, players without PvP, team
+ *       mates the thrower cannot harm (friendly fire off), and every entity type in the tag {@code wakingworld:spear_safe}
+ *       (empty here; another mod or a pack may fill it).</li>
  * </ul>
  */
 public final class SpearTargets {
@@ -73,6 +74,8 @@ public final class SpearTargets {
         if (e instanceof Player player) {
             if (!WakingConfig.spearRiftHitsPlayers() || player.isCreative() || e.level().getServer() == null
                     || !e.level().getServer().isPvpAllowed()) return Role.NONE;
+            // a team mate the thrower cannot harm (friendly fire off) is an ally: never hit, never pulled, and Grove may heal him
+            if (thrower instanceof Player tp && !tp.canHarmPlayer(player)) return Role.NONE;
             return Role.PULL;
         }
         if (e instanceof Enemy) return Role.PULL;

@@ -165,8 +165,13 @@ public final class ElementStatuses {
         return true;
     }
 
-    /** Stone's Cracked: {@code holder}'s spear hits take more on {@code target} for {@code seconds}. */
+    /**
+     * Stone's Cracked: {@code holder}'s spear hits take more on {@code target} for {@code seconds}. Never on a target that is dead or
+     * gone: the hit that killed it has already cleared its statuses on death, and a player keeps his id through a respawn, so a crack
+     * put on afterwards would wait for him.
+     */
     public static void crack(LivingEntity target, UUID holder, double seconds) {
+        if (target.isRemoved() || !target.isAlive()) return;
         CRACKED.put(new CrackKey(target.getUUID(), holder), now(target) + Math.round(seconds * 20.0));
     }
 
