@@ -33,6 +33,10 @@ import net.minecraft.world.phys.Vec3;
  * Sand's cloud at the Rift's burst and its trail behind the Dash are only the look: they dust nobody (the server dusts only the mobs the
  * ability hit; owner answer of 18 Dec 2026). The soft textures go through {@link SpearRenderTypes#glow}, so {@code spearSmoothGlow} picks
  * their flavour (pixel by default); every mote is made here, none through the particle engine, and the particle setting scales their number.</p>
+ *
+ * <p>The element's rim on round 2's own violet cores (the Rift's tear, ribbon and burst ring, the Dash's bolt and tear, the Volley's trails, the
+ * Chain's hook and contact tear, the Slam's impact ring) is not drawn here: each of those effects calls {@link ElementRim}. This class is the
+ * extra layer beside them, and {@code spearElementHalos} switches its glows and rings off.</p>
  */
 public final class ElementFx {
     private ElementFx() {

@@ -135,13 +135,15 @@ public final class DashFx extends Fx {
                 for (int i = 0; i <= n; i++) pa[i] = alpha * 0.45F;
                 draw.ribbon(FxRenderer.ADDITIVE, BOLT, px, py, pz, pu, pa, n + 1, GLOW, v[0], v[1], TEAL);
                 if (elements != 0) {
-                    // the element's rim along the bolt (head half, tail half): its U tiles along the length, one tile per four widths
-                    float tiles = (float) (start.distanceTo(end) / (GLOW * 4.0));
+                    // the element's rim along the bolt (start half, end half), on its core's width (0.5): the lightning the beam texture draws is far
+                    // narrower than its 1.2 glow quad, and a rim out at the glow's edge would float beside it. Its U tiles along the length, one
+                    // tile per four widths
+                    float tiles = (float) (start.distanceTo(end) / (CORE * 4.0));
                     for (int i = 0; i <= n; i++) {
                         pa[i] = alpha;
                         pu[i] = (float) (i / (double) n) * tiles;
                     }
-                    ElementRim.ribbon(draw, elements, px, py, pz, pu, pa, n + 1, GLOW, ElementRim.ALPHA);
+                    ElementRim.ribbon(draw, elements, px, py, pz, pu, pa, n + 1, CORE, ElementRim.ALPHA);
                 }
             }
         }

@@ -107,7 +107,7 @@ repo). Nobody on the build side can listen: they are unreviewed.
 
 Painted by `tools/textures/sigil_fx.py` (`python -P`, fixed seeds; the glyphs are `tools/textures/sigil_glyphs.py`'s, asserted equal to its raster).
 Every asset is **draft** until the owner's look and sound review. **The glows are pixel** (owner answer of 18 Dec 2026): hard 16-px-style art, binary
-alpha, ramp-quantised; the two soft textures (`spiral_ribbon`, `dust_sheet`) also have a `_smooth` twin that the client picks with `spearSmoothGlow` (off
+alpha, ramp-quantised; the two soft textures (`spiral_ribbon`, `dust_sheet`) and the four rim textures (below) also have a `_smooth` twin that the client picks with `spearSmoothGlow` (off
 by default), through `SpearRenderTypes.glow`, the way round 2's glows work. World effects are greyscale (r = g = b) and tinted additively with the
 element's colour; the screen's glyphs, sockets and slots carry the element's own 8-step ramp (void to near white, step 5 = the `Rites.color`; hue within 8
 degrees of it, the six colours 25 delta E apart, Sea greener than the Dash teal: all asserted).
@@ -115,7 +115,7 @@ degrees of it, the six colours 25 delta E apart, Sea greener than the Dash teal:
 `python -P tools/textures/sigil_fx.py` writes the textures and `tools/out/sigil_fx_sheet.png` (every asset on one sheet); `--shots <dir>` also writes the
 look sheets that stand in for a look in the game: `docs/screenshots/sigils/` has the screen laid out from the numbers the client uses in its three
 states (nothing bound, two bound with one carried, a refusal), the rite at six moments (a stand-in drawn from the same textures, not the renderer),
-the elements' motes and decals as a GIF, and the bind panel for all six elements (`sigil-confirm-*.png`). The screen's and the panel's text is drawn
+the elements' motes and decals as a GIF (`sigil-motes-*.gif`), the five round-2 effects with and without the element rims as another (`sigil-elements-*.gif`, see below), and the bind panel for all six elements (`sigil-confirm-*.png`). The screen's and the panel's text is drawn
 in the game's own font (the vanilla glyph sheet read from the local `libs/mc-extra.jar`, measured and wrapped the way the game does), so a line that
 would not fit shows there; Pillow's font hid a cut-off bind question once. HeadlessCheck splits the six bind questions with the same glyph widths.
 Nobody has seen them in the game yet; the in-game look check is the orchestrator's, in a "... TEST" world.
@@ -129,11 +129,46 @@ Nobody has seen them in the game yet; the in-game look check is the orchestrator
 | `fx/spear/sigil/sigil_ring` | 256x256 | the rite's circle: six empty glyph stations at the cups' angles (30, 90, ... degrees), turned with the altar's facing | draft |
 | `fx/spear/sigil/spiral_ribbon` (+ `_smooth`) | 64x16 | the draw path and Sea's arcs (tiles in U) | draft |
 | `fx/spear/sigil/motes` | 64x96 | rows: chip, crumb, grain + glint, flake, droplet + bubble, leaf; 4 frames of 16x16 | draft |
-| `fx/spear/sigil/decals` | 192x32 | crack, root, dust, frost, ripple, vine as ground decals (cells: root, frost, crack, ripple, dust, vine) | draft |
+| `fx/spear/sigil/decals` | 192x32 | six ground decals in cell order root, frost, crack, ripple, dust, vine (`DECAL_CELL` in `ElementFx` and `sigil_fx.py` maps the elements in `Rites.LANDS` order, Stone crack, Earth root, Sand dust, Ice frost, Sea ripple, Grove vine, onto them) | draft |
 | `fx/spear/sigil/dust_sheet` (+ `_smooth`), `shatter_ring` | 64x32 (2 frames), 64x64 | Sand's low dust cloud (look only: it dusts nobody), Ice's shatter ring | draft |
+| `fx/spear/sigil/rim_ribbon` (+ `_smooth`) | 32x16 | the rim along a ribbon's two edges (tiles in U): a dim line outside, a hot one inside it, a few sparks, the middle clear | draft |
+| `fx/spear/sigil/rim_tear` (+ `_smooth`) | 640x144 | the outline of `rift_tear`'s eight frames, each 64x128 on an 80x144 canvas (8 px all round) | draft |
+| `fx/spear/sigil/rim_ring` (+ `_smooth`) | 608x152 | the outer outline of `shock_ring`'s four frames (128x128 on 152x152; the hole and the debris left out) | draft |
+| `fx/spear/sigil/rim_hook` (+ `_smooth`) | 40x40 | the outline of `hook` (32x32 on 40x40) | draft |
 | `item/titan_spear_inlay` | 8x8 | the grey chip the six inlays of the held spear model are made of (tint indices 2-7, dim when the element is not bound) | draft |
 
 Reused from round 2: `flash`, `glow_soft`, `column`, `shock_ring`, `vignette_void`, `lock` and the five ability icons.
+
+### Element rims on round 2's violet cores (W11R)
+
+Plan 7: "element as the outer rim of the violet core (two-tone for two)". The element layer of W11 laid its colours beside round 2's effects and left
+the violet cores as they were; now each core also gets a **rim** in the element colour, drawn by `client/spear/ElementRim` as one more additive
+layer on top of the core, read from the cast's elements (`SpearFx.elementsOf(seed)`; the holder's own predicted Dash and the thrown spear's Rift
+read them from the stack). **One rule for all five effects:** one element = the whole rim in its colour (`Rites.color`); two = the rim is
+**split in halves**, the lower element's colour on the first and the other on the second. A ribbon splits by its length (the head half, then the
+tail half; the Dash from its start to its end), a tear, a hook and a ring by its texture (left half, right half; a ring turns, so its halves turn
+with it). Mask 0 draws no rim layer at all: the round-2 draw path is untouched.
+
+| Effect | Core | Rim |
+|---|---|---|
+| Rift Throw | the ribbon's violet edge (0.56 wide), the tear (1.12 x 1.04 glow copy), the burst ring (decal) | `rim_ribbon` 1.3x the violet's width; `rim_tear` round the glow copy; `rim_ring` on the burst ring |
+| Void Dash | the bolt (core 0.5 wide in a 1.2 glow) and the tear at the start | `rim_ribbon` 1.3x the core's width (the beam's lightning is far narrower than its glow quad); `rim_tear` round the glow copy |
+| Shard Volley | each shard's lilac trail (0.15 wide) | `rim_ribbon` 1.3x the trail's width |
+| Void Chain | the hook's head (two crossed quads) and the contact tear | `rim_hook` on both quads; `rim_tear` round the glow copy |
+| Sky Slam | the impact ring (decal) | `rim_ring` on the outer ring |
+
+The outline textures are cut from the round-2 textures' own silhouettes on a canvas a little larger (the `RIM_*_PAD` constants in `sigil_fx.py`),
+so `ElementRim` draws them with the core's own numbers times a fixed scale (80/64 and 144/128 for the tear, 152/128 for the ring, 40/32 for the
+hook; the ribbon band needs no canvas). They go through `SpearRenderTypes.glow`: hard pixel art by default and the smooth twin with
+`spearSmoothGlow`. Like the other second glow layers they are left out beyond 48 blocks.
+
+**`spearElementHalos`** (client, default on): W11's extra Cast halos (a glow at the place, the first six ticks) and the element-coloured rings at the
+Rift's burst and the Slam's impact. Off leaves only the rims, the ground decals (and Sand's dust, Ice's shatter ring), the motes and the marks over
+status targets, so the two looks can be compared in a "... TEST" world. The Cast layer's decals, motes and the marks are the same either way.
+
+`python -P tools/textures/sigil_fx.py --shots docs/screenshots/sigils --date <day>` also writes `sigil-elements-<day>.gif` (and `sigil-elements-frames-<day>.png`,
+its fourth step): the five effects, one per row, with no element, with one (Grove) and with two (Sand, then Grove), the extra halos on and off, flat
+stand-ins from the same textures and the client's numbers, not the renderer. The six elements' motes and decals as a GIF are `sigil-motes-<day>.gif`.
 
 ### Sigil sounds (W11)
 
