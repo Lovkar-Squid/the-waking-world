@@ -481,12 +481,20 @@ public final class ElementHooks {
         ServerPlayer holder = cast.holder;
         AABB area = new AABB(at, at).inflate(6.0);
         for (LivingEntity l : level.getEntitiesOfClass(LivingEntity.class, area)) {
-            if (l == holder || cast.tallies.containsKey(l.getId())) continue;
-            boolean ally = l instanceof Player p ? holder.isAlliedTo(p) || !level.getServer().isPvpAllowed()
-                    : l instanceof TamableAnimal pet && pet.isOwnedBy(holder);
-            if (!ally || SpearTargets.roleOf(l, holder) == Role.PULL) continue;
+            if (cast.tallies.containsKey(l.getId()) || !isAlly(holder, l)) continue;
             l.addEffect(new MobEffectInstance(MobEffects.REGENERATION, ticks, 0, true, true));
         }
+    }
+
+    /**
+     * Whom Grove helps (sigil plan 2, rule 8): a player on the holder's scoreboard team, or any player he cannot hurt (PvP off), and his tamed
+     * animals; never an entity the spear would hit (a {@code PULL} role), and never the holder himself.
+     */
+    public static boolean isAlly(ServerPlayer holder, LivingEntity other) {
+        if (other == holder) return false;
+        boolean ally = other instanceof Player p ? holder.isAlliedTo(p) || !holder.server.isPvpAllowed()
+                : other instanceof TamableAnimal pet && holder.getUUID().equals(pet.getOwnerUUID());
+        return ally && SpearTargets.roleOf(other, holder) != Role.PULL;
     }
 
     // ---- housekeeping ------------------------------------------------------------------------------------------------

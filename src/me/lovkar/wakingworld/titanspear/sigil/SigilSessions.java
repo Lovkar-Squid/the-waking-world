@@ -160,6 +160,17 @@ public final class SigilSessions {
         reachForTest = null;
     }
 
+    /** Test seam: forgets the request gaps and the pause after a broken ritual, so a probe can ask again at once. */
+    public static void forgetRequestsForTest() {
+        LAST_REQUEST.clear();
+        ABORT_UNTIL.clear();
+    }
+
+    /** Test seam: every holder is calm again. */
+    public static void forgetCalmForTest() {
+        CALM.clear();
+    }
+
     // ---- calm --------------------------------------------------------------------------------------------------
 
     /** Ticks left before the holder is calm enough to bind or move an element: {@code sigilCalmTicks} since he was hurt or used an ability. */
