@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="wwspearcharge"
+version="1.0.0"
+displayName="Waking World Titan's Void Spear test (round 3 charge core)"
+description="Headless test: does a release go by the holder's reconciled charge report, does the store forget what it should, do the round-3 cooldown fields, the relics and the over bit survive saves and sends?"
+[[dependencies.wwspearcharge]]
+modId="wakingworld"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="SERVER"
