@@ -69,6 +69,16 @@ public final class WakingWorldClient {
             }
 
             @Override
+            public void sigilState(me.lovkar.wakingworld.network.WakingNet.SigilState state) {
+                me.lovkar.wakingworld.client.spear.SigilScreen.onState(state);
+            }
+
+            @Override
+            public void openSigils(me.lovkar.wakingworld.network.WakingNet.SigilState state) {
+                net.minecraft.client.Minecraft.getInstance().setScreen(new me.lovkar.wakingworld.client.spear.SigilScreen(state));
+            }
+
+            @Override
             public void handoverOpen(java.util.UUID target, String targetName, long suggested, boolean inkAvailable) {
                 net.minecraft.client.Minecraft.getInstance().setScreen(
                         new me.lovkar.wakingworld.client.spear.HandoverScreen(target, targetName, suggested, inkAvailable));
@@ -205,6 +215,8 @@ public final class WakingWorldClient {
         TitanSpearClient.register(modBus);
         me.lovkar.wakingworld.client.spear.SpearKeys.register(modBus);
         me.lovkar.wakingworld.client.spear.SpearDecorator.register(modBus);
+        me.lovkar.wakingworld.client.spear.SigilHands.register();
+        me.lovkar.wakingworld.client.spear.SigilRiteFx.register();
         NeoForge.EVENT_BUS.addListener(WakingWorldClient::localPlayerTickStart);
         NeoForge.EVENT_BUS.addListener(WakingWorldClient::localPlayerTickEnd);
         NeoForge.EVENT_BUS.addListener(ScreenShake::clientTick);
@@ -259,6 +271,7 @@ public final class WakingWorldClient {
         event.registerEntityRenderer(WakingWorld.RUBBLE.get(), net.minecraft.client.renderer.entity.FallingBlockRenderer::new);
         event.registerBlockEntityRenderer(me.lovkar.wakingworld.ritual.WakingRitual.ALTAR_ENTITY.get(), AltarRenderer::new);
         event.registerBlockEntityRenderer(me.lovkar.wakingworld.mage.MageBlocks.RITE_STONE_ENTITY.get(), RiteStoneRenderer::new);
+        event.registerBlockEntityRenderer(me.lovkar.wakingworld.ritual.WakingRitual.SIGIL_ALTAR_ENTITY.get(), me.lovkar.wakingworld.client.spear.SigilAltarRenderer::new);
         event.registerEntityRenderer(WakingWorld.STONE_THRALL.get(), StoneThrallRenderer::new);
         event.registerEntityRenderer(WakingWorld.EMBER_WRAITH.get(), EmberWraithRenderer::new);
         event.registerEntityRenderer(WakingWorld.RUNE_SENTINEL.get(), RuneSentinelRenderer::new);

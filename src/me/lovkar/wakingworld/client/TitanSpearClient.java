@@ -3,6 +3,8 @@ package me.lovkar.wakingworld.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import me.lovkar.wakingworld.WakingSounds;
+import me.lovkar.wakingworld.WakingConfig;
+import me.lovkar.wakingworld.client.spear.ElementFx;
 import me.lovkar.wakingworld.client.spear.SpearAnim;
 import me.lovkar.wakingworld.client.spear.SpearCamera;
 import me.lovkar.wakingworld.client.spear.SpearPoses;
@@ -136,6 +138,9 @@ public final class TitanSpearClient {
                 if (mc.level.getEntity(fx.entityId()) instanceof Player) SpearAnim.start(fx.entityId(), Beat.CATCH, 0);
             }
             case SpearFx.ABORT -> me.lovkar.wakingworld.client.spear.SpearMotionClient.abort();
+            // the sigil ritual at an altar (SOCKET_START/END/ABORT) and the statuses a cast landed (ELEMENT_APPLY): for everyone near, the holder too
+            case SpearFx.SOCKET_START, SpearFx.SOCKET_END, SpearFx.SOCKET_ABORT, SpearFx.ELEMENT_APPLY ->
+                    me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
             // AWAKEN, RITE_START, RITE_END: for everyone
             default -> me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
         }
@@ -223,6 +228,7 @@ public final class TitanSpearClient {
      * dropped, framed - keeps the vein as painted (and the flat inventory icon has no tinted face at all).
      */
     private static int veinColor(ItemStack stack, int tintIndex) {
+        if (tintIndex >= INLAY_TINT && tintIndex < INLAY_TINT + 6) return inlayColour(stack, tintIndex - INLAY_TINT);
         if (tintIndex != SpearPoses.VEIN_TINT) return -1;
         try {
             Minecraft mc = Minecraft.getInstance();
@@ -244,6 +250,22 @@ public final class TitanSpearClient {
             // never break the frame for a colour
         }
         return -1;
+    }
+
+    /** The tint index of the first of the six element inlays of the held models (Stone; the rest follow in {@code Rites.LANDS} order). */
+    public static final int INLAY_TINT = 2;
+
+    /**
+     * The tint of one of the six inlays set into the spear's shaft (sigil plan 7): the element's colour when the spear carries it, else the same colour
+     * at a fifth of its value (an unlit mark), read from the synced sigils component; a spear without sigils has six dark marks. The inlay texture is
+     * grey, so the multiply gives exactly this colour.
+     */
+    private static int inlayColour(ItemStack stack, int element) {
+        int colour = ElementFx.colour(element);
+        me.lovkar.wakingworld.titanspear.sigil.SpearSigils sigils = stack.getOrDefault(WakingComponents.TITAN_SPEAR_SIGILS.get(), me.lovkar.wakingworld.titanspear.sigil.SpearSigils.NONE);
+        if (sigils.has(element) && WakingConfig.spearElementGlyphs()) return 0xFF000000 | colour;
+        int r = ((colour >> 16) & 0xFF) / 5, g = ((colour >> 8) & 0xFF) / 5, b = (colour & 0xFF) / 5;
+        return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
     // ---- first person: the pull-back (plan 3.4) -------------------------------------------------------------

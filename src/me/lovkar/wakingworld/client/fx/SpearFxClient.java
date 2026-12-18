@@ -12,7 +12,10 @@ import me.lovkar.wakingworld.client.fx.effects.RiteFx;
 import me.lovkar.wakingworld.client.fx.effects.SlamFx;
 import me.lovkar.wakingworld.client.fx.effects.SlamImpactFx;
 import me.lovkar.wakingworld.client.fx.effects.VolleyFx;
+import me.lovkar.wakingworld.client.spear.ElementFx;
+import me.lovkar.wakingworld.client.spear.SigilRiteFx;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
+import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearFxMath;
 import net.minecraft.client.Minecraft;
@@ -79,7 +82,12 @@ public final class SpearFxClient {
      * (who already predicted what) are the router's ({@code TitanSpearClient.fx}); ABORT is the motion's.
      */
     public static void play(SpearFx fx, boolean preview) {
+        // the elements of the cast (the top bits of its seed) add their own look beside the ability's: sigil plan 7
+        ElementFx.cast(fx, preview);
         switch (fx.kind()) {
+            case SpearFx.SOCKET_START -> SigilRiteFx.start(fx, preview);
+            case SpearFx.SOCKET_END -> SigilRiteFx.end(fx);
+            case SpearFx.SOCKET_ABORT -> SigilRiteFx.abort(fx);
             case SpearFx.DASH -> {
                 add(new DashFx(fx.a(), fx.b(), fx.seed()), preview);
                 add(new Afterimages(fx.entityId(), fx.a(), fx.b()), preview);
@@ -97,6 +105,11 @@ public final class SpearFxClient {
                 // ABORT: the motion takes the prediction back (cancelDash / cancelSlam)
             }
         }
+    }
+
+    /** The element mask a spear effect carries in the top six bits of its seed (0 for none; sigil plan 7). */
+    public static int elementsOf(SpearFx fx) {
+        return SpearFx.elementsOf(fx.seed());
     }
 
     private static void rite(SpearFx fx, boolean preview) {
@@ -117,10 +130,14 @@ public final class SpearFxClient {
      * takes back; another player's dash comes through {@link #play}.
      */
     public static void dash(Vec3 start, Vec3 end, long seed, boolean own) {
-        DashFx fx = new DashFx(start, end, seed);
+        Minecraft mc = Minecraft.getInstance();
+        // the holder's own dash is predicted here with a random seed, so its elements (the rim of the bolt and the tear, and the element
+        // trail beside them) are read from the spear in his hand (the others' come from the packet's seed)
+        int mask = own && mc.player != null ? ElementFx.maskOn(mc.player.getMainHandItem(), Ability.DASH.index()) : SpearFx.elementsOf(seed);
+        DashFx fx = new DashFx(start, end, seed, mask);
         if (own) cancelDash();
         if (add(fx, own) && own) ownDash = fx;
-        Minecraft mc = Minecraft.getInstance();
+        if (own && mc.player != null) ElementFx.dash(mask, start, end, seed);
         if (own && mc.player != null) {
             Afterimages ghosts = new Afterimages(mc.player.getId(), start, end);
             if (add(ghosts, true)) ownGhosts = ghosts;
@@ -358,5 +375,6 @@ public final class SpearFxClient {
         ownSlam = null;
         SpearFxCommand.stop();
         ScreenFx.clear();
+        SigilRiteFx.clear();
     }
 }

@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.item.TitanSpearItem;
@@ -57,6 +58,8 @@ public final class SpearWheelScreen extends Screen {
     private static final double RING_TEXTURE_SIZE = 256.0 * WheelMath.RING_OUTER / 126.0;
     /** Where the icons sit: the middle of the ring's dark band. */
     private static final double ICON_RADIUS = 62.0;
+    /** Where the element glyphs of a power sit on the ring's outer band, from the middle (sigil plan 7). */
+    private static final double GLYPH_RADIUS = 85.0;
     /** How far a hovered slice moves out, and how far the glow reaches, in GUI pixels. */
     private static final double HOVER_OUT = 6.0;
     private static final double GLOW_SIZE = 128.0;
@@ -259,6 +262,16 @@ public final class SpearWheelScreen extends Screen {
                 strip(m, cx, cy, a1 - (a1 - a0) * share, a1, WheelMath.RING_INNER, WheelMath.RING_OUTER, out, false, null, null, argb(0.62F * open, 0x05030A));
             }
 
+            // the elements on this power (sigil plan 7): an inner arc in their colours, split in two for two
+            if (!locked && WakingConfig.spearElementGlyphs()) {
+                int[] on = ElementFx.listOf(ElementFx.maskOn(stack, i));
+                for (int k = 0; k < on.length; k++) {
+                    double s0 = a0 + (a1 - a0) * k / on.length, s1 = a0 + (a1 - a0) * (k + 1) / on.length;
+                    strip(m, cx, cy, s0 + (k > 0 ? 1.0 : 0.0), s1 - (k < on.length - 1 ? 1.0 : 0.0), WheelMath.RING_INNER - 6.0, WheelMath.RING_INNER - 3.0, out, false, null, null,
+                            argb(open, ElementFx.colour(on[k])));
+                }
+            }
+
             // the current power: a 2 px rim in its accent, on the outer and the inner edge
             if (a == current && !locked) {
                 strip(m, cx, cy, a0, a1, WheelMath.RING_OUTER, WheelMath.RING_OUTER + 2.0, out, false, null, null, argb(open, accent));
@@ -283,6 +296,17 @@ public final class SpearWheelScreen extends Screen {
                 g.blit(LOCK, ix - 8, iy - 8, 0, 0, 16, 16, 16, 16);
             }
             g.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+            if (!locked && WakingConfig.spearElementGlyphs()) {
+                // the same elements as 16 px glyphs on the ring's outer band, either side of the slice's middle
+                int[] on = ElementFx.listOf(ElementFx.maskOn(stack, i));
+                for (int k = 0; k < on.length; k++) {
+                    double[] gp = WheelMath.point(WheelMath.centre(i) + (on.length == 1 ? 0.0 : (k == 0 ? -9.0 : 9.0)), GLYPH_RADIUS);
+                    int gx = Math.round((float) (cx + gp[0] + out[0])), gy = Math.round((float) (cy + gp[1] + out[1]));
+                    g.setColor(1.0F, 1.0F, 1.0F, open);
+                    g.blit(ElementFx.GLYPHS_16, gx - 8, gy - 8, Math.round(ElementFx.glyphU(on[k])[0] * 96.0F), 0, 16, 16, 96, 16);
+                }
+                g.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+            }
             long left = SpearKeys.cooldownLeft(stack, a);
             if (left > 0 && !locked) {
                 String secs = (left + 19) / 20 + "s";

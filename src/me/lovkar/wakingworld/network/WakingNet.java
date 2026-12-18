@@ -474,6 +474,21 @@ public final class WakingNet {
         PacketDistributor.sendToServer(new HandoverOffer(target, price));
     }
 
+    /** Client: ask the altar to bind the sigil of element {@code element} (0-5); the server checks everything (sigil plan 5.6). */
+    public static void sendSigilBegin(int element) {
+        PacketDistributor.sendToServer(new SigilBegin(element));
+    }
+
+    /** Client: put element {@code element} on ability {@code ability} (-1: off); {@code bump} (-1: none) is the element a full ability gives up. */
+    public static void sendSigilAssign(int element, int ability, int bump) {
+        PacketDistributor.sendToServer(new SigilAssign(element, ability, bump));
+    }
+
+    /** Client: the Sigil Altar's screen was closed (outside a rite). */
+    public static void sendSigilCancel() {
+        PacketDistributor.sendToServer(new SigilCancel());
+    }
+
     /** What a {@link HandoverOffer} from a client comes to: the same {@code SpearRite.offer} {@code /spear offer} calls, which checks everything and the price. */
     public static me.lovkar.wakingworld.titanspear.SpearRite.Outcome handoverOffer(ServerPlayer sender, HandoverOffer offer) {
         return me.lovkar.wakingworld.titanspear.SpearRite.offer(sender, offer.target(), offer.price());
