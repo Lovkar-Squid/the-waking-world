@@ -4,7 +4,7 @@ painted from code with numpy + Pillow and fixed seeds.
 
     python -P tools/textures/sigil_fx.py [--out DIR] [--no-write] [--shots DIR]
 
-(-P, not -I: Pillow and numpy live in the user site-packages.) Writes 17 PNGs (and two smooth twins) under
+(-P, not -I: Pillow and numpy live in the user site-packages.) Writes 21 PNGs (and six smooth twins) under
 resources/assets/wakingworld/textures/{gui/sigil,fx/spear/sigil,item}/ after asserting every one of them, and always the review sheet
 tools/out/sigil_fx_sheet.png (every asset, pixel and smooth side by side where there are two). --shots DIR also writes the look sheets
 that stand in for a look at the game (the screen's three states laid out from the same numbers the client uses, the rite's frames,
@@ -17,8 +17,9 @@ sheets are the same shapes). The sheets glyphs_8 / glyphs_16 / glyphs_32 are the
 element's 8-step ramp, so what a texture shows is asserted to be what sigil_glyphs.raster says.
 
 The look (owner answer of 18 Dec 2026): the glows are PIXEL, hard 16-px-style art like the round-2 set. Everything here is binary alpha
-and ramp-quantised; the two soft things (spiral_ribbon and dust_sheet) also ship a `_smooth` twin that the client picks when
-`spearSmoothGlow` is on, the way the round-2 glows do (default off). World effects are greyscale (r = g = b), tinted additively by the
+and ramp-quantised; the two soft things (spiral_ribbon and dust_sheet) and the four element rims (rim_ribbon, rim_tear, rim_ring, rim_hook:
+the outer rims of round 2's violet cores, W11R) also ship a `_smooth` twin that the client picks when `spearSmoothGlow` is on, the way the
+round-2 glows do (default off). World effects are greyscale (r = g = b), tinted additively by the
 renderer with the element's colour; the screen's glyphs and sockets carry the element's own ramp.
 
 Layout of the screen (352x224, read by client/spear/SigilScreen and by the look sheet): frame 4 px; the stage (12, 12) 120x160 holds the
@@ -817,6 +818,125 @@ def decals():
     return sheet
 
 
+# ------------------------------------------------------------------ the element rims on round 2's violet cores (W11R)
+# The rim of a core is a greyscale outline the client tints with the element's colour and adds on top of the violet (two elements: the
+# rim is split in halves, one colour each). Four textures: the ribbon's edge (a U-tiling band drawn a little wider than the violet
+# ribbon), and the outlines of the tear, the shock ring and the hook, each cut from the round-2 texture's own silhouette on a larger
+# canvas so that the client draws it with the core's own numbers times RIM_PAD (client/spear/ElementRim holds the same table).
+RIM_RIBBON = (32, 16)
+RIM_TEAR_PAD, RIM_TEAR_REACH = 8, 4          # the tear's frame 64x128 gets 8 px all round: 80x144
+RIM_RING_PAD, RIM_RING_REACH = 12, 4         # the shock ring's frame 128x128: 152x152
+RIM_HOOK_PAD, RIM_HOOK_REACH = 4, 3          # the hook 32x32: 40x40
+
+
+def _dist_to(mask, reach):
+    """Euclidean distance in px from each pixel to the nearest True pixel of `mask`, inf farther than `reach`."""
+    h, w = mask.shape
+    pad = int(math.ceil(reach)) + 1
+    m = np.pad(mask, pad)
+    d = np.full((h, w), np.inf)
+    for dy in range(-pad, pad + 1):
+        for dx in range(-pad, pad + 1):
+            r = math.hypot(dx, dy)
+            if r > reach + 1e-6:
+                continue
+            d = np.where(m[pad + dy:pad + dy + h, pad + dx:pad + dx + w] & (r < d), r, d)
+    return d
+
+
+def _blur(a, sigma):
+    """A gaussian blur by two 1-D convolutions (the smooth flavour's soft edge)."""
+    r = int(math.ceil(sigma * 3))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    a = np.apply_along_axis(lambda v: np.convolve(np.pad(v, r), k, "valid"), 0, a.astype(float))
+    return np.apply_along_axis(lambda v: np.convolve(np.pad(v, r), k, "valid"), 1, a)
+
+
+def _rim_of(mask, reach, mode):
+    """The rim round a silhouette: (index into the grey ramp or heat, alpha) for every pixel outside it. Pixel: bands by distance (hot
+    next to the core, dimmer outwards, hard edges). Smooth: the silhouette's blur, continuous."""
+    if mode == "pixel":
+        d = _dist_to(mask, reach)
+        idx = np.where(d <= 1.0, 5, np.where(d <= 2.0, 7, np.where(d <= 3.0, 6, 4)))
+        on = ~mask & (d <= reach)
+        return np.where(on, idx, 0), on
+    s = _blur(mask, 1.0 + reach * 0.45)
+    on = ~mask & (s > 0.02)
+    heat = np.clip(0.42 + 0.58 * np.clip(s * 2.0, 0, 1), 0, 1)
+    return heat, np.where(on, np.clip(s * 2.0, 0, 1) ** 1.1, 0.0)
+
+
+def _rim_sheet(cells, pad, reach, mode, fill=None):
+    """Every cell (a round-2 frame, RGBA) on a canvas `pad` px larger on each side, replaced by its rim; side by side."""
+    w, h = cells[0].size
+    cw, ch = w + 2 * pad, h + 2 * pad
+    sheet = Image.new("RGBA", (cw * len(cells), ch), (0, 0, 0, 0))
+    for k, cell in enumerate(cells):
+        mask = np.zeros((ch, cw), dtype=bool)
+        mask[pad:pad + h, pad:pad + w] = np.asarray(cell)[..., 3] > 0
+        if fill:
+            mask = fill(mask, k)
+        heat, a = _rim_of(mask, reach, mode)
+        im = grey_img(heat, np.where(a, 255, 0)) if mode == "pixel" else grey_smooth(heat, a)
+        sheet.paste(im, (k * cw, 0))
+    return sheet
+
+
+RING_EDGE = (41.0, 47.0, 53.0, 58.0)          # the shock ring's leading edge by frame (spear_fx.shock_ring_frame's R)
+
+
+def _ring_filled(mask, k):
+    """The shock ring with its hole filled up to its body's farthest lit pixel at each angle (the debris beyond the leading edge is left
+    out): only the outside of the ring gets a rim."""
+    h, w = mask.shape
+    yy, xx = np.mgrid[0:h, 0:w]
+    r = np.hypot(xx + 0.5 - w / 2.0, yy + 0.5 - h / 2.0)
+    bins = (((np.arctan2(yy + 0.5 - h / 2.0, xx + 0.5 - w / 2.0) + math.pi) / (2 * math.pi)) * 360).astype(int) % 360
+    body = mask & (r <= RING_EDGE[k] + 1.5)
+    far = np.zeros(360)
+    for b in range(360):
+        sel = body & (bins == b)
+        if sel.any():
+            far[b] = r[sel].max()
+    far = np.max([np.roll(far, j) for j in range(-4, 5)], axis=0)
+    return r <= far[bins]
+
+
+def _frames(sheet, n):
+    w = sheet.width // n
+    return [sheet.crop((k * w, 0, (k + 1) * w, sheet.height)) for k in range(n)]
+
+
+def rim_tear(mode):
+    """The outline of rift_tear's eight frames (64x128 on 80x144 canvases)."""
+    return _rim_sheet(_frames(fx.rift_tear(), 8), RIM_TEAR_PAD, RIM_TEAR_REACH, mode)
+
+
+def rim_ring(mode):
+    """The outer outline of shock_ring's four frames (128x128 on 152x152 canvases)."""
+    return _rim_sheet(_frames(fx.shock_ring(), 4), RIM_RING_PAD, RIM_RING_REACH, mode, _ring_filled)
+
+
+def rim_hook(mode):
+    return _rim_sheet([fx.hook()], RIM_HOOK_PAD, RIM_HOOK_REACH, mode)
+
+
+def rim_ribbon(mode):
+    """32x16, tiles in U: the edge band of a ribbon seen across: a hot line on each side, two steps fainter inwards, the middle clear so
+    that the violet under it shows; a few sparks of the band reach one pixel further along the tile."""
+    w, h = RIM_RIBBON
+    x, y = GRID(w, h)
+    e = np.minimum(y - 0.5, h - (y - 0.5) - 1.0)                 # rows from the edge: 0 outermost
+    n = fx.vnoise(x / 4.0, np.zeros_like(x), 8, 1, 612)
+    if mode == "pixel":
+        idx = np.where(e < 0.5, 5, np.where(e < 1.5, np.where(n > 0.35, 7, 6), np.where(e < 2.5, 6, 4)))
+        on = (e < 2.5) | ((e < 3.5) & (n > 0.55))
+        return grey_img(idx, np.where(on, 255, 0))
+    s = np.clip(1.0 - (e + 0.5) / (3.2 + 1.2 * n), 0, 1)
+    return grey_smooth(0.45 + 0.55 * s, np.clip(s * 1.5, 0, 1) ** 1.1)
+
+
 # ------------------------------------------------------------------ the item's inlay
 def inlay_texture():
     """8x8, the small plate the six inlays of the spear's model are made of: a bevelled grey chip the item's tint index colours
@@ -837,6 +957,9 @@ SIZES = {
     "gui/sigil/glyphs_8": (48, 8), "gui/sigil/glyphs_16": (96, 16), "gui/sigil/glyphs_32": (192, 32),
     "fx/spear/sigil/sigil_ring": (256, 256), "fx/spear/sigil/spiral_ribbon": (64, 16), "fx/spear/sigil/motes": (64, 96),
     "fx/spear/sigil/decals": (192, 32), "fx/spear/sigil/dust_sheet": (64, 32), "fx/spear/sigil/shatter_ring": (64, 64),
+    "fx/spear/sigil/rim_ribbon": RIM_RIBBON, "fx/spear/sigil/rim_tear": (8 * (64 + 2 * RIM_TEAR_PAD), 128 + 2 * RIM_TEAR_PAD),
+    "fx/spear/sigil/rim_ring": (4 * (128 + 2 * RIM_RING_PAD), 128 + 2 * RIM_RING_PAD),
+    "fx/spear/sigil/rim_hook": (32 + 2 * RIM_HOOK_PAD, 32 + 2 * RIM_HOOK_PAD),
     "item/titan_spear_inlay": (8, 8),
 }
 EXPECTED = len(SIZES)
@@ -861,6 +984,13 @@ def build(mode="pixel"):
     out.add("fx/spear/sigil/decals", decals(), world=True, ramp="grey", frames=(32, 32, 6, "x"), cover=(0.08, 0.45))
     out.add("fx/spear/sigil/dust_sheet", dust_sheet(mode), world=True, ramp="grey", frames=(32, 32, 2, "x"), glow=True, cover=(0.15, 0.70))
     out.add("fx/spear/sigil/shatter_ring", shatter_ring(), world=True, ramp="grey", cover=(0.08, 0.40))
+    # the element rims on round 2's violet cores (W11R): greyscale outlines, tinted additively with the element's colour
+    out.add("fx/spear/sigil/rim_ribbon", rim_ribbon(mode), world=True, ramp="grey", tile="u", glow=True, cover=(0.33, 0.60))
+    out.add("fx/spear/sigil/rim_tear", rim_tear(mode), world=True, ramp="grey", glow=True, cover=(0.05, 0.45),
+            frames=(64 + 2 * RIM_TEAR_PAD, 128 + 2 * RIM_TEAR_PAD, 8, "x"))
+    out.add("fx/spear/sigil/rim_ring", rim_ring(mode), world=True, ramp="grey", glow=True, cover=(0.02, 0.30),
+            frames=(128 + 2 * RIM_RING_PAD, 128 + 2 * RIM_RING_PAD, 4, "x"))
+    out.add("fx/spear/sigil/rim_hook", rim_hook(mode), world=True, ramp="grey", glow=True, cover=(0.10, 0.60))
     out.add("item/titan_spear_inlay", inlay_texture(), world=True, ramp="grey", cover=(0.99, 1.0))
     return out
 

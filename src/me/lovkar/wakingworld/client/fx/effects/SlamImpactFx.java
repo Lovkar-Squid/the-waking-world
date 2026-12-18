@@ -3,6 +3,7 @@ package me.lovkar.wakingworld.client.fx.effects;
 import me.lovkar.wakingworld.client.fx.FxRenderer;
 import me.lovkar.wakingworld.client.fx.SpearFxClient;
 import me.lovkar.wakingworld.client.fx.SpearRenderTypes;
+import me.lovkar.wakingworld.client.spear.ElementRim;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearFxMath;
@@ -43,6 +44,8 @@ public final class SlamImpactFx extends Fx {
     private final double radius;
     private final long seed;
     private final int bonus;
+    /** The elements on the Slam (the top bits of the packet's seed): the rim of its impact ring; 0 draws exactly what round 2 drew. */
+    private final int mask;
     private final boolean water;
     // one fissure each: its direction, length, the variant of its texture, and the ground height at each slice edge (NaN: none found)
     private final double[] dirX, dirZ, len;
@@ -55,6 +58,7 @@ public final class SlamImpactFx extends Fx {
         this.radius = fx.b().x > 0.0 ? fx.b().x : 6.0;
         this.bonus = (int) Math.round(fx.b().y);
         this.seed = fx.seed();
+        this.mask = SpearFx.elementsOf(fx.seed());
         this.water = radius < 4.5;
         this.dirX = new double[MAX_FISSURES];
         this.dirZ = new double[MAX_FISSURES];
@@ -152,6 +156,8 @@ public final class SlamImpactFx extends Fx {
             float[] u = SpearFxMath.frameU(Math.min(3, (int) (t / 2.5F)), 4);
             draw.flat(FxRenderer.DECAL, RING, at.x, at.y + 0.05, at.z, grow, t * 0.05, u[0], 0.0F, u[1], 1.0F, TITAN, alpha);
             if (!draw.far) draw.flat(FxRenderer.DECAL, RING, at.x, at.y + 0.06, at.z, grow * 0.8, -t * 0.05, u[0], 0.0F, u[1], 1.0F, WHITE, alpha * 0.6F);
+            // the element's rim round the outer ring (two elements: its two halves, turning with it); nothing for a spear with none
+            if (!draw.far) ElementRim.ring(draw, mask, at.x, at.y + 0.05, at.z, grow, t * 0.05, u[0], u[1], alpha * ElementRim.ALPHA);
         }
         if (water || fissures == 0) return;
         float fade = t < 6.0F ? 1.0F : Math.max(0.0F, 1.0F - (t - 6.0F) / (LIFE - 6.0F));

@@ -264,7 +264,9 @@ public final class ElementFx {
     /**
      * What a cast with elements leaves at a place or along a line: a halo and a ring in the element colours (two-tone for two), the element's
      * decal on the ground, Sand's low dust cloud (a cloud at the burst or along the dash: only the look), Ice's shatter ring, and motes that
-     * fly out and settle. Everything is drawn from the packet's seed. 40 motes at most (half at Decreased, none at Minimal).
+     * fly out and settle. Everything is drawn from the packet's seed. 40 motes at most (half at Decreased, none at Minimal). The halo and the
+     * ring are this layer's extra glows: the client key {@code spearElementHalos} (default on) turns them off and leaves the decals, Sand's
+     * dust, Ice's shatter ring and the motes, beside the rims {@link ElementRim} draws on round 2's own cores.
      */
     static final class Cast extends Fx {
         private static final int RING_TICKS = 10;
@@ -340,8 +342,11 @@ public final class ElementFx {
             float pt = draw.partialTick;
             float t = age + pt;
             Vec3 c = to == null ? from : from.lerp(to, 0.5);
+            // the extra halo and ring are the client switch spearElementHalos (default on); the rims on round 2's cores, the decals, the
+            // motes and the marks over targets always show
+            boolean halos = WakingConfig.spearElementHalos();
             // the halo: the first 6 ticks, two-tone by alternating
-            if (t < 6.0F && !draw.far) {
+            if (halos && t < 6.0F && !draw.far) {
                 for (int i = 0; i < list.length; i++) {
                     Vec3 p = to == null ? from : from.lerp(to, i == 0 ? 0.0 : 1.0);
                     draw.billboard(FxRenderer.ADDITIVE, SpearRenderTypes.glow("fx/spear/glow_soft"), p.x, p.y, p.z, 0.7 + 0.3 * (t / 6.0F), 0.0F, 0.0F, 0.0F, 1.0F, 1.0F,
@@ -349,7 +354,7 @@ public final class ElementFx {
                 }
             }
             // the ring: the element colour round the burst
-            if (ring && t < RING_TICKS + 4) {
+            if (halos && ring && t < RING_TICKS + 4) {
                 double rr = radius * 2.0 * Math.min(1.0, t / 8.0);
                 float a = t < 8.0F ? 0.9F : Math.max(0.0F, 1.0F - (t - 8.0F) / 4.0F);
                 float[] u = SpearFxMath.frameU(Math.min(3, (int) (t / 3.0F)), 4);

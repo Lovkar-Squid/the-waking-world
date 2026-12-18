@@ -2183,21 +2183,102 @@ public class HeadlessCheck {
                     {"gui/sigil/thread", 4, 16}, {"gui/sigil/hold_bar", 80, 6}, {"gui/sigil/glyphs_8", 48, 8}, {"gui/sigil/glyphs_16", 96, 16}, {"gui/sigil/glyphs_32", 192, 32},
                     {"fx/spear/sigil/sigil_ring", 256, 256}, {"fx/spear/sigil/spiral_ribbon", 64, 16}, {"fx/spear/sigil/motes", 64, 96}, {"fx/spear/sigil/decals", 192, 32},
                     {"fx/spear/sigil/dust_sheet", 64, 32}, {"fx/spear/sigil/shatter_ring", 64, 64}, {"item/titan_spear_inlay", 8, 8},
-                    {"fx/spear/sigil/spiral_ribbon_smooth", 64, 16}, {"fx/spear/sigil/dust_sheet_smooth", 64, 32}};
+                    {"fx/spear/sigil/spiral_ribbon_smooth", 64, 16}, {"fx/spear/sigil/dust_sheet_smooth", 64, 32},
+                    // the element rims on round 2's violet cores (W11R) and their smooth twins: the canvases are the round-2 frames plus the pad of ElementRim's scales
+                    {"fx/spear/sigil/rim_ribbon", 32, 16}, {"fx/spear/sigil/rim_tear", 640, 144}, {"fx/spear/sigil/rim_ring", 608, 152}, {"fx/spear/sigil/rim_hook", 40, 40},
+                    {"fx/spear/sigil/rim_ribbon_smooth", 32, 16}, {"fx/spear/sigil/rim_tear_smooth", 640, 144}, {"fx/spear/sigil/rim_ring_smooth", 608, 152},
+                    {"fx/spear/sigil/rim_hook_smooth", 40, 40}};
             for (Object[] s : sizes) {
                 int[] size = pngSize(assets.resolve("textures/" + s[0] + ".png"));
                 cliExpect(size[0] == (Integer) s[1] && size[1] == (Integer) s[2], s[0] + " is " + size[0] + "x" + size[1] + ", not " + s[1] + "x" + s[2]);
             }
             // 7. the client keys the effects follow: the glow switch is the round-2 one, and nothing of the sigil effects calls the vanilla particle types
             for (String file : new String[]{"client/spear/SigilScreen.java", "client/spear/SigilRiteFx.java", "client/spear/SigilAltarRenderer.java", "client/spear/SigilHands.java",
-                    "client/spear/ElementFx.java", "ritual/SigilAltarBlockEntity.java", "ritual/SigilAltarBlock.java", "ritual/SigilAltars.java"}) {
+                    "client/spear/ElementFx.java", "client/spear/ElementRim.java", "ritual/SigilAltarBlockEntity.java", "ritual/SigilAltarBlock.java", "ritual/SigilAltars.java"}) {
                 cliExpect(!java.nio.file.Files.readString(src.resolve(file)).contains("ParticleTypes."), file + " uses the vanilla particle types");
             }
             cliExpect(java.nio.file.Files.readString(src.resolve("client/spear/SigilRiteFx.java")).contains("SpearRenderTypes.glow(\"fx/spear/sigil/spiral_ribbon\")")
                     && java.nio.file.Files.readString(src.resolve("client/spear/ElementFx.java")).contains("SpearRenderTypes.glow(\"fx/spear/sigil/dust_sheet\")"), "the new glows do not go through the glow switch");
-            System.out.println("sigil client: 12 sounds, " + used + " lang keys, 16 refusals mapped (" + asked + "), kneeling index, ghost timeline, element tags, status targets, the bind question in 3 lines of the vanilla font, 19 textures OK");
+            // 8. the element rims on round 2's violet cores (W11R): what a mask draws, that mask 0 draws no rim layer at all, and the five effects read the mask
+            checkElementRims(src);
+            System.out.println("sigil client: 12 sounds, " + used + " lang keys, 16 refusals mapped (" + asked + "), kneeling index, ghost timeline, element tags, status targets, the bind question in 3 lines of the vanilla font, 27 textures, element rims OK");
         } catch (java.io.IOException e) {
             throw new IllegalStateException("sigil client: " + e, e);
+        }
+    }
+
+    /**
+     * The element rims (sigil plan 7, "element as the outer rim of the violet core, two-tone for two"): the colours {@code ElementRim.colours} picks
+     * for a mask (none for 0, the element's {@code Rites.color} for one, both for two, lower element first), that every draw call of the rim
+     * returns before touching the renderer when the mask is 0 (a null renderer is never used) and does use it when there are elements, that the
+     * Dash, Volley, Chain and Slam effects take the mask from the seed's top bits (the holder's own predicted dash from the stack), and that
+     * all five effects call the rim and every rim texture goes through the glow switch.
+     */
+    private static void checkElementRims(java.nio.file.Path src) throws java.io.IOException {
+        int[] colours = {0xD8CFC0, 0xB8843C, 0xF2D27A, 0xA6E6FF, 0x62D8C8, 0x8CE664};
+        cliExpect(me.lovkar.wakingworld.client.spear.ElementRim.colours(0).length == 0 && me.lovkar.wakingworld.client.spear.ElementRim.layers(0) == 0, "a spear with no elements has a rim");
+        for (int e = 0; e < 6; e++) {
+            int[] one = me.lovkar.wakingworld.client.spear.ElementRim.colours(1 << e);
+            cliExpect(one.length == 1 && one[0] == colours[e] && me.lovkar.wakingworld.client.spear.ElementRim.layers(1 << e) == 1, "the rim of element " + e + " is " + java.util.Arrays.toString(one));
+            for (int f = e + 1; f < 6; f++) {
+                int[] two = me.lovkar.wakingworld.client.spear.ElementRim.colours((1 << e) | (1 << f));
+                cliExpect(two.length == 2 && two[0] == colours[e] && two[1] == colours[f] && two[0] != two[1], "the two-tone rim of " + e + " and " + f + " is " + java.util.Arrays.toString(two));
+            }
+        }
+        int[] three = me.lovkar.wakingworld.client.spear.ElementRim.colours(0b010101);
+        cliExpect(three.length == 2 && three[0] == colours[0] && three[1] == colours[2], "a mask of three draws more than two colours");
+        cliExpect(me.lovkar.wakingworld.client.spear.ElementRim.colours(0b1000000).length == 0, "a bit above the six is a rim");
+        // mask 0: not one draw call reaches the renderer (a null one is never touched); a mask with elements does reach it
+        double[] p = new double[4];
+        float[] f = new float[4];
+        me.lovkar.wakingworld.client.spear.ElementRim.ribbon(null, 0, p, p, p, f, f, 4, 0.3, 0.9F);
+        me.lovkar.wakingworld.client.spear.ElementRim.tear(null, 0, 0, 0, 0, 1, 1, 0.0F, 0.125F, 0.9F);
+        me.lovkar.wakingworld.client.spear.ElementRim.ring(null, 0, 0, 0, 0, 3, 0.5, 0.0F, 0.25F, 0.9F);
+        me.lovkar.wakingworld.client.spear.ElementRim.hook(null, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0.3, 0.25, 0.9F);
+        me.lovkar.wakingworld.client.spear.ElementRim.quad(null, 2, "fx/spear/sigil/rim_tear", 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.0F, 0.0F, 1.0F, 1.0F, 0.9F);
+        int reached = 0;
+        for (int mask : new int[]{1 << 3, (1 << 2) | (1 << 5)}) {
+            try {
+                // the tear takes the camera's place from the renderer before it looks up a texture (which would read the client config)
+                me.lovkar.wakingworld.client.spear.ElementRim.tear(null, mask, 0, 0, 0, 1, 1, 0.0F, 0.125F, 0.9F);
+            } catch (NullPointerException expected) {
+                reached++;
+            }
+        }
+        cliExpect(reached == 2, "a rim with elements did not draw (" + reached + " of 2)");
+        // the effects read their mask: the top bits of the packet's seed, or the stack for the holder's own dash
+        net.minecraft.world.phys.Vec3 a = net.minecraft.world.phys.Vec3.ZERO, b = new net.minecraft.world.phys.Vec3(4.0, 0.0, 0.0);
+        long tagged = me.lovkar.wakingworld.titanspear.SpearFx.tag(0x1234L, 0b100100), plain = me.lovkar.wakingworld.titanspear.SpearFx.tag(0x1234L, 0);
+        cliExpect(rimMask(new me.lovkar.wakingworld.client.fx.effects.DashFx(a, b, tagged), "elements") == 0b100100 && rimMask(new me.lovkar.wakingworld.client.fx.effects.DashFx(a, b, plain), "elements") == 0
+                && rimMask(new me.lovkar.wakingworld.client.fx.effects.DashFx(a, b, 0x7FFFFFFFFFFFFFFFL, 0b001001), "elements") == 0b001001, "the Dash's rim mask");
+        me.lovkar.wakingworld.titanspear.SpearFx volley = new me.lovkar.wakingworld.titanspear.SpearFx(me.lovkar.wakingworld.titanspear.SpearFx.VOLLEY, 1, a, b, new int[]{-1, -1}, new int[]{4, 6}, tagged);
+        cliExpect(rimMask(new me.lovkar.wakingworld.client.fx.effects.VolleyFx(volley), "mask") == 0b100100 && rimMask(new me.lovkar.wakingworld.client.fx.effects.VolleyFx(volley.withSeed(plain)), "mask") == 0, "the Volley's rim mask");
+        me.lovkar.wakingworld.titanspear.SpearFx chain = new me.lovkar.wakingworld.titanspear.SpearFx(me.lovkar.wakingworld.titanspear.SpearFx.CHAIN_THROW, 1, a, b, new int[]{0, 2, 0}, new int[]{3}, tagged);
+        cliExpect(rimMask(new me.lovkar.wakingworld.client.fx.effects.ChainFx(chain), "mask") == 0b100100 && rimMask(new me.lovkar.wakingworld.client.fx.effects.ChainFx(chain.withSeed(plain)), "mask") == 0, "the Chain's rim mask");
+        // a Slam in water (radius under 4.5) lays no fissures, so it reads no world
+        me.lovkar.wakingworld.titanspear.SpearFx slam = new me.lovkar.wakingworld.titanspear.SpearFx(me.lovkar.wakingworld.titanspear.SpearFx.SLAM_IMPACT, 1, a, new net.minecraft.world.phys.Vec3(3.0, 0.0, 0.0), new int[0], new int[0], tagged);
+        cliExpect(rimMask(new me.lovkar.wakingworld.client.fx.effects.SlamImpactFx(slam), "mask") == 0b100100 && rimMask(new me.lovkar.wakingworld.client.fx.effects.SlamImpactFx(slam.withSeed(plain)), "mask") == 0, "the Slam's rim mask");
+        String rift = java.nio.file.Files.readString(src.resolve("client/fx/effects/RiftFx.java"));
+        cliExpect(rift.contains("ElementRim.ribbon(") && rift.contains("ElementRim.tear(") && rift.contains("ElementRim.ring(") && rift.contains("ElementFx.maskOn(spear.getStack(), 0)"), "the Rift does not draw the rim");
+        cliExpect(java.nio.file.Files.readString(src.resolve("client/fx/effects/DashFx.java")).contains("ElementRim.ribbon(") && java.nio.file.Files.readString(src.resolve("client/fx/effects/DashFx.java")).contains("ElementRim.tear("), "the Dash does not draw the rim");
+        cliExpect(java.nio.file.Files.readString(src.resolve("client/fx/effects/VolleyFx.java")).contains("ElementRim.ribbon("), "the Volley does not draw the rim");
+        String chainSrc = java.nio.file.Files.readString(src.resolve("client/fx/effects/ChainFx.java"));
+        cliExpect(chainSrc.contains("ElementRim.hook(") && chainSrc.contains("ElementRim.tear("), "the Chain does not draw the rim");
+        cliExpect(java.nio.file.Files.readString(src.resolve("client/fx/effects/SlamImpactFx.java")).contains("ElementRim.ring("), "the Slam does not draw the rim");
+        String rim = java.nio.file.Files.readString(src.resolve("client/spear/ElementRim.java"));
+        cliExpect(rim.contains("SpearRenderTypes.glow(RIBBON)") && rim.contains("SpearRenderTypes.glow(texture)") && !rim.contains("SpearRenderTypes.tex("), "the rim textures do not go through the glow switch");
+        String fxSrc = java.nio.file.Files.readString(src.resolve("client/spear/ElementFx.java"));
+        cliExpect(fxSrc.contains("WakingConfig.spearElementHalos()") && fxSrc.contains("halos && t < 6.0F") && fxSrc.contains("halos && ring"), "the extra halo and ring are not behind spearElementHalos");
+    }
+
+    /** A private int field of a rim-carrying effect, by reflection. */
+    private static int rimMask(Object effect, String field) {
+        try {
+            java.lang.reflect.Field fld = effect.getClass().getDeclaredField(field);
+            fld.setAccessible(true);
+            return fld.getInt(effect);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("sigil client: " + effect.getClass().getSimpleName() + "." + field + ": " + e, e);
         }
     }
 }
