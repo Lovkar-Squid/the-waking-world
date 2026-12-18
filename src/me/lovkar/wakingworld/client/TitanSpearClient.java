@@ -14,8 +14,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
-import net.minecraft.core.particles.ParticleOptions;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -38,8 +36,9 @@ import java.util.WeakHashMap;
 /**
  * The client's half of the Titan's Void Spear (plan 3.4 and 3.5, and the looping sounds of section 4): the first-person
  * wind-up and the FOV tightening, the idle and charge particles, the charge and ready sounds, and, once a tick for every
- * spear in the air, its trail, the rift's swirl and the two sound instances bound to the entity - the flight loop and
- * the rift hum. All of it only reads the synced stack, state and rift tick: a hollow copy never gets a wind-up, a
+ * spear in the air, the two sound instances bound to the entity - the flight loop and the rift hum - before it hands the
+ * spear to the FX engine for its ribbon, its rift and the burst ({@code SpearFxClient.spear}); and the router of the
+ * server's spear effects ({@link #fx}). All of it only reads the synced stack, state and rift tick: a hollow copy never gets a wind-up, a
  * charge sound or charge particles, because the server will refuse that throw (plan 2.3).
  *
  * <p>Client-only effects skip spawning when the particle setting is Minimal.</p>
@@ -54,54 +53,47 @@ public final class TitanSpearClient {
     static final int HUM_FADE = 3;
 
     private static final int VIOLET = 0xB266FF;
-    private static final int TRAIL = 0x8A3CFF;
-    private static final int SWIRL = 0x6A2BD9;
 
     public static void register(IEventBus modBus) {
         modBus.addListener(TitanSpearClient::registerExtensions);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::clientTick);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::computeFov);
         me.lovkar.wakingworld.client.spear.SpearMotionClient.register();
-        me.lovkar.wakingworld.client.spear.SpearFallbackFx.register();
+        me.lovkar.wakingworld.client.fx.SpearFxClient.register(modBus);
     }
 
     /**
      * A spear effect from the server (plan 2 section 2.4), routed here from {@code ClientHooks.spearFx}. The holder's own client
      * played his Dash and his Slam at once, so it ignores their start packets; a volley and a chain are played for everyone, the
      * holder too (only the server knows who the shards are for and what the ray found); a slam's impact is felt by everyone within
-     * 16 blocks. An ABORT only ever comes to the holder. The hand-over rite is seen by everyone near, both players too. The kinds of the
-     * other abilities are theirs to add.
+     * 16 blocks. An ABORT only ever comes to the holder. The hand-over rite, an awakening and an arrival are seen by everyone near, the
+     * players they are about too. The effects themselves are the FX engine's ({@code SpearFxClient.play}).
      */
     public static void fx(SpearFx fx) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
+        boolean own = fx.entityId() == mc.player.getId();
         switch (fx.kind()) {
-            case SpearFx.DASH -> {
-                if (fx.entityId() != mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearFallbackFx.dash(fx.a(), fx.b(), fx.seed(), false);
+            case SpearFx.DASH, SpearFx.SLAM_START -> {
+                if (!own) me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
             }
-            case SpearFx.VOLLEY -> me.lovkar.wakingworld.client.spear.SpearFallbackFx.volley(fx);
             // the chain's packet is for the holder too: it says what the ray found, so that he is moved at the hook tick
             case SpearFx.CHAIN_THROW -> {
-                me.lovkar.wakingworld.client.spear.SpearFallbackFx.chain(fx);
-                if (fx.entityId() == mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearMotionClient.chainThrown(fx);
+                me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
+                if (own) me.lovkar.wakingworld.client.spear.SpearMotionClient.chainThrown(fx);
             }
             case SpearFx.CHAIN_END -> {
-                me.lovkar.wakingworld.client.spear.SpearFallbackFx.chainEnd(fx);
-                if (fx.entityId() == mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearMotionClient.chainEnd();
-            }
-            case SpearFx.SLAM_START -> {
-                if (fx.entityId() != mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearFallbackFx.slam(fx.entityId(), fx.seed(), false);
+                me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
+                if (own) me.lovkar.wakingworld.client.spear.SpearMotionClient.chainEnd();
             }
             case SpearFx.SLAM_IMPACT -> {
-                me.lovkar.wakingworld.client.spear.SpearFallbackFx.slamImpact(fx);
-                if (fx.entityId() == mc.player.getId()) me.lovkar.wakingworld.client.spear.SpearMotionClient.slamImpact();
+                me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
+                if (own) me.lovkar.wakingworld.client.spear.SpearMotionClient.slamImpact();
                 ScreenShake.impact(fx.a(), 4.0F, 16.0);
             }
-            case SpearFx.RITE_START -> me.lovkar.wakingworld.client.spear.SpearFallbackFx.rite(fx);
-            case SpearFx.RITE_END -> me.lovkar.wakingworld.client.spear.SpearFallbackFx.riteEnd(fx);
             case SpearFx.ABORT -> me.lovkar.wakingworld.client.spear.SpearMotionClient.abort();
-            default -> {
-            }
+            // VOLLEY, AWAKEN, ARRIVE, RITE_START, RITE_END: for everyone
+            default -> me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
         }
     }
 
@@ -214,7 +206,7 @@ public final class TitanSpearClient {
     }
 
     /** Where the spear is held: in first person a point 0.6 forward and 0.3 right of the eye, otherwise by the hand. */
-    private static Vec3 hand(Player player, float partialTick) {
+    public static Vec3 hand(Player player, float partialTick) {
         Minecraft mc = Minecraft.getInstance();
         if (player == mc.player && mc.options.getCameraType().isFirstPerson()) {
             Vec3 look = player.getViewVector(partialTick);
@@ -230,12 +222,11 @@ public final class TitanSpearClient {
 
     // ---- the spear in the air --------------------------------------------------------------------------------
 
-    /** What the client remembers of one spear: its sounds, the last rim it drew, where the rift's opening drop began. */
+    /** What the client remembers of one spear: its sounds and where the rift's opening drop began. */
     private static final class Fx {
         FlightLoop loop;
         RiftHum hum;
         boolean humStarted;
-        int lastRing = -1;
         Vec3 from;
         boolean fromChecked;
         /** The tumble angle at which the return's ease to point-first began, or -1 before it. */
@@ -244,10 +235,10 @@ public final class TitanSpearClient {
 
     private static final Map<Entity, Fx> FX = new WeakHashMap<>();
 
-    /** Once a client tick per spear (through {@code ClientHooks.spearFlight}): the sound loops, the trail and the rift swirl. */
+    /** Once a client tick per spear (through {@code ClientHooks.spearFlight}): the sound loops, then its effects. */
     public static void tick(ThrownTitanSpear spear) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(spear.level() instanceof ClientLevel level)) return;
+        if (!(spear.level() instanceof ClientLevel)) return;
         Fx fx = FX.computeIfAbsent(spear, k -> new Fx());
         ThrownTitanSpear.State state = spear.state();
         int rt = spear.riftTick();
@@ -276,59 +267,8 @@ public final class TitanSpearClient {
                 if (from.distanceToSqr(hover) < 100.0 * 100.0) fx.from = from;
             }
         }
-        if (!particlesOn()) return;
-        RandomSource rand = level.random;
-        switch (state) {
-            case FLYING, RETURNING -> trail(level, spear, rand, state == ThrownTitanSpear.State.RETURNING);
-            case RIFT -> {
-                if (rt < ThrownTitanSpear.RIFT_TICKS) swirl(level, spear, fx, rt, rand);
-            }
-            case LYING -> {
-                // a spear on the ground is still: no trail and no swirl
-            }
-        }
-    }
-
-    /** The dark smear that makes it void: ink, violet embers and a little reverse portal at the tail, half as much on the way home. */
-    private static void trail(ClientLevel level, ThrownTitanSpear spear, RandomSource rand, boolean returning) {
-        Vec3 motion = returning ? new Vec3(spear.getX() - spear.xo, spear.getY() - spear.yo, spear.getZ() - spear.zo) : spear.getDeltaMovement();
-        if (motion.lengthSqr() < 1.0E-4) return;
-        Vec3 tail = spear.position().subtract(motion.normalize().scale(1.2));
-        int tick = spear.tickCount;
-        if (!returning || tick % 2 == 0) level.addParticle(ParticleTypes.SQUID_INK, tail.x, tail.y, tail.z, jitter(rand, 0.01), jitter(rand, 0.01), jitter(rand, 0.01));
-        for (int i = 0; i < (returning ? 1 : 2); i++) {
-            level.addParticle(WakingParticles.ember(TRAIL, 0.5F), tail.x, tail.y, tail.z, jitter(rand, 0.03), jitter(rand, 0.03), jitter(rand, 0.03));
-        }
-        if (tick % (returning ? 4 : 2) == 0) level.addParticle(ParticleTypes.REVERSE_PORTAL, tail.x, tail.y, tail.z, jitter(rand, 0.05), jitter(rand, 0.05), jitter(rand, 0.05));
-    }
-
-    /**
-     * The rift: three spiral arms of ink and violet ember thrown in from 6.5 blocks (tangent 0.18, inward 0.12, the angle
-     * turning 0.35 a tick), a dark core rising from the centre, and every 10 ticks a ring for its rim.
-     */
-    private static void swirl(ClientLevel level, ThrownTitanSpear spear, Fx fx, int rt, RandomSource rand) {
-        Vec3 c = spear.centre();
-        for (int arm = 0; arm < 3; arm++) {
-            double base = arm * Math.PI * 2.0 / 3.0 + 0.35 * spear.tickCount;
-            for (int i = 0; i < 4; i++) {
-                double a = base + jitter(rand, 0.12);
-                double r = 6.5 + jitter(rand, 0.5);
-                double cos = Math.cos(a), sin = Math.sin(a);
-                double vx = -sin * 0.18 - cos * 0.12, vz = cos * 0.18 - sin * 0.12;
-                ParticleOptions p = i % 2 == 0 ? ParticleTypes.SQUID_INK : WakingParticles.ember(SWIRL, 0.6F);
-                level.addParticle(p, c.x + cos * r, c.y + jitter(rand, 0.4), c.z + sin * r, vx, jitter(rand, 0.01), vz);
-            }
-        }
-        for (int i = 0; i < 2; i++) level.addParticle(ParticleTypes.SQUID_INK, c.x + jitter(rand, 0.15), c.y, c.z + jitter(rand, 0.15), 0.0, 0.04 + rand.nextDouble() * 0.04, 0.0);
-        level.addParticle(ParticleTypes.REVERSE_PORTAL, c.x + jitter(rand, 0.15), c.y, c.z + jitter(rand, 0.15), 0.0, 0.05 + rand.nextDouble() * 0.05, 0.0);
-        if (rt % 10 == 0 && rt != fx.lastRing) {
-            fx.lastRing = rt;
-            level.addParticle(WakingParticles.ring(SWIRL, 2.2F), c.x, c.y, c.z, 0.0, 0.0, 0.0);
-        }
-    }
-
-    private static double jitter(RandomSource rand, double amount) {
-        return (rand.nextDouble() * 2.0 - 1.0) * amount;
+        // the ribbon, the rift's tear and arms, and the burst: the FX engine's (plan 2 section 4.1)
+        me.lovkar.wakingworld.client.fx.SpearFxClient.spear(spear);
     }
 
     /**
