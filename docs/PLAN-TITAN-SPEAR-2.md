@@ -349,6 +349,8 @@ Every 20 ticks a loaded lying spear checks its holder (online, alive, not specta
   item when it loads. One whose chunk comes back first carries on and clears the lying fields (V1). One in a loaded chunk that stops
   ticking waits: it carries on when its holder comes near, and is parked when its chunk unloads.
 - Containers, item frames and ender chests keep it, so it can be stored at home (Q5); with keepInventory on, death leaves it in place (8.3).
+  Automation never takes a working copy out of a vanilla container: hoppers, hopper minecarts and pipes reading NeoForge's item handler
+  find its slot empty-handed; by hand it goes in and out as any item (V1).
   Hub stall containers are the one exception: H1 drops the spear at the stall instead of clearing it, and it becomes a lying spear (9.6).
 
 ### 8.3 Death

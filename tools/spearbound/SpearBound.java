@@ -31,7 +31,10 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.vehicle.MinecartChest;
 import net.minecraft.world.entity.vehicle.MinecartHopper;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
@@ -39,12 +42,15 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -85,7 +91,10 @@ import java.util.UUID;
  *   <li>an explosion and a real piston do not move it, an attack by a non-holder changes nothing;</li>
  *   <li>the entity type is in c:capturing_not_supported, c:teleporting_not_supported and Ars Nouveau's bubble and rewind
  *       blacklists;</li>
- *   <li>the holder with a full inventory: it stays, one entity, and he gets it once a slot is free.</li>
+ *   <li>the holder with a full inventory: it stays, one entity, and he gets it once a slot is free;</li>
+ *   <li>14: put into a chest by hand (the chest menu's shift-click), a hopper under the chest and a hopper minecart under a
+ *       second one take the dirt beside it and never the spear, nor does a pipe through the chest's or a chest minecart's item
+ *       handler; it comes out by hand.</li>
  * </ol>
  * The tick's delivery pass only reaches the server's player list: the probe calls the same {@link TitanSpears#deliver}
  * for its FakePlayers. Prints CHECK lines and every chat line sent, then RESULT, then stops the server; the game rules,
@@ -133,6 +142,7 @@ public class SpearBound {
     private BlockPos hopperPos, pistonPos, redstonePos;
     private ThrownTitanSpear inFlight, resumed;
     private ItemStack thrownStack;
+    private BlockPos chestPos, cartChestPos;
 
     public SpearBound(final IEventBus modBus) {
         add("setup", this::setup);
@@ -154,6 +164,7 @@ public class SpearBound {
         add("11 explosion, piston, attack", this::unmoved);
         add("12 tags", this::tags);
         add("13 full inventory", this::fullInventory);
+        add("14 automation", this::automation);
         NeoForge.EVENT_BUS.addListener(this::onTick);
     }
 
@@ -987,6 +998,123 @@ public class SpearBound {
                 check("13 full inventory: once a slot is free he takes it", lying.isRemoved() && a.getInventory().items.get(20) == held && !c1.lying(),
                         "removed " + lying.isRemoved() + ", in the free slot " + (a.getInventory().items.get(20) == held));
                 for (int i = 0; i < a.getInventory().items.size(); i++) if (a.getInventory().items.get(i).is(Blocks.DIRT.asItem())) a.getInventory().items.set(i, ItemStack.EMPTY);
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // ---- 14. automation ------------------------------------------------------------------------------------------
+
+    /** The chest menu's slot that holds this very stack in A's inventory. */
+    private int menuSlotOf(final ChestMenu menu, final ItemStack stack) {
+        for (Slot slot : menu.slots) if (slot.container == a.getInventory() && slot.getItem() == stack) return slot.index;
+        throw new IllegalStateException("the stack is not in A's part of the menu");
+    }
+
+    /** The chest's slot that holds the copy, or -1. */
+    private int spearSlot(final net.minecraft.world.Container chest) {
+        for (int i = 0; i < chest.getContainerSize(); i++) if (isCopy(chest.getItem(i), c1)) return i;
+        return -1;
+    }
+
+    private int countDirt(final net.minecraft.world.Container c) {
+        int n = 0;
+        for (int i = 0; i < c.getContainerSize(); i++) if (c.getItem(i).is(Blocks.DIRT.asItem())) n += c.getItem(i).getCount();
+        return n;
+    }
+
+    private boolean automation(final ServerLevel level) {
+        switch (ph) {
+            case 0 -> {
+                // a chest over a hopper; a second chest over a hopper minecart; A puts the spear into the first by hand, with dirt beside it
+                a.moveTo(SX - 4.5, FLOOR + 1, SZ + 8.5, 0F, 0F);
+                chestPos = new BlockPos(SX - 6, FLOOR + 2, SZ + 6);
+                hopperPos = chestPos.below();
+                cartChestPos = new BlockPos(SX - 6, FLOOR + 2, SZ + 10);
+                level.setBlock(hopperPos, Blocks.HOPPER.defaultBlockState(), 3);
+                level.setBlock(chestPos, Blocks.CHEST.defaultBlockState(), 3);
+                level.setBlock(cartChestPos, Blocks.CHEST.defaultBlockState(), 3);
+                cart = EntityType.HOPPER_MINECART.create(level);
+                cart.moveTo(cartChestPos.getX() + 0.5, FLOOR + 1, cartChestPos.getZ() + 0.5, 0F, 0F);
+                level.addFreshEntity(cart);
+                final ChestBlockEntity chest = (ChestBlockEntity) level.getBlockEntity(chestPos);
+                final ChestMenu menu = ChestMenu.threeRows(1, a.getInventory(), chest);
+                menu.quickMoveStack(a, menuSlotOf(menu, held));
+                menu.removed(a);
+                final int slot = spearSlot(chest);
+                check("14 by hand: A's shift-click in the chest menu puts the spear into the chest, the copy's current stack",
+                        slot >= 0 && current(chest.getItem(slot)) && find(a, c1).isEmpty(), "chest slot " + slot + ", A still holds it " + !find(a, c1).isEmpty());
+                chest.setItem(slot == 0 ? 1 : 0, new ItemStack(Blocks.DIRT, 2));
+                // a pipe: the chest's item handler from below gives nothing of the spear, not even simulated; the dirt it would give
+                final IItemHandler pipe = Capabilities.ItemHandler.BLOCK.getCapability(level, chestPos, null, null, Direction.DOWN);
+                final boolean pipeOk = pipe != null && pipe.extractItem(slot, 1, true).isEmpty() && pipe.extractItem(slot, 1, false).isEmpty()
+                        && isCopy(pipe.getStackInSlot(slot), c1) && pipe.extractItem(slot == 0 ? 1 : 0, 1, true).is(Blocks.DIRT.asItem()) && spearSlot(chest) == slot;
+                check("14 a pipe: the chest's item handler from below extracts nothing from the spear's slot (simulated or not) and would give the dirt",
+                        pipeOk, "handler " + (pipe == null ? "none" : pipe.getClass().getSimpleName()) + ", spear still in slot " + spearSlot(chest));
+                mark = tick;
+                ph = 1;
+            }
+            case 1 -> {
+                if (tick - mark < 60) return false;
+                final ChestBlockEntity chest = (ChestBlockEntity) level.getBlockEntity(chestPos);
+                final HopperBlockEntity hopper = (HopperBlockEntity) level.getBlockEntity(hopperPos);
+                check("14 hopper: 60 ticks under the chest - it took the dirt and not the spear",
+                        spearSlot(chest) >= 0 && countDirt(chest) == 0 && countDirt(hopper) == 2 && spearSlot(hopper) < 0,
+                        "spear in the chest " + (spearSlot(chest) >= 0) + ", dirt left " + countDirt(chest) + ", dirt in the hopper " + countDirt(hopper)
+                                + ", spear in the hopper " + (spearSlot(hopper) >= 0));
+                // by hand out of the first chest, by hand into the second
+                ChestMenu menu = ChestMenu.threeRows(1, a.getInventory(), chest);
+                menu.quickMoveStack(a, spearSlot(chest));
+                menu.removed(a);
+                held = find(a, c1);
+                final ChestBlockEntity second = (ChestBlockEntity) level.getBlockEntity(cartChestPos);
+                menu = ChestMenu.threeRows(2, a.getInventory(), second);
+                menu.quickMoveStack(a, menuSlotOf(menu, held));
+                menu.removed(a);
+                final int slot = spearSlot(second);
+                second.setItem(slot == 0 ? 1 : 0, new ItemStack(Blocks.DIRT, 2));
+                check("14 by hand: out of the first chest and into the second, still the current stack",
+                        slot >= 0 && current(second.getItem(slot)) && find(a, c1).isEmpty() && spearSlot(chest) < 0, "second chest slot " + slot);
+                mark = tick;
+                ph = 2;
+            }
+            case 2 -> {
+                if (tick - mark < 60) return false;
+                final ChestBlockEntity second = (ChestBlockEntity) level.getBlockEntity(cartChestPos);
+                check("14 hopper minecart: 60 ticks under the second chest - it took the dirt and not the spear",
+                        spearSlot(second) >= 0 && countDirt(second) == 0 && countDirt(cart) == 2 && spearSlot(cart) < 0,
+                        "spear in the chest " + (spearSlot(second) >= 0) + ", dirt left " + countDirt(second) + ", dirt in the cart " + countDirt(cart)
+                                + ", spear in the cart " + (spearSlot(cart) >= 0));
+                final ChestMenu menu = ChestMenu.threeRows(1, a.getInventory(), second);
+                menu.quickMoveStack(a, spearSlot(second));
+                menu.removed(a);
+                held = find(a, c1);
+                // a chest minecart: what a pipe or a hopper sees of it, through either of its item handlers
+                final MinecartChest chestCart = EntityType.CHEST_MINECART.create(level);
+                chestCart.moveTo(SX - 8.5, FLOOR + 1, SZ + 8.5, 0F, 0F);
+                level.addFreshEntity(chestCart);
+                chestCart.setItem(0, take(a, held));
+                chestCart.setItem(1, new ItemStack(Blocks.DIRT, 2));
+                final IItemHandler auto = Capabilities.ItemHandler.ENTITY_AUTOMATION.getCapability(chestCart, Direction.DOWN);
+                final IItemHandler whole = Capabilities.ItemHandler.ENTITY.getCapability(chestCart, null);
+                final boolean cartOk = auto != null && whole != null && auto.extractItem(0, 1, false).isEmpty() && whole.extractItem(0, 1, false).isEmpty()
+                        && auto.extractItem(1, 1, true).is(Blocks.DIRT.asItem()) && isCopy(chestCart.getItem(0), c1);
+                a.getInventory().add(chestCart.removeItemNoUpdate(0));               // by hand
+                held = find(a, c1);
+                check("14 chest minecart: neither of its item handlers gives the spear (the dirt they would); out by hand, still the current stack",
+                        cartOk && current(held), "handlers " + (auto != null) + "/" + (whole != null) + ", A holds the copy " + current(held));
+                chestCart.clearContent();
+                chestCart.discard();
+                for (BlockPos p : List.of(chestPos, cartChestPos, hopperPos)) {
+                    if (level.getBlockEntity(p) instanceof net.minecraft.world.Container c) c.clearContent();
+                    level.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
+                }
+                cart.clearContent();
+                cart.discard();
+                a.moveTo(SX + 0.5, FLOOR + 1, SZ + 0.5, -90F, 0F);
                 return true;
             }
             default -> {

@@ -195,6 +195,8 @@ public class WakingWorld {
         modBus.addListener(WakingWorld::registerAttributes);
         modBus.addListener(me.lovkar.wakingworld.network.WakingNet::register);
         modBus.addListener(me.lovkar.wakingworld.entity.WakingSpawns::register);
+        // ahead of NeoForge's own item handlers for the vanilla containers (normal priority), which it then wraps
+        modBus.addListener(net.neoforged.bus.api.EventPriority.HIGH, me.lovkar.wakingworld.titanspear.SpearContainers::onRegisterCapabilities);
         NeoForge.EVENT_BUS.addListener(WakingCommands::register);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.command.TitanSpearCommands::register);
         NeoForge.EVENT_BUS.addListener(WakingWorld::onMount);
