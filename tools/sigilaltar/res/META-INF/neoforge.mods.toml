@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="wwsigilaltar"
+version="1.0.0"
+displayName="Waking World Sigil Altar test (the block)"
+description="Headless test: the altar saves nothing and shows its occupant only in the update tag, clears a stale occupant by itself, drops exactly itself, shows no inventory to hoppers, cannot be pushed, is Dragon- and Wither-immune, and swallows every non-sneaking click so no throw starts."
+[[dependencies.wwsigilaltar]]
+modId="wakingworld"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="SERVER"

@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SEA",
+    "IVP",
+    "OMO"
+  ],
+  "key": {
+    "S": { "item": "wakingworld:rune_stone" },
+    "E": { "item": "wakingworld:rune_earth" },
+    "A": { "item": "wakingworld:rune_sandstone" },
+    "I": { "item": "wakingworld:rune_ice" },
+    "P": { "item": "wakingworld:rune_prismarine" },
+    "M": { "item": "wakingworld:rune_moss" },
+    "V": { "item": "wakingworld:void_sigil" },
+    "O": { "item": "minecraft:obsidian" }
+  },
+  "result": { "id": "wakingworld:sigil_altar", "count": 1 }
+}

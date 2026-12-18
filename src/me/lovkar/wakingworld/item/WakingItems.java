@@ -238,6 +238,7 @@ public final class WakingItems {
                     }
 
                     var1.accept((ItemLike)WakingRitual.ALTAR_ITEM.get());
+                    var1.accept((ItemLike)WakingRitual.SIGIL_ALTAR_ITEM.get());
                     var1.accept((ItemLike)KingdomBlocks.THRONE_ITEM.get());
                     var1.accept((ItemLike)MageBlocks.RITE_STONE_ITEM.get());
                     var1.accept((ItemLike)STORM_ROD.get());

@@ -144,6 +144,7 @@ public class AlmanacScreen extends Screen {
         add("shrines", of(WakingRitual.ALTAR_ITEM.get()), flow()
                 .paragraph(t("shrines.1"), INK)
                 .items(t("shrines.altar"), CAPTION, of(WakingRitual.ALTAR_ITEM.get()))
+                .items(t("shrines.sigil_altar"), CAPTION, of(WakingRitual.SIGIL_ALTAR_ITEM.get()))
                 .paragraph(t("shrines.2"), INK)
                 .paragraph(t("shrines.3"), INK)
                 .paragraph(t("shrines.4"), INK));

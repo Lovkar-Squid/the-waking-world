@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "wakingworld:starstone"
+    "wakingworld:starstone",
+    "wakingworld:sigil_altar"
   ]
 }

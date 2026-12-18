@@ -52,6 +52,7 @@ public class HeadlessCheck {
         checkSpearFxPreview();
         checkSpearPoses();
         checkSpearFeel();
+        checkSigilAltar();
         System.out.println("OK");
     }
 
@@ -1511,5 +1512,121 @@ public class HeadlessCheck {
         if (p.wanted() != null) throw new IllegalStateException("a stale pick outlived its life");
         if (again <= gap) throw new IllegalStateException("a resend must wait longer than the gap");
         System.out.println("pending pick: send gap " + gap + ", resend " + again + ", life " + life + ", double tap back to the old power kept");
+    }
+
+    /**
+     * The Sigil Altar's data (sigil plan 5.1, chunk W10a): the recipe is the six runes in Rites.LANDS order round a Void Sigil over two
+     * obsidian and every id in it exists; the recipe advancement unlocks the recipe on the Void Sigil or any rune; the loot table drops
+     * the altar and nothing else; the altar is in the pickaxe, iron, Dragon-immune and Wither-immune block tags; the block and its item
+     * have a blockstate for each facing, a model, an item model and a name.
+     */
+    private static void checkSigilAltar() {
+        java.nio.file.Path data = java.nio.file.Paths.get("resources", "data");
+        java.nio.file.Path assets = java.nio.file.Paths.get("resources", "assets", "wakingworld");
+        final String altar = "wakingworld:sigil_altar";
+        try {
+            com.google.gson.JsonObject lang = fxJson(assets.resolve("lang/en_us.json"));
+            // the recipe: S E A / I V P / O M O
+            com.google.gson.JsonObject recipe = fxJson(data.resolve("wakingworld/recipe/sigil_altar.json"));
+            altarExpect("minecraft:crafting_shaped".equals(recipe.get("type").getAsString()), "the recipe is not shaped");
+            com.google.gson.JsonArray rows = recipe.getAsJsonArray("pattern");
+            altarExpect(rows.size() == 3 && rows.get(0).getAsString().length() == 3 && rows.get(1).getAsString().length() == 3 && rows.get(2).getAsString().length() == 3,
+                    "the recipe is not a 3x3 pattern");
+            com.google.gson.JsonObject key = recipe.getAsJsonObject("key");
+            java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+            java.util.List<String> ring = new java.util.ArrayList<>(); // the runes in reading order
+            for (int r = 0; r < 3; r++) {
+                for (int c = 0; c < 3; c++) {
+                    String ch = String.valueOf(rows.get(r).getAsString().charAt(c));
+                    altarExpect(key.has(ch), "the pattern uses " + ch + ", which the key does not define");
+                    String id = key.getAsJsonObject(ch).get("item").getAsString();
+                    counts.merge(id, 1, Integer::sum);
+                    if (id.startsWith("wakingworld:rune_")) ring.add(id.substring("wakingworld:rune_".length()));
+                }
+            }
+            altarExpect(counts.size() == 8 && counts.values().stream().mapToInt(Integer::intValue).sum() == 9, "the recipe names " + counts + ", not six runes, a Void Sigil and obsidian");
+            altarExpect(counts.getOrDefault("wakingworld:void_sigil", 0) == 1 && "wakingworld:void_sigil".equals(key.getAsJsonObject(String.valueOf(rows.get(1).getAsString().charAt(1))).get("item").getAsString()),
+                    "the Void Sigil is not alone in the middle");
+            altarExpect(counts.getOrDefault("minecraft:obsidian", 0) == 2 && "minecraft:obsidian".equals(key.getAsJsonObject(String.valueOf(rows.get(2).getAsString().charAt(0))).get("item").getAsString())
+                    && "minecraft:obsidian".equals(key.getAsJsonObject(String.valueOf(rows.get(2).getAsString().charAt(2))).get("item").getAsString()), "the two obsidian are not the bottom corners");
+            altarExpect(ring.equals(java.util.Arrays.asList(me.lovkar.wakingworld.ritual.Rites.LANDS)), "the runes read " + ring + " round the sigil, not " + java.util.Arrays.toString(me.lovkar.wakingworld.ritual.Rites.LANDS));
+            altarExpect(altar.equals(recipe.getAsJsonObject("result").get("id").getAsString()) && recipe.getAsJsonObject("result").get("count").getAsInt() == 1, "the recipe does not make one " + altar);
+            // every id exists: vanilla's in the registry; ours have a name and an item model
+            for (String id : counts.keySet()) {
+                String[] parts = id.split(":", 2);
+                if (parts[0].equals("minecraft")) {
+                    altarExpect(net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(net.minecraft.resources.ResourceLocation.parse(id)), id + " is not an item");
+                } else {
+                    altarExpect(lang.has("item.wakingworld." + parts[1]), id + " has no name in the lang file (an id that does not exist)");
+                    altarExpect(java.nio.file.Files.isRegularFile(assets.resolve("models/item/" + parts[1] + ".json")), id + " has no item model");
+                }
+            }
+            // the recipe advancement: any of the seven pieces unlocks it
+            com.google.gson.JsonObject adv = fxJson(data.resolve("wakingworld/advancement/recipes/sigil_altar.json"));
+            altarExpect("minecraft:recipes/root".equals(adv.get("parent").getAsString()), "the recipe advancement has the wrong parent");
+            altarExpect(adv.getAsJsonObject("rewards").getAsJsonArray("recipes").size() == 1 && altar.equals(adv.getAsJsonObject("rewards").getAsJsonArray("recipes").get(0).getAsString()),
+                    "the recipe advancement does not reward " + altar);
+            com.google.gson.JsonArray reqs = adv.getAsJsonArray("requirements");
+            altarExpect(reqs.size() == 1, "the criteria are not one 'any of' group (several groups would need all of them)");
+            java.util.Set<String> group = new java.util.HashSet<>();
+            for (com.google.gson.JsonElement e : reqs.get(0).getAsJsonArray()) group.add(e.getAsString());
+            java.util.List<String> unlockers = new java.util.ArrayList<>(java.util.List.of("wakingworld:void_sigil"));
+            for (String land : me.lovkar.wakingworld.ritual.Rites.LANDS) unlockers.add("wakingworld:rune_" + land);
+            com.google.gson.JsonObject criteria = adv.getAsJsonObject("criteria");
+            for (String id : unlockers) {
+                boolean found = false;
+                for (java.util.Map.Entry<String, com.google.gson.JsonElement> e : criteria.entrySet()) {
+                    com.google.gson.JsonObject cond = e.getValue().getAsJsonObject().getAsJsonObject("conditions");
+                    if (cond.has("items") && id.equals(cond.getAsJsonArray("items").get(0).getAsJsonObject().get("items").getAsString())
+                            && "minecraft:inventory_changed".equals(e.getValue().getAsJsonObject().get("trigger").getAsString()) && group.contains(e.getKey())) found = true;
+                }
+                altarExpect(found, "picking up " + id + " does not unlock the recipe");
+            }
+            altarExpect(criteria.has("has_the_recipe") && group.contains("has_the_recipe") && altar.equals(criteria.getAsJsonObject("has_the_recipe").getAsJsonObject("conditions").get("recipe").getAsString()),
+                    "the recipe advancement lacks the recipe_unlocked criterion (the titan_key pattern)");
+            for (String c : group) altarExpect(criteria.has(c), "the requirement names " + c + ", which is no criterion");
+            // the loot table drops the altar, once, and nothing else
+            com.google.gson.JsonObject loot = fxJson(data.resolve("wakingworld/loot_table/blocks/sigil_altar.json"));
+            com.google.gson.JsonArray pools = loot.getAsJsonArray("pools");
+            altarExpect("minecraft:block".equals(loot.get("type").getAsString()) && pools.size() == 1, "the loot table is not one block pool");
+            com.google.gson.JsonArray entries = pools.get(0).getAsJsonObject().getAsJsonArray("entries");
+            altarExpect(entries.size() == 1 && altar.equals(entries.get(0).getAsJsonObject().get("name").getAsString()) && pools.get(0).getAsJsonObject().get("rolls").getAsInt() == 1,
+                    "the loot table drops something other than exactly one " + altar);
+            // the tags
+            for (String tag : new String[]{"mineable/pickaxe", "needs_iron_tool", "dragon_immune", "wither_immune"}) {
+                com.google.gson.JsonObject t = fxJson(data.resolve("minecraft/tags/block/" + tag + ".json"));
+                boolean listed = false;
+                for (com.google.gson.JsonElement v : t.getAsJsonArray("values")) listed |= altar.equals(v.getAsString());
+                altarExpect(listed, altar + " is not in minecraft:" + tag);
+                altarExpect(!t.has("replace") || !t.get("replace").getAsBoolean(), "minecraft:" + tag + " replaces the vanilla tag");
+            }
+            // the block: a blockstate for every facing, the model, the item model, the name and the Almanac line
+            com.google.gson.JsonObject variants = fxJson(assets.resolve("blockstates/sigil_altar.json")).getAsJsonObject("variants");
+            String[] facings = {"north", "east", "south", "west"};
+            for (int i = 0; i < 4; i++) {
+                com.google.gson.JsonObject v = variants.getAsJsonObject("facing=" + facings[i]);
+                altarExpect(v != null && "wakingworld:block/sigil_altar".equals(v.get("model").getAsString()) && (v.has("y") ? v.get("y").getAsInt() : 0) == 90 * i,
+                        "the blockstate for facing " + facings[i] + " is missing or turned wrong");
+            }
+            altarExpect(java.nio.file.Files.isRegularFile(assets.resolve("models/block/sigil_altar.json")) && java.nio.file.Files.isRegularFile(assets.resolve("models/item/sigil_altar.json")), "the model or the item model is missing");
+            for (String t : new String[]{"top", "side_n", "side_e", "side_s", "side_w", "base", "cup"}) {
+                java.nio.file.Path png = assets.resolve("textures/block/sigil_altar_" + t + ".png");
+                altarExpect(java.nio.file.Files.isRegularFile(png), "no texture " + png);
+                int[] size = pngSize(png);
+                altarExpect(size[0] == 16 && size[1] == 16, png + " is " + size[0] + "x" + size[1]);
+            }
+            for (String k : new String[]{"block.wakingworld.sigil_altar", "block.wakingworld.sigil_altar.tooltip", "block.wakingworld.sigil_altar.idle", "block.wakingworld.sigil_altar.busy",
+                    "almanac.wakingworld.shrines.sigil_altar"}) {
+                altarExpect(lang.has(k), "the lang file has no " + k);
+            }
+            altarExpect(lang.get("block.wakingworld.sigil_altar.busy").getAsString().contains("%1$s"), "the 'busy' line has no player name slot");
+            System.out.println("sigil altar: recipe " + counts.keySet() + ", advancement on " + unlockers.size() + " pieces, loot, four tags, four facings, seven textures");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("sigil altar: " + e, e);
+        }
+    }
+
+    private static void altarExpect(boolean ok, String what) {
+        if (!ok) throw new IllegalStateException("sigil altar: " + what);
     }
 }
