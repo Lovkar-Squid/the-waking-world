@@ -517,6 +517,8 @@ public final class TitanSpears {
     public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
         CEREMONY_RUNNING.clear();
         LAST_SET.clear();
+        INTENTS.clear();
+        SpearChargeReports.clear();
     }
 
     /**
@@ -589,6 +591,8 @@ public final class TitanSpears {
         SpearSigils sigils = c.sigils();
         if (!sigils.equals(SpearSigils.NONE)) stack.set(WakingComponents.TITAN_SPEAR_SIGILS.get(), sigils);
         else stack.remove(WakingComponents.TITAN_SPEAR_SIGILS.get());
+        if (c.relics() != 0) stack.set(WakingComponents.TITAN_SPEAR_RELICS.get(), c.relics());
+        else stack.remove(WakingComponents.TITAN_SPEAR_RELICS.get());
         return stack;
     }
 
@@ -603,6 +607,7 @@ public final class TitanSpears {
         plain.remove(WakingComponents.TITAN_SPEAR_STATE.get());
         plain.remove(WakingComponents.TITAN_SPEAR_POWER.get());
         plain.remove(WakingComponents.TITAN_SPEAR_SIGILS.get());           // the ledger holds the sigils; a snapshot never does
+        plain.remove(WakingComponents.TITAN_SPEAR_RELICS.get());           // nor the relics
         plain.setCount(1);
         Tag tag = plain.save(registries);
         return tag instanceof CompoundTag compound ? compound : null;
@@ -683,6 +688,18 @@ public final class TitanSpears {
             if (sigils.equals(SpearSigils.NONE)) stack.remove(WakingComponents.TITAN_SPEAR_SIGILS.get());
             else stack.set(WakingComponents.TITAN_SPEAR_SIGILS.get(), sigils);
         }
+        // the relics' mirror (round 3 plan 3.7), the same way: only on a change, and none is no component
+        int relics = copy == null ? 0 : copy.relics();
+        if (relics != stack.getOrDefault(WakingComponents.TITAN_SPEAR_RELICS.get(), 0)) {
+            if (relics == 0) stack.remove(WakingComponents.TITAN_SPEAR_RELICS.get());
+            else stack.set(WakingComponents.TITAN_SPEAR_RELICS.get(), relics);
+        }
+    }
+
+    /** The relics the ledger says a working copy carries (bit 0 the Void Sigil, bit 1 the Heart of the End); 0 for a stack with no copy. */
+    public static int relicsOf(ItemStack stack, MinecraftServer server) {
+        TitanSpearLedger.Copy c = bound(stack, server);
+        return c == null ? 0 : c.relics();
     }
 
     // ---- the sigils (sigil plan 4, 5.6, 6) ----------------------------------------------------------------------
@@ -779,6 +796,46 @@ public final class TitanSpears {
     /** Drops what is remembered about a player's ability changes (they left); also used by probes. */
     public static void forgetSets(UUID id) {
         LAST_SET.remove(id);
+    }
+
+    // ---- the use intent (round 3 plan 3.3) ---------------------------------------------------------------------------
+
+    /**
+     * What the holder's client said a use of the spear in his main hand fires ({@code SpearUseIntent}): the ability it shows, whether it
+     * claims a combo, and the game time it came. The combo chunk reads it at the use and at the release; until then it is only kept.
+     */
+    public record Intent(int ability, boolean combo, long at) {
+    }
+
+    /** The newest intent of each player. Only the server thread touches it. */
+    public static final Map<UUID, Intent> INTENTS = new java.util.HashMap<>();
+    /** An intent older than this many ticks counts as none. */
+    public static final int INTENT_MAX_AGE = 5;
+
+    /** Keeps a player's intent (the payload handler checked {@code ability} is 0-4); it replaces any earlier one. */
+    public static void putIntent(UUID id, int ability, boolean combo, long now) {
+        INTENTS.put(id, new Intent(ability, combo, now));
+    }
+
+    /** This player's intent when it is at most {@link #INTENT_MAX_AGE} ticks old, else null. It is not consumed. */
+    public static Intent freshIntent(UUID id, long now) {
+        Intent i = INTENTS.get(id);
+        return i == null || now < i.at() || now - i.at() > INTENT_MAX_AGE ? null : i;
+    }
+
+    /** A player who leaves takes his charge report and his intent with him. */
+    public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        forgetUse(event.getEntity().getUUID());
+    }
+
+    /** So does one who dies. */
+    public static void onDeath(net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p) forgetUse(p.getUUID());
+    }
+
+    private static void forgetUse(UUID id) {
+        SpearChargeReports.forget(id);
+        INTENTS.remove(id);
     }
 
     /**

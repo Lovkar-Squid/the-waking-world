@@ -10,8 +10,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
-/** The mod's item data components: the Titan's Void Spear's mark and state (plan 2.6), and the ability, cooldowns and power
- * of round 2. All are saved and synced. */
+/** The mod's item data components: the Titan's Void Spear's mark and state (plan 2.6), the ability, cooldowns and power
+ * of round 2, the sigils' mirror and round 3's relic mirror. All are saved and synced. */
 public final class WakingComponents {
     private WakingComponents() {
     }
@@ -52,6 +52,15 @@ public final class WakingComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<SpearSigils>> TITAN_SPEAR_SIGILS =
             COMPONENTS.registerComponentType("titan_spear_sigils",
                     b -> b.persistent(SpearSigils.CODEC).networkSynchronized(SpearSigils.STREAM_CODEC));
+
+    /**
+     * The ledger's mirror of the relics bound to the copy (round 3 plan 3.7): bit 0 the Void Sigil, bit 1 the Heart of the End. Written only
+     * by {@code TitanSpears.refreshState} (and only on a change) and {@code makeStack}, and absent when there are none; the ledger is the
+     * truth. Kept apart from {@link #TITAN_SPEAR_SIGILS}, whose derived values would reset a third field.
+     */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> TITAN_SPEAR_RELICS =
+            COMPONENTS.registerComponentType("titan_spear_relics",
+                    b -> b.persistent(TitanSpearLedger.RELICS_CODEC).networkSynchronized(TitanSpearLedger.RELICS_STREAM_CODEC));
 
     public static void register(IEventBus modBus) {
         COMPONENTS.register(modBus);
