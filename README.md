@@ -67,15 +67,16 @@ Heart, five times), and the **Titan's Gate** opens on the arena's rim to carry y
 obsidian with violet veins: 4.5 blocks of reach, a sweep that cuts the mobs beside the target, and five
 powers that wake with it. Hold right-click and let go to use the one you chose on the wheel (the grave
 accent key, or sneak and scroll): the **Rift Throw** flies, opens a rift that pulls monsters in and
-bursts, and comes home; the **Void Dash** tears you eight blocks through whatever is in the way and
-leaves four afterimages; the **Shard Volley** sends up to five shards after what you face; the **Void
-Chain** hooks a mob and drags it to you, or a block and drags you; the **Sky Slam** lifts you and brings
-you down in a crater. A win upgrades the spear's Awakening (I to IV) and the next power wakes; every
-move has its own hand, arm and camera animation, its own sounds and effects (all of it can be dialled
-back in the client config). On a dedicated server there are at most five, ever, numbered I/5 to V/5 and
-engraved with the winner's name, one per player; a dropped spear comes back to its holder alone, and
-the holder can hand it over in a short ritual for Ink. It cannot burn, despawn or wear out. In
-singleplayer every win gives one. Client keys (`wakingworld-client.toml`, `[spear]`): `spearScreenEffects`,
+bursts, and comes home; the **Void Dash** tears you up to eight blocks ahead, through the mobs in your
+path (a wall stops it), and leaves four afterimages; the **Shard Volley** sends up to five shards after
+what you face; the **Void Chain** hooks a mob and drags it to you, or a block and drags you; the **Sky
+Slam** lifts you and drives you down in a shockwave that throws back everything near. A win upgrades
+the spear's Awakening (I to IV) and the next power wakes; every move has its own hand, arm and camera
+animation, its own sounds and effects (all of it can be dialled back in the client config). On a
+dedicated server there are at most five, ever, numbered I/5 to V/5 and engraved with the winner's name,
+one per player; only its holder can pick up a dropped spear, one left behind comes back to him, and he
+can hand it over in a short ritual for Ink. It cannot burn, despawn or wear out. In singleplayer every
+win gives one. Client keys (`wakingworld-client.toml`, `[spear]`): `spearScreenEffects`,
 `spearScreenDistortion`, `spearSneakScroll`, `spearSmoothGlow`, `spearCustomPoses`.
 
 **The Hourglass of Restoration.** Craft it from a Heart and turn the whole battlefield back to how it

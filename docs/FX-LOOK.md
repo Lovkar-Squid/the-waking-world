@@ -77,6 +77,8 @@ teal, alpha 0.5 / 0.37 / 0.23 / 0.1, nothing to paint). Budgets, at most: chain 
 
 The sheet `tools/out/titan_spear_variants.png` (git-ignored; a copy is `docs/screenshots/spear-awakening-variants-2026-12-18.png`) shows the four atlases at
 8x on black. Level IV's rib is a flat lilac-white column: the hot-core look the plan asks for, and the first thing to judge.
+`docs/screenshots/spear-awakening-models-2026-12-18.png` shows the held model itself at each level (front and side views from
+`python -P tools/model_preview.py models/item/titan_spear_3d_a<N>.json`, on grey and on near-black).
 
 ## Known weak spots to judge
 

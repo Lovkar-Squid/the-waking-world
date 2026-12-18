@@ -118,7 +118,7 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   sweeps in its own way (the sweep when your hit really sweeps), is drawn back and trembles while you charge, and has its own throw,
   catch and one beat for each ability (a stab for the Dash, three thrusts for the Volley, a whip and a braced pull for the Chain, a
   wound-up overhead chop for the Slam). Third person: other players' arms and bodies do the same (the javelin draw, a lean into the
-  dash, a crouch at the slam's landing). Your camera kicks with them (up for a dash and a volley, down for a catch and a slam, scaled by
+  dash, a dip forward at the slam's landing). Your camera kicks with them (up for a dash and a volley, down for a catch and a slam, scaled by
   `cameraShake`), a grappling chain shakes the screen and the dash and the grapple draw speed lines. New client key `spearCustomPoses` (on):
   off puts the plain pull-back and vanilla's raised arm back. The spear's model in hand lights more of its vein at each Awakening level.
 
