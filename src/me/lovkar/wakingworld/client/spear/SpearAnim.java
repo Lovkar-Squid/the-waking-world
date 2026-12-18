@@ -11,7 +11,6 @@ import me.lovkar.wakingworld.titanspear.Ability;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
-import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -80,13 +79,16 @@ public final class SpearAnim {
     private static final Map<Integer, Swing> SWINGS = new HashMap<>();
 
     private static long tick;
-    /** The tick the local player's last client-side sweep event came, -10 for none. */
-    private static long sweepAt = -10;
+    /** The tick the local player's last client-side sweep event came, -1 for none (or taken by the swing it marked). */
+    private static long sweepAt = -1;
     private static boolean broken, logged;
 
     // the pose sampled for the player being rendered now (third person), read by transform
     private static final Pose SCRATCH = new Pose();
     private static int scratchId = Integer.MIN_VALUE;
+    // the first-person hand's and the camera's own samples (render thread, never nested), and the pose of a player not sampled
+    private static final Pose HAND = new Pose(), CAMERA = new Pose();
+    private static final Pose REST = SpearPoses.rest();
     private static boolean leaned;
     private static float leanYaw, leanDegrees;
 
@@ -187,6 +189,7 @@ public final class SpearAnim {
         SWINGS.clear();
         scratchId = Integer.MIN_VALUE;
         leaned = false;
+        sweepAt = -1;
     }
 
     private static void onClientTick(ClientTickEvent.Post event) {
@@ -261,7 +264,9 @@ public final class SpearAnim {
             s.active = true;
             boolean sweep;
             if (own(player.getId())) {
-                sweep = tick - sweepAt <= 1;
+                // the event came in the attack's tick, the swing shows a tick or more later (SpearPoses.SWEEP_SEEN); one sweep, one swing
+                sweep = SpearPoses.ownSweep(tick, sweepAt);
+                sweepAt = -1;
             } else {
                 // cosmetic: the server's own rule (SpearGuard.takeSweep) is the one that decides the damage
                 sweep = player.onGround() && !player.isSprinting() && tick - s.began >= SWEEP_GAP;
@@ -303,9 +308,8 @@ public final class SpearAnim {
         if (e == null) return 0.0F;
         float t = time(e, partial);
         if (t >= SpearPoses.end(e.beat, e.variant, e.hook, e.impact, e.released)) return 0.0F;
-        Pose p = new Pose();
-        SpearPoses.beat(e.beat, e.variant, t, e.hook, e.impact, e.released, p);
-        return p.get(SpearPoses.PITCH);
+        SpearPoses.beat(e.beat, e.variant, t, e.hook, e.impact, e.released, CAMERA);
+        return CAMERA.get(SpearPoses.PITCH);
     }
 
     /** The local player's live beat of this kind: its tick offsets, for the camera. {@code {since start, hook, released, variant}} or null. */
@@ -327,7 +331,7 @@ public final class SpearAnim {
     public static boolean firstPerson(PoseStack pose, LocalPlayer player, HumanoidArm arm, ItemStack stack, float partial, float equip, float swingProcess) {
         if (!enabled() || arm != player.getMainArm() || !(stack.getItem() instanceof TitanSpearItem)) return false;
         try {
-            Pose p = new Pose();
+            Pose p = HAND;
             sample(player, partial, swingProcess, p);
             float side = arm == HumanoidArm.RIGHT ? 1.0F : -1.0F;
             // what vanilla's own transform would have put there before the use pose: applyItemArmTransform
@@ -370,7 +374,8 @@ public final class SpearAnim {
                     if (rightMain) model.rightArmPose = spear;
                     else model.leftArmPose = spear;
                 }
-                // the other arm is blended in by its weight (SpearPoses.offArm), so it is ours as soon as the weight is above 0
+                // the other arm is blended in by its weight (SpearPoses.offArm), so it is ours as soon as the weight is above 0. While an
+                // item is in use the game poses only the using arm, so then the main arm's call poses this one too (SpearRig.apply)
                 if (p.get(SpearPoses.OFF) > 0.0F) {
                     if (rightMain) model.leftArmPose = spear;
                     else model.rightArmPose = spear;
@@ -408,44 +413,14 @@ public final class SpearAnim {
     }
 
     /**
-     * The {@code ArmPose} transformer: sets one arm's angles from the pose sampled for this player (or the idle pose when there is
-     * none), and the body's turn and the arms' pivot for a sweep. {@code model.attackTime} is zeroed: the swing is ours. Never throws.
+     * The {@code ArmPose} transformer: sets the arms' angles from the pose sampled for this player (or the rest pose when there is
+     * none), and the body's turn and the arms' pivot for a sweep ({@link SpearRig#apply}: while the spear is drawn the main arm's call
+     * poses the other arm too). {@code model.attackTime} is zeroed: the swing is ours. Never throws.
      */
     private static void transform(HumanoidModel<?> model, LivingEntity entity, HumanoidArm arm) {
         try {
-            Pose p = SCRATCH;
-            if (scratchId != entity.getId()) {
-                p = new Pose();
-                SpearPoses.idle(0.0F, p);
-            }
-            float side = arm == HumanoidArm.RIGHT ? 1.0F : -1.0F;
-            ModelPart part = arm == HumanoidArm.RIGHT ? model.rightArm : model.leftArm;
-            if (arm == entity.getMainArm()) {
-                part.xRot = part.xRot * p.get(SpearPoses.WALK) + p.get(SpearPoses.ARM_X);
-                // the same sign as the body's turn and vanilla's own swing: positive swings a right arm out to the right, as the
-                // sweep's wind-up does (+0.9, the body +0.25), before the slash across the body (-0.9, the body -0.35)
-                part.yRot = side * p.get(SpearPoses.ARM_Y);
-                part.zRot = side * p.get(SpearPoses.ARM_Z);
-                float turn = side * p.get(SpearPoses.BODY_YAW);
-                if (turn != 0.0F) {
-                    // the arms swing about the body's turn, as vanilla's own attack animation has them
-                    model.body.yRot = turn;
-                    model.rightArm.z = Mth.sin(turn) * 5.0F;
-                    model.rightArm.x = -Mth.cos(turn) * 5.0F;
-                    model.leftArm.z = -Mth.sin(turn) * 5.0F;
-                    model.leftArm.x = Mth.cos(turn) * 5.0F;
-                    part.yRot += turn;
-                    ModelPart other = arm == HumanoidArm.RIGHT ? model.leftArm : model.rightArm;
-                    other.yRot += turn;
-                }
-            } else {
-                // from what vanilla would give this arm (its walking swing, halved and lowered a little for an item: the ITEM pose)
-                // to the beat's, by the beat's weight; positive OFF_Y turns the arm in across the body, towards what it points at
-                float vanillaX = entity.getOffhandItem().isEmpty() ? part.xRot : part.xRot * 0.5F - (float) Math.PI / 10.0F;
-                part.xRot = SpearPoses.offArm(p, SpearPoses.OFF_X, vanillaX);
-                part.yRot = -side * SpearPoses.offArm(p, SpearPoses.OFF_Y, -side * part.yRot);
-                part.zRot = part.zRot * (1.0F - Mth.clamp(p.get(SpearPoses.OFF), 0.0F, 1.0F));
-            }
+            Pose p = scratchId == entity.getId() ? SCRATCH : REST;
+            SpearRig.apply(model.rightArm, model.leftArm, model.body, arm, entity.getMainArm(), entity.isUsingItem(), entity.getOffhandItem().isEmpty(), p);
             model.attackTime = 0.0F;
         } catch (RuntimeException e) {
             failed("the arm transform", e);

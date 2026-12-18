@@ -72,8 +72,9 @@ path (a wall stops it), and leaves four afterimages; the **Shard Volley** sends 
 what you face; the **Void Chain** hooks a mob and drags it to you, or a block and drags you; the **Sky
 Slam** lifts you and drives you down in a shockwave that throws back everything near. A win upgrades
 the spear's Awakening (I to IV) and the next power wakes; every move has its own hand, arm and camera
-animation, its own sounds and effects (all of it can be dialled back in the client config). On a
-dedicated server there are at most five, ever, numbered I/5 to V/5 and engraved with the winner's name,
+animation, its own sounds and effects (all of it can be dialled back in the client config), and the
+vein glows in the colour of the chosen power. On a dedicated server there are at most five, ever,
+numbered I/5 to V/5 and engraved with the winner's name,
 one per player; only its holder can pick up a dropped spear, one left behind comes back to him, and he
 can hand it over in a short ritual for Ink. It cannot burn, despawn or wear out. In singleplayer every
 win gives one. Client keys (`wakingworld-client.toml`, `[spear]`): `spearScreenEffects`,

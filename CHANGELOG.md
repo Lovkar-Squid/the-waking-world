@@ -120,7 +120,8 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   wound-up overhead chop for the Slam). Third person: other players' arms and bodies do the same (the javelin draw, a lean into the
   dash, a dip forward at the slam's landing). Your camera kicks with them (up for a dash and a volley, down for a catch and a slam, scaled by
   `cameraShake`), a grappling chain shakes the screen and the dash and the grapple draw speed lines. New client key `spearCustomPoses` (on):
-  off puts the plain pull-back and vanilla's raised arm back. The spear's model in hand lights more of its vein at each Awakening level.
+  off puts the plain pull-back and vanilla's raised arm back. The spear's model in hand lights more of its vein at each Awakening level,
+  and the vein breathes in the colour of the chosen power (every two seconds) and pulses fast once a draw is full.
 
 ### Changed
 - The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight

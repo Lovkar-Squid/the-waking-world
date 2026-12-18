@@ -74,6 +74,7 @@ teal, alpha 0.5 / 0.37 / 0.23 / 0.1, nothing to paint). Budgets, at most: chain 
 | Asset | What | Status |
 |---|---|---|
 | `item/titan_spear_model_a2..a4` | the 64x64 atlas with more vein lit for Awakening II, III, IV (`python -P tools/textures/titan_spear.py`; I keeps `titan_spear_model`), picked by the item property `wakingworld:awakening` (0.25 x level) in `models/item/titan_spear.json` | draft |
+| vein tint (no new texture) | the held models' `vein` faces carry tint index 1 and the item colour `SpearPoses.veinTint` multiplies them: in a player's main hand a breath every 40 ticks from the vein as painted to 60 % of the selected power's accent; while drawn the accent rises with the draw and, once full, pulses every 8 ticks between 35 % and all of it. A multiply can only darken, so the accent is taken at full brightness and the vein is 20 % darker at its depth; the round-1 embers stay. Other spears (thrown, lying, dropped, the inventory icon) keep the painted vein | draft |
 
 The sheet `tools/out/titan_spear_variants.png` (git-ignored; a copy is `docs/screenshots/spear-awakening-variants-2026-12-18.png`) shows the four atlases at
 8x on black. Level IV's rib is a flat lilac-white column: the hot-core look the plan asks for, and the first thing to judge.

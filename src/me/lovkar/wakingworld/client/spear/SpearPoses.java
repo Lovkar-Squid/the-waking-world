@@ -219,6 +219,59 @@ public final class SpearPoses {
         }
     }
 
+    // ---- the vein's glow (plan 2 section 5: idle "tip glow in the selected accent, pulse 40 t"; charge "fast vein pulse") ------
+
+    /** The tint index of the glowing vein's faces in the held models ({@code models/item/titan_spear_3d*.json}); no other face is tinted. */
+    public static final int VEIN_TINT = 1;
+    /** The vein's slow breath in hand and its fast pulse once a draw is full, in ticks. */
+    public static final float VEIN_IDLE_PERIOD = 40.0F, VEIN_CHARGE_PERIOD = 8.0F;
+    /** How far towards the accent the idle breath goes; the charged pulse swings between {@code VEIN_DRAWN_LOW} and the full accent. */
+    public static final float VEIN_IDLE_DEPTH = 0.6F, VEIN_DRAWN_LOW = 0.35F;
+    /** At the full accent the vein is also this much darker, so that a pale accent (the Volley's lilac) still pulses. */
+    public static final float VEIN_DIM = 0.2F;
+
+    /**
+     * The tint (0xAARRGGBB, opaque) the item renderer multiplies the glowing vein by. White is the vein as painted; towards 1 of the
+     * pulse it takes the hue of {@code accent} (the selected power's colour, scaled to full brightness: a multiply can only darken)
+     * and is {@link #VEIN_DIM} darker. Idle ({@code useTicks < 0}): a breath from the painted vein to {@link #VEIN_IDLE_DEPTH} of the
+     * accent and back every {@link #VEIN_IDLE_PERIOD} ticks of {@code time}. Drawn: the accent rises with the draw to the full accent
+     * at {@code minCharge}, then pulses every {@link #VEIN_CHARGE_PERIOD} ticks between it and {@link #VEIN_DRAWN_LOW}.
+     */
+    public static int veinTint(int accent, float time, float useTicks, int minCharge) {
+        float w;
+        if (useTicks < 0.0F) {
+            w = VEIN_IDLE_DEPTH * (0.5F - 0.5F * Mth.cos(time * Mth.TWO_PI / VEIN_IDLE_PERIOD));
+        } else {
+            int min = Math.max(1, minCharge);
+            w = useTicks <= min ? useTicks / min
+                    : 1.0F - (1.0F - VEIN_DRAWN_LOW) * (0.5F - 0.5F * Mth.cos((useTicks - min) * Mth.TWO_PI / VEIN_CHARGE_PERIOD));
+        }
+        w = clamp01(w);
+        float r = (accent >> 16) & 0xFF, g = (accent >> 8) & 0xFF, b = accent & 0xFF;
+        float max = Math.max(1.0F, Math.max(r, Math.max(g, b)));
+        float dim = 1.0F - VEIN_DIM * w;
+        return 0xFF000000 | channel(r / max, w, dim) << 16 | channel(g / max, w, dim) << 8 | channel(b / max, w, dim);
+    }
+
+    private static int channel(float hue, float w, float dim) {
+        return Math.round(255.0F * lerp(1.0F, hue, w) * dim) & 0xFF;
+    }
+
+    // ---- the local player's own sweep (plan 2 section 5, "Melee sweep") ---------------------------------------------------
+
+    /**
+     * How many client ticks after the local player's own sweep event the first frame of his swing may come and still be that sweep. The
+     * event comes in the tick's key handling ({@code Minecraft.tick}: the keys, then the entities, then {@code ClientTickEvent.Post}),
+     * the swing's progress stays 0 for the rest of that tick and first shows above 0 a tick later, so at 20 frames a second the first
+     * frame is 2 ticks on, later when the frames lag. One swing (6 ticks) is the most: a swing first seen later is another one.
+     */
+    public static final int SWEEP_SEEN = 6;
+
+    /** Whether the swing the local player is first seen making at client tick {@code now} is the sweep his event marked at {@code sweepAt} (below 0: none). */
+    public static boolean ownSweep(long now, long sweepAt) {
+        return sweepAt >= 0L && now >= sweepAt && now - sweepAt <= SWEEP_SEEN;
+    }
+
     // ---- the melee swings (plan 2 section 5; p is vanilla's own 0..1 swing progress) --------------------------------------
 
     /** A melee swing: THRUST (a partial charge) or SWEEP (full charge, on the ground, not sprinting). Rest at p = 0 and p = 1. */

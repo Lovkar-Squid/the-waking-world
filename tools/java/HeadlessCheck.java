@@ -51,6 +51,7 @@ public class HeadlessCheck {
         checkSpearFxAssets();
         checkSpearFxPreview();
         checkSpearPoses();
+        checkSpearFeel();
         System.out.println("OK");
     }
 
@@ -435,6 +436,164 @@ public class HeadlessCheck {
             throw new IllegalStateException("spear poses: " + ex, ex);
         }
         System.out.println("spear poses: " + checked + " timelines begin on their charge pose, end at rest and do not jump; slam, dash, volley, chain, charge, enum extension and model variants OK");
+    }
+
+    /**
+     * Three things the pose tables alone do not show (W9 verify): the local player's sweep is still known when his swing first shows, in
+     * the game's own tick order; the other arm is posed while the spear is drawn, though the game then calls only the using arm's pose;
+     * and the vein's tint breathes at idle and pulses fast once a draw is full, on the held models' vein and nowhere else.
+     */
+    private static void checkSpearFeel() {
+        // 1. Minecraft.tick (21.1.249): the keys (startAttack: Player.attack fires SweepAttackEvent, then swing() sets swingTime -1),
+        // then the entities (baseTick: oAttackAnim = attackAnim; aiStep: updateSwingTime), then ClientTickEvent.Post, where SpearAnim's
+        // counter goes up. A frame between ticks sees getAttackAnim(partial). The first frame with a progress above 0 decides.
+        final int duration = 6;                                                      // getCurrentSwingDuration without Haste or Fatigue
+        int frames = 0;
+        for (float step : new float[]{1.0F / 6.0F, 0.5F, 1.0F, 2.5F, 4.0F}) {    // 120, 40, 20, 8 and 5 frames a second
+            for (float phase = 0.0F; phase < 1.0F; phase += 0.125F) {
+                long counter = 1000L, sweepAt = -1L;
+                int swingTime = 0, ticksRun = 0;
+                boolean swinging = false;
+                float anim = 0.0F, oAnim = 0.0F;
+                Boolean decided = null;
+                for (float f = phase; f < 12.0F && decided == null; f += step) {
+                    while (ticksRun <= (int) f) {
+                        if (ticksRun == 0) {
+                            sweepAt = counter;
+                            swingTime = -1;
+                            swinging = true;
+                        }
+                        oAnim = anim;
+                        if (swinging) {
+                            if (++swingTime >= duration) {
+                                swingTime = 0;
+                                swinging = false;
+                            }
+                        } else {
+                            swingTime = 0;
+                        }
+                        anim = swingTime / (float) duration;
+                        counter++;
+                        ticksRun++;
+                    }
+                    float d = anim - oAnim;
+                    if (d < 0.0F) d++;
+                    float progress = oAnim + d * (f - (int) f);
+                    if (progress > 0.0F && progress < 1.0F) decided = SpearPoses.ownSweep(counter, sweepAt);
+                }
+                poseExpect(Boolean.TRUE.equals(decided), "the local player's sweep is not known when his swing first shows (a frame every "
+                        + step + " ticks, from " + phase + "): " + decided);
+                frames++;
+            }
+        }
+        poseExpect(!SpearPoses.ownSweep(1000L + SpearPoses.SWEEP_SEEN + 1, 1000L) && !SpearPoses.ownSweep(1000L, -1L) && !SpearPoses.ownSweep(999L, 1000L),
+                "a swing long after the sweep, with no sweep, or before it counts as the sweep");
+
+        // 2. The third-person arms as HumanoidModel.setupAnim (21.1.249) calls the transformer: an item in use, only the using arm;
+        // otherwise both, the other arm first
+        SpearPoses.Pose a = new SpearPoses.Pose();
+        for (net.minecraft.world.entity.HumanoidArm main : net.minecraft.world.entity.HumanoidArm.values()) {
+            for (me.lovkar.wakingworld.titanspear.Ability ability : new me.lovkar.wakingworld.titanspear.Ability[]{
+                    me.lovkar.wakingworld.titanspear.Ability.RIFT, me.lovkar.wakingworld.titanspear.Ability.SLAM}) {
+                SpearPoses.charge(ability, 30.0F, a);
+                net.minecraft.client.model.geom.ModelPart[] drawn = arms();
+                me.lovkar.wakingworld.client.spear.SpearRig.apply(drawn[0], drawn[1], drawn[2], main, main, true, true, a);
+                int o = main == net.minecraft.world.entity.HumanoidArm.RIGHT ? 1 : 0, m = 1 - o;
+                float otherSide = o == 0 ? 1.0F : -1.0F;
+                poseExpect(Math.abs(drawn[o].xRot - a.v[SpearPoses.OFF_X]) < 1.0E-4F && Math.abs(drawn[o].yRot + otherSide * a.v[SpearPoses.OFF_Y]) < 1.0E-4F,
+                        ability + " drawn with the " + main + " hand: the other arm is not posed (xRot " + drawn[o].xRot + ", yRot " + drawn[o].yRot + ")");
+                poseExpect(Math.abs(drawn[m].xRot - ((m == 0 ? 0.3F : -0.3F) * a.v[SpearPoses.WALK] + a.v[SpearPoses.ARM_X])) < 1.0E-4F,
+                        ability + " drawn with the " + main + " hand: the main arm is not posed (xRot " + drawn[m].xRot + ")");
+                // after the release the game calls both, the other arm first: the same angles, and the other arm posed once
+                net.minecraft.client.model.geom.ModelPart[] free = arms();
+                me.lovkar.wakingworld.client.spear.SpearRig.apply(free[0], free[1], free[2], main.getOpposite(), main, false, true, a);
+                me.lovkar.wakingworld.client.spear.SpearRig.apply(free[0], free[1], free[2], main, main, false, true, a);
+                for (int i = 0; i < 2; i++) {
+                    poseExpect(Math.abs(free[i].xRot - drawn[i].xRot) < 1.0E-4F && Math.abs(free[i].yRot - drawn[i].yRot) < 1.0E-4F
+                            && Math.abs(free[i].zRot - drawn[i].zRot) < 1.0E-4F, ability + " with the " + main + " hand: arm " + i + " differs in use and out of it");
+                }
+            }
+            // the first instant of a draw (the other arm's weight 0) leaves the other arm as the game had it
+            SpearPoses.charge(me.lovkar.wakingworld.titanspear.Ability.RIFT, 0.0F, a);
+            net.minecraft.client.model.geom.ModelPart[] start = arms();
+            me.lovkar.wakingworld.client.spear.SpearRig.apply(start[0], start[1], start[2], main, main, true, true, a);
+            int o = main == net.minecraft.world.entity.HumanoidArm.RIGHT ? 1 : 0;
+            poseExpect(start[o].xRot == (o == 0 ? 0.3F : -0.3F) && start[o].yRot == 0.0F, "a draw's first instant moves the other arm");
+        }
+
+        // 3. The vein: opaque; idle as painted at the top of its breath and in the accent's hue at its depth, every 40 ticks; drawn, the
+        // accent rises with the draw and then pulses every VEIN_CHARGE_PERIOD ticks; never a jump
+        final int white = 0xFFFFFFFF;
+        poseExpect(SpearPoses.VEIN_CHARGE_PERIOD <= SpearPoses.VEIN_IDLE_PERIOD / 4.0F && SpearPoses.VEIN_IDLE_PERIOD == 40.0F,
+                "the vein's periods are not 40 ticks idle and a fast pulse drawn");
+        int teal = 0x5CE1E6;
+        poseExpect(SpearPoses.veinTint(teal, 0.0F, -1.0F, 0) == white, "the idle vein is not as painted at the top of its breath");
+        int deep = SpearPoses.veinTint(teal, 20.0F, -1.0F, 0);
+        poseExpect((deep >>> 24) == 0xFF && ((deep >> 8) & 0xFF) > ((deep >> 16) & 0xFF) + 40, "the idle vein does not take Void Dash's teal at its depth: " + Integer.toHexString(deep));
+        for (me.lovkar.wakingworld.titanspear.Ability ability : me.lovkar.wakingworld.titanspear.Ability.values()) {
+            int accent = ability.accent(), min = ability.minCharge();
+            float period = SpearPoses.VEIN_CHARGE_PERIOD;
+            poseExpect(SpearPoses.veinTint(accent, 0.0F, 0.0F, min) == white, ability + ": a draw does not begin on the painted vein");
+            int full = SpearPoses.veinTint(accent, 0.0F, min, min), between = SpearPoses.veinTint(accent, 0.0F, min + period / 2.0F, min);
+            poseExpect(full != white && brightness(between) > brightness(full) + 30, ability + ": no pulse once the draw is full ("
+                    + Integer.toHexString(full) + ", " + Integer.toHexString(between) + ")");
+            int prev = SpearPoses.veinTint(accent, 0.0F, -1.0F, 0);
+            for (float t = 0.0F; t <= 80.0F; t += 0.05F) {
+                int idle = SpearPoses.veinTint(accent, t, -1.0F, 0);
+                poseExpect((idle >>> 24) == 0xFF && near(idle, SpearPoses.veinTint(accent, t + SpearPoses.VEIN_IDLE_PERIOD, -1.0F, 0), 1),
+                        ability + ": the idle vein is not opaque or does not repeat every 40 ticks at " + t);
+                poseExpect(near(idle, prev, 8), ability + ": the idle vein jumps at " + t);
+                prev = idle;
+            }
+            prev = white;
+            for (float t = 0.0F; t <= 40.0F; t += 0.05F) {
+                int drawn = SpearPoses.veinTint(accent, 0.0F, t, min);
+                poseExpect(near(drawn, prev, 8), ability + ": the drawn vein jumps at " + t);
+                if (t > min) poseExpect(near(drawn, SpearPoses.veinTint(accent, 0.0F, t + period, min), 1), ability + ": the drawn pulse does not repeat at " + t);
+                prev = drawn;
+            }
+        }
+        // the held models tint the vein's faces and nothing else; the inventory icon has one layer (item/generated tints layer N with N)
+        try {
+            java.nio.file.Path dir = java.nio.file.Paths.get("resources", "assets", "wakingworld", "models", "item");
+            for (String name : new String[]{"titan_spear_3d", "titan_spear_3d_a2", "titan_spear_3d_a3", "titan_spear_3d_a4"}) {
+                int veins = 0;
+                for (com.google.gson.JsonElement el : fxJson(dir.resolve(name + ".json")).getAsJsonArray("elements")) {
+                    com.google.gson.JsonObject e = el.getAsJsonObject();
+                    boolean vein = "vein".equals(e.get("name").getAsString());
+                    if (vein) veins++;
+                    for (var face : e.getAsJsonObject("faces").entrySet()) {
+                        com.google.gson.JsonObject f = face.getValue().getAsJsonObject();
+                        int tint = f.has("tintindex") ? f.get("tintindex").getAsInt() : -1;
+                        poseExpect(tint == (vein ? SpearPoses.VEIN_TINT : -1), name + ": " + e.get("name").getAsString() + " " + face.getKey() + " has the tint index " + tint);
+                    }
+                }
+                poseExpect(veins == 1, name + " has " + veins + " vein elements");
+            }
+            com.google.gson.JsonObject gui = fxJson(dir.resolve("titan_spear_gui.json"));
+            poseExpect(gui.getAsJsonObject("textures").keySet().equals(java.util.Set.of("layer0")), "the inventory icon has layers beyond layer0: " + gui.getAsJsonObject("textures").keySet());
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException("spear feel: " + ex, ex);
+        }
+        System.out.println("spear feel: own sweep known at its first frame (" + frames + " frame timings), the other arm posed while drawn, the vein breathes and pulses on the held models only");
+    }
+
+    /** A right arm, a left arm and a body as setupAnim leaves them before the arm poses: the walking swing on the arms (+0.3, -0.3). */
+    private static net.minecraft.client.model.geom.ModelPart[] arms() {
+        net.minecraft.client.model.geom.ModelPart[] parts = new net.minecraft.client.model.geom.ModelPart[3];
+        for (int i = 0; i < 3; i++) parts[i] = new net.minecraft.client.model.geom.ModelPart(java.util.List.of(), java.util.Map.of());
+        parts[0].xRot = 0.3F;
+        parts[1].xRot = -0.3F;
+        return parts;
+    }
+
+    private static int brightness(int argb) {
+        return ((argb >> 16) & 0xFF) + ((argb >> 8) & 0xFF) + (argb & 0xFF);
+    }
+
+    private static boolean near(int x, int y, int tolerance) {
+        for (int shift = 0; shift <= 24; shift += 8) if (Math.abs(((x >>> shift) & 0xFF) - ((y >>> shift) & 0xFF)) > tolerance) return false;
+        return true;
     }
 
     /** Between two samples a step: translation under 0.03 blocks and every angle under 4 degrees. */

@@ -374,27 +374,33 @@
       "faces": {
         "north": {
           "uv": [8.0, 0.0, 8.25, 3.0],
-          "texture": "#0"
+          "texture": "#0",
+          "tintindex": 1
         },
         "south": {
           "uv": [8.0, 0.0, 8.25, 3.0],
-          "texture": "#0"
+          "texture": "#0",
+          "tintindex": 1
         },
         "east": {
           "uv": [8.25, 0.0, 8.75, 3.0],
-          "texture": "#0"
+          "texture": "#0",
+          "tintindex": 1
         },
         "west": {
           "uv": [8.25, 0.0, 8.75, 3.0],
-          "texture": "#0"
+          "texture": "#0",
+          "tintindex": 1
         },
         "up": {
           "uv": [9.0, 0.0, 9.25, 0.5],
-          "texture": "#0"
+          "texture": "#0",
+          "tintindex": 1
         },
         "down": {
           "uv": [9.0, 0.0, 9.25, 0.5],
-          "texture": "#0"
+          "texture": "#0",
+          "tintindex": 1
         }
       }
     },

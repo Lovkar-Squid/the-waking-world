@@ -5,6 +5,7 @@ import com.mojang.math.Axis;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.client.spear.SpearAnim;
 import me.lovkar.wakingworld.client.spear.SpearCamera;
+import me.lovkar.wakingworld.client.spear.SpearPoses;
 import me.lovkar.wakingworld.client.spear.SpearPoses.Beat;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.item.TitanSpearItem;
@@ -39,6 +40,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ComputeFovModifierEvent;
+import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -69,6 +71,7 @@ public final class TitanSpearClient {
 
     public static void register(IEventBus modBus) {
         modBus.addListener(TitanSpearClient::registerExtensions);
+        modBus.addListener(TitanSpearClient::registerColors);
         modBus.addListener(TitanSpearClient::clientSetup);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::clientTick);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::computeFov);
@@ -205,6 +208,42 @@ public final class TitanSpearClient {
         } catch (ReflectiveOperationException | RuntimeException e) {
             me.lovkar.wakingworld.WakingWorld.LOGGER.warn("The spear's Awakening item property did not register; it keeps the Awakening I model", e);
         }
+    }
+
+    // ---- the vein's glow in hand (plan 2 section 5: idle and charge) ----------------------------------------------
+
+    private static void registerColors(RegisterColorHandlersEvent.Item event) {
+        event.register(TitanSpearClient::veinColor, WakingItems.TITAN_SPEAR.get());
+    }
+
+    /**
+     * The tint of the held model's glowing vein ({@link SpearPoses#veinTint}, tint index {@link SpearPoses#VEIN_TINT}): in a player's
+     * main hand it breathes in the selected power's colour every 40 ticks, and while it is drawn it takes the colour of the power being
+     * drawn and, once the charge is full, pulses fast. Any other spear - a hollow copy, one in the off hand at rest, thrown, lying,
+     * dropped, framed - keeps the vein as painted (and the flat inventory icon has no tinted face at all).
+     */
+    private static int veinColor(ItemStack stack, int tintIndex) {
+        if (tintIndex != SpearPoses.VEIN_TINT) return -1;
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            ClientLevel level = mc.level;
+            if (level == null || !working(stack)) return -1;
+            float partial = mc.getTimer().getGameTimeDeltaPartialTick(true);
+            for (Player player : level.players()) {
+                if (player.isUsingItem() && player.getUseItem() == stack) {
+                    Ability ability = player.getUsedItemHand() == InteractionHand.MAIN_HAND ? TitanSpearItem.selected(stack) : Ability.RIFT;
+                    return SpearPoses.veinTint(ability.accent(), 0.0F, player.getTicksUsingItem() + partial, ability.minCharge());
+                }
+                if (player.getMainHandItem() == stack) {
+                    // the game time modulo 400 (ten breaths) keeps the partial tick exact in a float on an old world
+                    float time = (level.getGameTime() + player.getId()) % 400L + partial;
+                    return SpearPoses.veinTint(TitanSpearItem.selected(stack).accent(), time, -1.0F, 0);
+                }
+            }
+        } catch (RuntimeException e) {
+            // never break the frame for a colour
+        }
+        return -1;
     }
 
     // ---- first person: the pull-back (plan 3.4) -------------------------------------------------------------
