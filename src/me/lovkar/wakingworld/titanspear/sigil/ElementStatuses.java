@@ -5,7 +5,6 @@ import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -331,10 +330,5 @@ public final class ElementStatuses {
         ACTIVE.clear();
         CRACKED.clear();
         for (Status st : all) if (!st.entity.isRemoved()) clearModifiers(st.entity);
-    }
-
-    /** Whether the player is a real connected one (the seams hold FakePlayers too): used by the callers for the soft rules. */
-    static boolean soft(LivingEntity e) {
-        return e instanceof ServerPlayer;
     }
 }

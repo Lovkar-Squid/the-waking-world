@@ -1748,7 +1748,6 @@ public class HeadlessCheck {
             sigExpect(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashShare(site) <= me.lovkar.wakingworld.titanspear.sigil.ElementTable.SPLASH_CAP, "a splash is worth more than 40 % at " + site);
         }
         // the table's headline numbers (sigil plan 3)
-        var T = me.lovkar.wakingworld.titanspear.sigil.ElementTable.class;
         sigExpect(me.lovkar.wakingworld.titanspear.sigil.ElementTable.rootSeconds(me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site.RIFT_HIT, 0) == 2.0
                 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.rootSeconds(me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site.SLAM, 2.0) == 2.5
                 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.rootSeconds(me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site.SLAM, 5.0) == 1.5
@@ -1775,7 +1774,6 @@ public class HeadlessCheck {
                 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.BLIND_TICKS == 10 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.BLIND_GAP == 160, "hold immunity and PvP arithmetic");
 
         // the price's sigil term: 1,280 -> 1,300 with three, 1,760 -> 1,750 with six; the round-2 prices hold
-        var price = me.lovkar.wakingworld.titanspear.SpearPrice.class;
         sigExpect(me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 5, 5, true, 0, 3, 0.20) == 1300 && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 5, 5, true, 0, 6, 0.20) == 1750
                 && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 5, 5, true, 0, 0, 0.20) == 800 && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 5, 5, true, 0, 6, 0.0) == 800
                 && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 5, 5, true, 0) == 800 && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 5, 1, 5, true, 10) == 3500
@@ -1808,7 +1806,6 @@ public class HeadlessCheck {
         }
 
         // the ritual: phase starts in order, the commit twenty ticks before the end, the commit is its own phase
-        var R = me.lovkar.wakingworld.titanspear.sigil.SigilRite.class;
         sigExpect(0 < me.lovkar.wakingworld.titanspear.sigil.SigilRite.RISE && me.lovkar.wakingworld.titanspear.sigil.SigilRite.RISE < me.lovkar.wakingworld.titanspear.sigil.SigilRite.DRAW
                 && me.lovkar.wakingworld.titanspear.sigil.SigilRite.DRAW < me.lovkar.wakingworld.titanspear.sigil.SigilRite.COMMIT
                 && me.lovkar.wakingworld.titanspear.sigil.SigilRite.COMMIT < me.lovkar.wakingworld.titanspear.sigil.SigilRite.TICKS

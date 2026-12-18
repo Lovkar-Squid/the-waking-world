@@ -7,8 +7,9 @@ package me.lovkar.wakingworld.titanspear;
  *
  * <pre>round50(base x (1 + 0.5 x (a - 2)) x (1 + 0.25 x (cap - n) / max(1, cap - 1)) x (1 + min(0.4, 0.04 x e)))</pre>
  *
- * times {@code (1 + sigilPriceStep x s)} with {@code s} the sigils socketed (0 without any), with {@code a} the abilities the copy has unlocked, {@code n} its number, {@code cap} the most copies there are, and
- * {@code e} the sum of the levels of its enchantments. A free copy (no cap) has a copy factor of 1.
+ * times {@code (1 + sigilPriceStep x s)} before the rounding, with {@code a} the abilities the copy has unlocked, {@code n} its number,
+ * {@code cap} the most copies there are, {@code e} the sum of the levels of its enchantments and {@code s} the sigils socketed (0
+ * without any). A free copy (no cap) has a copy factor of 1.
  */
 public final class SpearPrice {
     private SpearPrice() {
