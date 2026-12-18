@@ -33,6 +33,10 @@ import net.minecraft.world.phys.Vec3;
  * Sand's cloud at the Rift's burst and its trail behind the Dash are only the look: they dust nobody (the server dusts only the mobs the
  * ability hit; owner answer of 18 Dec 2026). The soft textures go through {@link SpearRenderTypes#glow}, so {@code spearSmoothGlow} picks
  * their flavour (pixel by default); every mote is made here, none through the particle engine, and the particle setting scales their number.</p>
+ *
+ * <p>The element's rim on round 2's own violet cores (the Rift's tear, ribbon and burst ring, the Dash's bolt and tear, the Volley's trails, the
+ * Chain's hook and contact tear, the Slam's impact ring) is not drawn here: each of those effects calls {@link ElementRim}. This class is the
+ * extra layer beside them, and {@code spearElementHalos} switches its glows and rings off.</p>
  */
 public final class ElementFx {
     private ElementFx() {
@@ -264,7 +268,10 @@ public final class ElementFx {
     /**
      * What a cast with elements leaves at a place or along a line: a halo and a ring in the element colours (two-tone for two), the element's
      * decal on the ground, Sand's low dust cloud (a cloud at the burst or along the dash: only the look), Ice's shatter ring, and motes that
-     * fly out and settle. Everything is drawn from the packet's seed. 40 motes at most (half at Decreased, none at Minimal).
+     * fly out and settle. Everything is drawn from the packet's seed. 40 motes at most (half at Decreased, none at Minimal). The halo, the
+     * ring, Sand's dust cloud and Ice's shatter ring are this layer's extra glows: the client key {@code spearElementHalos} (default on)
+     * turns them off and leaves the decals (Sand then lays its dust decal) and the motes, beside the rims {@link ElementRim} draws on round
+     * 2's own cores.
      */
     static final class Cast extends Fx {
         private static final int RING_TICKS = 10;
@@ -340,8 +347,12 @@ public final class ElementFx {
             float pt = draw.partialTick;
             float t = age + pt;
             Vec3 c = to == null ? from : from.lerp(to, 0.5);
+            // the extra glows are the client switch spearElementHalos (default on): the halo, the element-coloured ring, Sand's dust cloud
+            // (off: Sand lays its dust decal like the others) and Ice's ring of shards. The rims on round 2's cores, the decals, the motes and
+            // the marks over targets always show
+            boolean halos = WakingConfig.spearElementHalos();
             // the halo: the first 6 ticks, two-tone by alternating
-            if (t < 6.0F && !draw.far) {
+            if (halos && t < 6.0F && !draw.far) {
                 for (int i = 0; i < list.length; i++) {
                     Vec3 p = to == null ? from : from.lerp(to, i == 0 ? 0.0 : 1.0);
                     draw.billboard(FxRenderer.ADDITIVE, SpearRenderTypes.glow("fx/spear/glow_soft"), p.x, p.y, p.z, 0.7 + 0.3 * (t / 6.0F), 0.0F, 0.0F, 0.0F, 1.0F, 1.0F,
@@ -349,7 +360,7 @@ public final class ElementFx {
                 }
             }
             // the ring: the element colour round the burst
-            if (ring && t < RING_TICKS + 4) {
+            if (halos && ring && t < RING_TICKS + 4) {
                 double rr = radius * 2.0 * Math.min(1.0, t / 8.0);
                 float a = t < 8.0F ? 0.9F : Math.max(0.0F, 1.0F - (t - 8.0F) / 4.0F);
                 float[] u = SpearFxMath.frameU(Math.min(3, (int) (t / 3.0F)), 4);
@@ -360,7 +371,7 @@ public final class ElementFx {
                 int e = list[j];
                 float fade = Mth.clamp((life - t) / 10.0F, 0.0F, 1.0F) * Math.min(1.0F, t / 3.0F);
                 float[] u = SpearFxMath.frameU(DECAL_CELL[e], 6);
-                if (e == 2 && cloud) {
+                if (e == 2 && cloud && halos) {
                     // Sand's dust: low sheets over the ground, two frames breathing (a cloud at the burst, a trail along the dash)
                     float[] f = SpearFxMath.frameU(((int) (t / 6.0F)) % 2, 2);
                     ResourceLocation dust = SpearRenderTypes.glow("fx/spear/sigil/dust_sheet");
@@ -378,7 +389,7 @@ public final class ElementFx {
                         draw.flat(FxRenderer.DECAL, DECALS, stampX[s], groundY + 0.05 + j * 0.01, stampZ[s], 0.9, s * 1.7 + j, u[0], 0.0F, u[1], 1.0F, colour(e), 0.7F * fade);
                     }
                 }
-                if (e == 3 && ring && t < 8.0F) {      // Ice: a ring of glass shards flung out of the burst
+                if (halos && e == 3 && ring && t < 8.0F) {      // Ice: a ring of glass shards flung out of the burst
                     float a = 1.0F - t / 8.0F;
                     draw.flat(FxRenderer.DECAL, SHATTER, from.x, groundY + 0.1, from.z, Math.max(1.4, radius) * (0.5 + t / 8.0F), 0.0, 0.0F, 0.0F, 1.0F, 1.0F, colour(3), a);
                 }

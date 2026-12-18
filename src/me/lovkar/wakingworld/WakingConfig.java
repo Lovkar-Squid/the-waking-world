@@ -454,6 +454,7 @@ public final class WakingConfig {
     private static final ModConfigSpec.BooleanValue SPEAR_CUSTOM_POSES;
     private static final ModConfigSpec.BooleanValue SIGIL_SCREEN_MOTES;
     private static final ModConfigSpec.BooleanValue SPEAR_ELEMENT_GLYPHS;
+    private static final ModConfigSpec.BooleanValue SPEAR_ELEMENT_HALOS;
     private static final ModConfigSpec.BooleanValue SIGIL_RITE_CAMERA;
 
     static {
@@ -496,6 +497,10 @@ public final class WakingConfig {
                 .define("sigilScreenMotes", true);
         SPEAR_ELEMENT_GLYPHS = b.comment("Show the elements of the spear's powers as little glyphs: over a target a power's status landed on, on the wheel, in the hotbar and in the hand-over screen.")
                 .define("spearElementGlyphs", true);
+        SPEAR_ELEMENT_HALOS = b.comment("The extra glows and rings in the elements' colours that flash at a cast's place (at the Rift's burst, the Slam's impact, the Dash's path, the Volley's tip and the Chain's hook),",
+                "with Sand's dust cloud and Ice's ring of shards.",
+                "Off keeps only the element's rim round the violet effect, the ground decals, the motes and the marks over targets.")
+                .define("spearElementHalos", true);
         SIGIL_RITE_CAMERA = b.comment("During the binding ritual at a Sigil Altar, let the camera slowly orbit the altar at 4 blocks instead of staying in your own view",
                 "(own view, a slight zoom and a faint rumble). spearScreenEffects also switches the zoom and the rumble off.")
                 .define("sigilRiteCamera", false);
@@ -814,6 +819,11 @@ public final class WakingConfig {
     /** Element glyphs over targets, on the wheel, in the hotbar and in the hand-over screen (default on). */
     public static boolean spearElementGlyphs() {
         return CLIENT_SPEC.isLoaded() ? SPEAR_ELEMENT_GLYPHS.get() : true;
+    }
+
+    /** The elements' extra glows and rings at a cast's place, Sand's cloud and Ice's shards (default on; off leaves the rims, decals, motes and marks). */
+    public static boolean spearElementHalos() {
+        return CLIENT_SPEC.isLoaded() ? SPEAR_ELEMENT_HALOS.get() : true;
     }
 
     /** The binding ritual's orbiting camera (default off). */

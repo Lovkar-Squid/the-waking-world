@@ -5,6 +5,7 @@ import me.lovkar.wakingworld.client.fx.ScreenFx;
 import me.lovkar.wakingworld.client.fx.SpearFxClient;
 import me.lovkar.wakingworld.client.fx.SpearRenderTypes;
 import me.lovkar.wakingworld.client.spear.ElementFx;
+import me.lovkar.wakingworld.client.spear.ElementRim;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.SpearFxMath;
@@ -209,6 +210,8 @@ public final class RiftFx extends Fx {
                 draw.upright(FxRenderer.DARK, TEAR, centre.x, ty0, centre.z, TEAR_HALF_WIDTH, TEAR_HALF_HEIGHT, u[0], 0.0F, u[1], 1.0F, WHITE, 1.0F);
                 if (!draw.far) {
                     draw.upright(FxRenderer.ADDITIVE, TEAR, centre.x, ty0, centre.z, TEAR_HALF_WIDTH * 1.12, TEAR_HALF_HEIGHT * 1.04, u[0], 0.0F, u[1], 1.0F, TITAN, 0.7F);
+                    // the element's rim round the tear (two elements: left and right halves); nothing for a spear with none
+                    ElementRim.tear(draw, elements, centre.x, ty0, centre.z, TEAR_HALF_WIDTH * 1.12, TEAR_HALF_HEIGHT * 1.04, u[0], u[1], ElementRim.ALPHA);
                 }
             }
             if (rt < ThrownTitanSpear.RIFT_TICKS) {
@@ -224,6 +227,7 @@ public final class RiftFx extends Fx {
             float alpha = t < RING_GROW ? 1.0F : Math.max(0.0F, 1.0F - (t - RING_GROW) / RING_FADE);
             float[] u = SpearFxMath.frameU(Math.min(3, (int) (t / 3.0F)), 4);
             draw.flat(FxRenderer.DECAL, RING, burstAt.x, burstAt.y + 0.05, burstAt.z, radius, Math.toRadians(4.0 * (age + pt)), u[0], 0.0F, u[1], 1.0F, TITAN, alpha);
+            if (!draw.far) ElementRim.ring(draw, elements, burstAt.x, burstAt.y + 0.05, burstAt.z, radius, Math.toRadians(4.0 * (age + pt)), u[0], u[1], alpha * ElementRim.ALPHA);
         }
     }
 
@@ -256,6 +260,8 @@ public final class RiftFx extends Fx {
         ResourceLocation tex = SpearRenderTypes.glow("fx/spear/ribbon_void");
         draw.ribbon(FxRenderer.DARK, tex, rx, ry, rz, ru, ra, n, RIBBON_WIDTH, 0.0F, 1.0F, WHITE);
         draw.ribbon(FxRenderer.ADDITIVE, tex, rx, ry, rz, ru, ra, n, RIBBON_WIDTH * 1.6, 0.0F, 1.0F, VIOLET);
+        // the element's rim along the violet edge (two elements: the head half and the tail half); nothing for a spear with none
+        if (!draw.far) ElementRim.ribbon(draw, elements, rx, ry, rz, ru, ra, n, RIBBON_WIDTH * 1.6, ElementRim.ALPHA);
     }
 
     @Override

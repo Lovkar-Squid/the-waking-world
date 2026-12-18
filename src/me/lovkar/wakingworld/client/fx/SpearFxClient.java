@@ -130,12 +130,14 @@ public final class SpearFxClient {
      * takes back; another player's dash comes through {@link #play}.
      */
     public static void dash(Vec3 start, Vec3 end, long seed, boolean own) {
-        DashFx fx = new DashFx(start, end, seed);
+        Minecraft mc = Minecraft.getInstance();
+        // the holder's own dash is predicted here with a random seed, so its elements (the rim of the bolt and the tear, and the element
+        // trail beside them) are read from the spear in his hand (the others' come from the packet's seed)
+        int mask = own && mc.player != null ? ElementFx.maskOn(mc.player.getMainHandItem(), Ability.DASH.index()) : SpearFx.elementsOf(seed);
+        DashFx fx = new DashFx(start, end, seed, mask);
         if (own) cancelDash();
         if (add(fx, own) && own) ownDash = fx;
-        Minecraft mc = Minecraft.getInstance();
-        // the holder's own dash is predicted here, so the element trail of his spear is laid here too (the others' come from the packet)
-        if (own && mc.player != null) ElementFx.dash(ElementFx.maskOn(mc.player.getMainHandItem(), Ability.DASH.index()), start, end, seed);
+        if (own && mc.player != null) ElementFx.dash(mask, start, end, seed);
         if (own && mc.player != null) {
             Afterimages ghosts = new Afterimages(mc.player.getId(), start, end);
             if (add(ghosts, true)) ownGhosts = ghosts;

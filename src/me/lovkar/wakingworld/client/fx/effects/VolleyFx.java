@@ -3,6 +3,7 @@ package me.lovkar.wakingworld.client.fx.effects;
 import me.lovkar.wakingworld.client.fx.FxRenderer;
 import me.lovkar.wakingworld.client.fx.SpearFxClient;
 import me.lovkar.wakingworld.client.fx.SpearRenderTypes;
+import me.lovkar.wakingworld.client.spear.ElementRim;
 import me.lovkar.wakingworld.client.particle.ShardParticle;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.SpearFx;
@@ -31,6 +32,8 @@ public final class VolleyFx extends Fx {
 
     private final Vec3 tip;
     private final long seed;
+    /** The elements on the Volley (the top bits of the packet's seed): the rim of every trail; 0 draws exactly what round 2 drew. */
+    private final int mask;
     private final Shard[] shards;
     private final double[] rx = new double[TRAIL_TICKS + 3], ry = new double[TRAIL_TICKS + 3], rz = new double[TRAIL_TICKS + 3];
     private final float[] ru = new float[TRAIL_TICKS + 3], ra = new float[TRAIL_TICKS + 3];
@@ -38,6 +41,7 @@ public final class VolleyFx extends Fx {
     public VolleyFx(SpearFx fx) {
         this.tip = fx.a();
         this.seed = fx.seed();
+        this.mask = SpearFx.elementsOf(fx.seed());
         int n = Math.min(Math.min(fx.ids().length, fx.ticks().length), SpearMotion.SHARDS);
         this.shards = new Shard[n];
         Vec3 look = fx.b();
@@ -214,6 +218,8 @@ public final class VolleyFx extends Fx {
                 ru[i] = u;
             }
             draw.ribbon(FxRenderer.ADDITIVE, tex, rx, ry, rz, ru, ra, n, TRAIL_WIDTH, 0.0F, 1.0F, LILAC);
+            // the element's rim along the trail (two elements: the head half and the tail half); nothing for a spear with none
+            if (!draw.far) ElementRim.ribbon(draw, mask, rx, ry, rz, ru, ra, n, TRAIL_WIDTH, ElementRim.ALPHA);
         }
     }
 }

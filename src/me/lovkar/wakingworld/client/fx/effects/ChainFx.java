@@ -3,6 +3,7 @@ package me.lovkar.wakingworld.client.fx.effects;
 import me.lovkar.wakingworld.client.fx.FxRenderer;
 import me.lovkar.wakingworld.client.fx.SpearFxClient;
 import me.lovkar.wakingworld.client.fx.SpearRenderTypes;
+import me.lovkar.wakingworld.client.spear.ElementRim;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearFxMath;
@@ -43,6 +44,8 @@ public final class ChainFx extends Fx {
     private final int holderId, mode, targetId, box, hookTick;
     private final Vec3 hook;
     private final long seed;
+    /** The elements on the Chain (the top bits of the packet's seed): the rim of its head; 0 draws exactly what round 2 drew. */
+    private final int mask;
     private Entity holder;
     private int waited, gone, releasedAge = -1;
     private boolean released;
@@ -56,6 +59,7 @@ public final class ChainFx extends Fx {
         this.hookTick = fx.ticks().length > 0 ? Math.max(1, fx.ticks()[0]) : 1;
         this.hook = fx.b();
         this.seed = fx.seed();
+        this.mask = SpearFx.elementsOf(fx.seed());
         this.lastStart = fx.a();
         this.age = -1;
     }
@@ -185,8 +189,8 @@ public final class ChainFx extends Fx {
                 }
             }
         }
-        // the hook: a head 0.5 across, along the chain's last stretch, two crossed quads
-        if (draw.pass == FxRenderer.DARK) {
+        // the hook: a head 0.5 across, along the chain's last stretch, two crossed quads; the element's rim on it is the additive layer
+        if (draw.pass == FxRenderer.DARK || (draw.pass == FxRenderer.ADDITIVE && mask != 0 && !draw.far)) {
             Vec3 end = start.lerp(head, Math.max(0.0, 1.0 - 0.5 / length)).add(lift.scale(4.0 * (1.0 - 0.5 / length) * (0.5 / length)));
             Vec3 d = head.subtract(end);
             d = d.lengthSqr() < 1.0E-9 ? dir : d.normalize();
@@ -194,8 +198,13 @@ public final class ChainFx extends Fx {
             p1 = p1.lengthSqr() < 1.0E-6 ? side1 : p1.normalize();
             Vec3 p2 = d.cross(p1).normalize();
             Vec3 c = head.subtract(d.scale(0.2));
-            quad(draw, FxRenderer.DARK, HOOK_TEX, c, d, p1, 0.3, 0.25, WHITE, fade);
-            quad(draw, FxRenderer.DARK, HOOK_TEX, c, d, p2, 0.3, 0.25, WHITE, fade);
+            if (draw.pass == FxRenderer.DARK) {
+                quad(draw, FxRenderer.DARK, HOOK_TEX, c, d, p1, 0.3, 0.25, WHITE, fade);
+                quad(draw, FxRenderer.DARK, HOOK_TEX, c, d, p2, 0.3, 0.25, WHITE, fade);
+            } else {
+                ElementRim.hook(draw, mask, c.x, c.y, c.z, d.x, d.y, d.z, p1.x, p1.y, p1.z, 0.3, 0.25, ElementRim.ALPHA * fade);
+                ElementRim.hook(draw, mask, c.x, c.y, c.z, d.x, d.y, d.z, p2.x, p2.y, p2.z, 0.3, 0.25, ElementRim.ALPHA * fade);
+            }
         }
         // the contact ripple: a small tear opens and shuts on what it bit into
         int since = (int) (t - hookTick);
@@ -203,6 +212,7 @@ public final class ChainFx extends Fx {
             float[] u = SpearFxMath.frameU(TEAR_FRAMES[since], SpearFxMath.TEAR_FRAMES);
             draw.upright(FxRenderer.DARK, TEAR, head.x, head.y, head.z, 0.22, 0.45, u[0], 0.0F, u[1], 1.0F, WHITE, 1.0F);
             if (!draw.far) draw.upright(FxRenderer.ADDITIVE, TEAR, head.x, head.y, head.z, 0.25, 0.47, u[0], 0.0F, u[1], 1.0F, TEAL, 0.6F);
+            if (!draw.far) ElementRim.tear(draw, mask, head.x, head.y, head.z, 0.25, 0.47, u[0], u[1], ElementRim.ALPHA);
         }
     }
 

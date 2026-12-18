@@ -3,7 +3,9 @@ package me.lovkar.wakingworld.client.fx.effects;
 import me.lovkar.wakingworld.client.fx.FxRenderer;
 import me.lovkar.wakingworld.client.fx.SpearFxClient;
 import me.lovkar.wakingworld.client.fx.SpearRenderTypes;
+import me.lovkar.wakingworld.client.spear.ElementRim;
 import me.lovkar.wakingworld.particle.WakingParticles;
+import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearFxMath;
 import me.lovkar.wakingworld.titanspear.SpearMotion;
 import net.minecraft.client.Minecraft;
@@ -34,6 +36,8 @@ public final class DashFx extends Fx {
 
     private final Vec3 start, end;
     private final long seed;
+    /** The elements on the Dash: the rim of its bolt and tear (0: none, drawn exactly as round 2 made it). */
+    private final int elements;
     private final Set<Integer> hit = new HashSet<>();
     private int spent;
     private final double[] px = new double[SpearFxMath.BOLT_SEGMENTS + 1], py = new double[SpearFxMath.BOLT_SEGMENTS + 1],
@@ -42,10 +46,17 @@ public final class DashFx extends Fx {
     /** Two directions across the path, for the bolt's jitter. */
     private final Vec3 across1, across2;
 
+    /** From a server packet: the elements are in the top bits of its seed. */
     public DashFx(Vec3 start, Vec3 end, long seed) {
+        this(start, end, seed, SpearFx.elementsOf(seed));
+    }
+
+    /** With the elements given: the holder's own predicted dash has a random seed, and reads them from the spear in his hand. */
+    public DashFx(Vec3 start, Vec3 end, long seed, int elements) {
         this.start = start;
         this.end = end;
         this.seed = seed;
+        this.elements = elements & 63;
         Vec3 dir = end.subtract(start);
         dir = dir.lengthSqr() < 1.0E-6 ? new Vec3(0.0, 0.0, 1.0) : dir.normalize();
         Vec3 side = dir.cross(new Vec3(0.0, 1.0, 0.0));
@@ -123,6 +134,17 @@ public final class DashFx extends Fx {
             if (!draw.far) {
                 for (int i = 0; i <= n; i++) pa[i] = alpha * 0.45F;
                 draw.ribbon(FxRenderer.ADDITIVE, BOLT, px, py, pz, pu, pa, n + 1, GLOW, v[0], v[1], TEAL);
+                if (elements != 0) {
+                    // the element's rim along the bolt (start half, end half), on its core's width (0.5): the lightning the beam texture draws is far
+                    // narrower than its 1.2 glow quad, and a rim out at the glow's edge would float beside it. Its U tiles along the length, one
+                    // tile per four widths
+                    float tiles = (float) (start.distanceTo(end) / (CORE * 4.0));
+                    for (int i = 0; i <= n; i++) {
+                        pa[i] = alpha;
+                        pu[i] = (float) (i / (double) n) * tiles;
+                    }
+                    ElementRim.ribbon(draw, elements, px, py, pz, pu, pa, n + 1, CORE, ElementRim.ALPHA);
+                }
             }
         }
         int frame = SpearFxMath.dashTearFrame(age);
@@ -132,6 +154,7 @@ public final class DashFx extends Fx {
             if (!draw.far) {
                 draw.upright(FxRenderer.ADDITIVE, TEAR, start.x, start.y + TEAR_LIFT, start.z, TEAR_HALF_WIDTH * 1.12, TEAR_HALF_HEIGHT * 1.04,
                         u[0], 0.0F, u[1], 1.0F, TEAL, 0.7F);
+                ElementRim.tear(draw, elements, start.x, start.y + TEAR_LIFT, start.z, TEAR_HALF_WIDTH * 1.12, TEAR_HALF_HEIGHT * 1.04, u[0], u[1], ElementRim.ALPHA);
             }
         }
     }

@@ -73,12 +73,14 @@ public final class SpearDecorator {
         g.setColor(1.0F, 1.0F, 1.0F, 1.0F);
         texture.setFilter(false, false);
         if (!locked && WakingConfig.spearElementGlyphs()) {
-            // the elements the selected power carries (sigil plan 7): up to two 8x8 glyphs in the corners the item art leaves free
+            // the elements the selected power carries (sigil plan 7): up to two 8x8 glyphs side by side along the top edge, (x, y) and (x + 8, y).
+            // The art's lower left is the shaft and its lower right is the ability's glyph (x + 8, y + 8); the upper left is empty, and the
+            // upper right holds only the blade's tip
             int[] elements = ElementFx.listOf(ElementFx.maskOn(stack, a.index()));
             g.pose().pushPose();
             g.pose().translate(0.0F, 0.0F, 200.0F);
             for (int i = 0; i < elements.length && i < 2; i++) {
-                g.blit(ElementFx.GLYPHS_8, x, y + 8 * i, elements[i] * 8, 0, 8, 8, 48, 8);
+                g.blit(ElementFx.GLYPHS_8, x + 8 * i, y, elements[i] * 8, 0, 8, 8, 48, 8);
             }
             g.pose().popPose();
         }

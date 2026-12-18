@@ -4,7 +4,7 @@ painted from code with numpy + Pillow and fixed seeds.
 
     python -P tools/textures/sigil_fx.py [--out DIR] [--no-write] [--shots DIR]
 
-(-P, not -I: Pillow and numpy live in the user site-packages.) Writes 17 PNGs (and two smooth twins) under
+(-P, not -I: Pillow and numpy live in the user site-packages.) Writes 21 PNGs (and six smooth twins) under
 resources/assets/wakingworld/textures/{gui/sigil,fx/spear/sigil,item}/ after asserting every one of them, and always the review sheet
 tools/out/sigil_fx_sheet.png (every asset, pixel and smooth side by side where there are two). --shots DIR also writes the look sheets
 that stand in for a look at the game (the screen's three states laid out from the same numbers the client uses, the rite's frames,
@@ -17,8 +17,9 @@ sheets are the same shapes). The sheets glyphs_8 / glyphs_16 / glyphs_32 are the
 element's 8-step ramp, so what a texture shows is asserted to be what sigil_glyphs.raster says.
 
 The look (owner answer of 18 Dec 2026): the glows are PIXEL, hard 16-px-style art like the round-2 set. Everything here is binary alpha
-and ramp-quantised; the two soft things (spiral_ribbon and dust_sheet) also ship a `_smooth` twin that the client picks when
-`spearSmoothGlow` is on, the way the round-2 glows do (default off). World effects are greyscale (r = g = b), tinted additively by the
+and ramp-quantised; the two soft things (spiral_ribbon and dust_sheet) and the four element rims (rim_ribbon, rim_tear, rim_ring, rim_hook:
+the outer rims of round 2's violet cores, W11R) also ship a `_smooth` twin that the client picks when `spearSmoothGlow` is on, the way the
+round-2 glows do (default off). World effects are greyscale (r = g = b), tinted additively by the
 renderer with the element's colour; the screen's glyphs and sockets carry the element's own ramp.
 
 Layout of the screen (352x224, read by client/spear/SigilScreen and by the look sheet): frame 4 px; the stage (12, 12) 120x160 holds the
@@ -817,6 +818,125 @@ def decals():
     return sheet
 
 
+# ------------------------------------------------------------------ the element rims on round 2's violet cores (W11R)
+# The rim of a core is a greyscale outline the client tints with the element's colour and adds on top of the violet (two elements: the
+# rim is split in halves, one colour each). Four textures: the ribbon's edge (a U-tiling band drawn a little wider than the violet
+# ribbon), and the outlines of the tear, the shock ring and the hook, each cut from the round-2 texture's own silhouette on a larger
+# canvas so that the client draws it with the core's own numbers times RIM_PAD (client/spear/ElementRim holds the same table).
+RIM_RIBBON = (32, 16)
+RIM_TEAR_PAD, RIM_TEAR_REACH = 8, 4          # the tear's frame 64x128 gets 8 px all round: 80x144
+RIM_RING_PAD, RIM_RING_REACH = 12, 4         # the shock ring's frame 128x128: 152x152
+RIM_HOOK_PAD, RIM_HOOK_REACH = 4, 3          # the hook 32x32: 40x40
+
+
+def _dist_to(mask, reach):
+    """Euclidean distance in px from each pixel to the nearest True pixel of `mask`, inf farther than `reach`."""
+    h, w = mask.shape
+    pad = int(math.ceil(reach)) + 1
+    m = np.pad(mask, pad)
+    d = np.full((h, w), np.inf)
+    for dy in range(-pad, pad + 1):
+        for dx in range(-pad, pad + 1):
+            r = math.hypot(dx, dy)
+            if r > reach + 1e-6:
+                continue
+            d = np.where(m[pad + dy:pad + dy + h, pad + dx:pad + dx + w] & (r < d), r, d)
+    return d
+
+
+def _blur(a, sigma):
+    """A gaussian blur by two 1-D convolutions (the smooth flavour's soft edge)."""
+    r = int(math.ceil(sigma * 3))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    a = np.apply_along_axis(lambda v: np.convolve(np.pad(v, r), k, "valid"), 0, a.astype(float))
+    return np.apply_along_axis(lambda v: np.convolve(np.pad(v, r), k, "valid"), 1, a)
+
+
+def _rim_of(mask, reach, mode):
+    """The rim round a silhouette: (index into the grey ramp or heat, alpha) for every pixel outside it. Pixel: bands by distance (hot
+    next to the core, dimmer outwards, hard edges). Smooth: the silhouette's blur, continuous."""
+    if mode == "pixel":
+        d = _dist_to(mask, reach)
+        idx = np.where(d <= 1.0, 5, np.where(d <= 2.0, 7, np.where(d <= 3.0, 6, 4)))
+        on = ~mask & (d <= reach)
+        return np.where(on, idx, 0), on
+    s = _blur(mask, 1.0 + reach * 0.45)
+    on = ~mask & (s > 0.02)
+    heat = np.clip(0.42 + 0.58 * np.clip(s * 2.0, 0, 1), 0, 1)
+    return heat, np.where(on, np.clip(s * 2.0, 0, 1) ** 1.1, 0.0)
+
+
+def _rim_sheet(cells, pad, reach, mode, fill=None):
+    """Every cell (a round-2 frame, RGBA) on a canvas `pad` px larger on each side, replaced by its rim; side by side."""
+    w, h = cells[0].size
+    cw, ch = w + 2 * pad, h + 2 * pad
+    sheet = Image.new("RGBA", (cw * len(cells), ch), (0, 0, 0, 0))
+    for k, cell in enumerate(cells):
+        mask = np.zeros((ch, cw), dtype=bool)
+        mask[pad:pad + h, pad:pad + w] = np.asarray(cell)[..., 3] > 0
+        if fill:
+            mask = fill(mask, k)
+        heat, a = _rim_of(mask, reach, mode)
+        im = grey_img(heat, np.where(a, 255, 0)) if mode == "pixel" else grey_smooth(heat, a)
+        sheet.paste(im, (k * cw, 0))
+    return sheet
+
+
+RING_EDGE = (41.0, 47.0, 53.0, 58.0)          # the shock ring's leading edge by frame (spear_fx.shock_ring_frame's R)
+
+
+def _ring_filled(mask, k):
+    """The shock ring with its hole filled up to its body's farthest lit pixel at each angle (the debris beyond the leading edge is left
+    out): only the outside of the ring gets a rim."""
+    h, w = mask.shape
+    yy, xx = np.mgrid[0:h, 0:w]
+    r = np.hypot(xx + 0.5 - w / 2.0, yy + 0.5 - h / 2.0)
+    bins = (((np.arctan2(yy + 0.5 - h / 2.0, xx + 0.5 - w / 2.0) + math.pi) / (2 * math.pi)) * 360).astype(int) % 360
+    body = mask & (r <= RING_EDGE[k] + 1.5)
+    far = np.zeros(360)
+    for b in range(360):
+        sel = body & (bins == b)
+        if sel.any():
+            far[b] = r[sel].max()
+    far = np.max([np.roll(far, j) for j in range(-4, 5)], axis=0)
+    return r <= far[bins]
+
+
+def _frames(sheet, n):
+    w = sheet.width // n
+    return [sheet.crop((k * w, 0, (k + 1) * w, sheet.height)) for k in range(n)]
+
+
+def rim_tear(mode):
+    """The outline of rift_tear's eight frames (64x128 on 80x144 canvases)."""
+    return _rim_sheet(_frames(fx.rift_tear(), 8), RIM_TEAR_PAD, RIM_TEAR_REACH, mode)
+
+
+def rim_ring(mode):
+    """The outer outline of shock_ring's four frames (128x128 on 152x152 canvases)."""
+    return _rim_sheet(_frames(fx.shock_ring(), 4), RIM_RING_PAD, RIM_RING_REACH, mode, _ring_filled)
+
+
+def rim_hook(mode):
+    return _rim_sheet([fx.hook()], RIM_HOOK_PAD, RIM_HOOK_REACH, mode)
+
+
+def rim_ribbon(mode):
+    """32x16, tiles in U: the edge band of a ribbon seen across: a dim line on the outside and a hot one inside it on each side, a few
+    sparks of the band reaching one pixel further along the tile; the middle clear so that the violet under it shows."""
+    w, h = RIM_RIBBON
+    x, y = GRID(w, h)
+    e = np.minimum(y - 0.5, h - (y - 0.5) - 1.0)                 # rows from the edge: 0 outermost
+    n = fx.vnoise(x / 4.0, np.zeros_like(x), 8, 1, 612)
+    if mode == "pixel":
+        idx = np.where(e < 0.5, 5, np.where(e < 1.5, np.where(n > 0.35, 7, 6), 4))
+        on = (e < 1.5) | ((e < 2.5) & (n > 0.5))
+        return grey_img(idx, np.where(on, 255, 0))
+    s = np.clip(1.0 - (e + 0.5) / (2.0 + 1.4 * n), 0, 1)
+    return grey_smooth(0.45 + 0.55 * s, np.clip(s * 1.5, 0, 1) ** 1.1)
+
+
 # ------------------------------------------------------------------ the item's inlay
 def inlay_texture():
     """8x8, the small plate the six inlays of the spear's model are made of: a bevelled grey chip the item's tint index colours
@@ -837,6 +957,9 @@ SIZES = {
     "gui/sigil/glyphs_8": (48, 8), "gui/sigil/glyphs_16": (96, 16), "gui/sigil/glyphs_32": (192, 32),
     "fx/spear/sigil/sigil_ring": (256, 256), "fx/spear/sigil/spiral_ribbon": (64, 16), "fx/spear/sigil/motes": (64, 96),
     "fx/spear/sigil/decals": (192, 32), "fx/spear/sigil/dust_sheet": (64, 32), "fx/spear/sigil/shatter_ring": (64, 64),
+    "fx/spear/sigil/rim_ribbon": RIM_RIBBON, "fx/spear/sigil/rim_tear": (8 * (64 + 2 * RIM_TEAR_PAD), 128 + 2 * RIM_TEAR_PAD),
+    "fx/spear/sigil/rim_ring": (4 * (128 + 2 * RIM_RING_PAD), 128 + 2 * RIM_RING_PAD),
+    "fx/spear/sigil/rim_hook": (32 + 2 * RIM_HOOK_PAD, 32 + 2 * RIM_HOOK_PAD),
     "item/titan_spear_inlay": (8, 8),
 }
 EXPECTED = len(SIZES)
@@ -861,6 +984,13 @@ def build(mode="pixel"):
     out.add("fx/spear/sigil/decals", decals(), world=True, ramp="grey", frames=(32, 32, 6, "x"), cover=(0.08, 0.45))
     out.add("fx/spear/sigil/dust_sheet", dust_sheet(mode), world=True, ramp="grey", frames=(32, 32, 2, "x"), glow=True, cover=(0.15, 0.70))
     out.add("fx/spear/sigil/shatter_ring", shatter_ring(), world=True, ramp="grey", cover=(0.08, 0.40))
+    # the element rims on round 2's violet cores (W11R): greyscale outlines, tinted additively with the element's colour
+    out.add("fx/spear/sigil/rim_ribbon", rim_ribbon(mode), world=True, ramp="grey", tile="u", glow=True, cover=(0.20, 0.45))
+    out.add("fx/spear/sigil/rim_tear", rim_tear(mode), world=True, ramp="grey", glow=True, cover=(0.05, 0.45),
+            frames=(64 + 2 * RIM_TEAR_PAD, 128 + 2 * RIM_TEAR_PAD, 8, "x"))
+    out.add("fx/spear/sigil/rim_ring", rim_ring(mode), world=True, ramp="grey", glow=True, cover=(0.02, 0.30),
+            frames=(128 + 2 * RIM_RING_PAD, 128 + 2 * RIM_RING_PAD, 4, "x"))
+    out.add("fx/spear/sigil/rim_hook", rim_hook(mode), world=True, ramp="grey", glow=True, cover=(0.10, 0.60))
     out.add("item/titan_spear_inlay", inlay_texture(), world=True, ramp="grey", cover=(0.99, 1.0))
     return out
 
@@ -1195,6 +1325,21 @@ def big(im, k):
     return im.resize((im.width * k, im.height * k), Image.NEAREST)
 
 
+def wrap_title(title, width, font):
+    """The title in lines no wider than `width - 20` px, broken between words (the caller widens the card to its longest word)."""
+    room = max(40, width - 20)
+    lines, cur = [], ""
+    for word in title.split(" "):
+        trial = word if not cur else cur + " " + word
+        if font.getlength(trial) <= room or not cur:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = word
+    lines.append(cur)
+    return lines
+
+
 def review_sheet(px, sm):
     """Every asset on a dark ground, the world effects added over night grass; the two soft ones pixel | smooth."""
     cols = []
@@ -1202,10 +1347,16 @@ def review_sheet(px, sm):
     items = []
 
     def card(title, w, h, painter):
-        im = Image.new("RGB", (w + 2 * pad, h + 2 * pad + 16), (24, 20, 32))
+        """A card: its title above, wrapped to the card's width (never cut off: a narrow card gets a taller title, not a clipped one)."""
+        font = _font(12)
+        w = max(w, int(math.ceil(max(font.getlength(word) for word in title.split(" ")))))      # the longest word always fits
+        lines = wrap_title(title, w + 2 * pad, font)
+        head = 4 + 15 * len(lines)
+        im = Image.new("RGB", (w + 2 * pad, h + 2 * pad + head), (24, 20, 32))
         d = ImageDraw.Draw(im)
-        d.text((pad, 2), title, fill=(230, 212, 255), font=_font(12))
-        painter(im, pad, pad + 16)
+        for i, line in enumerate(lines):
+            d.text((pad, 2 + 15 * i), line, fill=(230, 212, 255), font=font)
+        painter(im, pad, pad + head)
         items.append(im)
 
     def simple(name, k, additive):
@@ -1267,6 +1418,48 @@ def review_sheet(px, sm):
             over(c, big(tint(sub, glyphs.rgb(("earth", "ice", "stone", "prismarine", "sandstone", "moss")[k])), 4), True, x + (k % 3) * 134, y + (k // 3) * 134)
     card("fx/spear/sigil/decals  192x32: root, frost, crack, ripple, dust, vine (tinted)", 410, 270, decal)
     simple("fx/spear/sigil/shatter_ring", 4, True)
+
+    def rims(c, x, y):
+        """The four rim textures over round 2's cores: a ribbon in two halves (Ice, then Grove), a tear, a ring and a hook, each pixel | smooth."""
+        ice, grove = glyphs.rgb("ice"), glyphs.rgb("moss")
+        row = 0
+        ribbon_core = fx.ribbon_void("pixel")
+        for o in (px, sm):
+            band = o.img["fx/spear/sigil/rim_ribbon"]
+            c.paste(Image.new("RGB", (128 * 3, 26 * 3), (6, 8, 12)), (x, y + row))
+            core = Image.new("RGBA", (128, 26), (0, 0, 0, 0))
+            for i in range(2):
+                core.paste(ribbon_core, (64 * i, 5))
+            over(c, big(core, 3), False, x, y + row)
+            over(c, big(tint(core, (0x6B, 0x2F, 0xD8)), 3), True, x, y + row)
+            # the rim is 1.3 x as wide as the violet ribbon (ElementRim.RIBBON_REACH): the band stretched to 21 px, its tiles one per 32 px here
+            wide = band.resize((32, 21), Image.NEAREST)
+            for i in range(4):
+                full = Image.new("RGBA", (32, 26), (0, 0, 0, 0))
+                full.paste(wide, (0, 2))
+                over(c, big(tint(full, ice if i < 2 else grove), 3), True, x + 96 * i, y + row)
+            row += 26 * 3 + 6
+        tear_core = fx.rift_tear().crop((64 * 3, 0, 64 * 4, 128))
+        ring_core = fx.shock_ring().crop((128 * 2, 0, 128 * 3, 128))
+        hook_core = fx.hook()
+        for j, o in enumerate((px, sm)):
+            rim_t, rim_r, rim_h = (o.img["fx/spear/sigil/rim_tear"], o.img["fx/spear/sigil/rim_ring"], o.img["fx/spear/sigil/rim_hook"])
+            ox, oy = x + j * 296, y + row
+            c.paste(Image.new("RGB", (290, 150), (6, 8, 12)), (ox, oy))
+            pad_t = Image.new("RGBA", (80, 144), (0, 0, 0, 0))
+            pad_t.paste(tear_core, (8, 8))
+            over(c, pad_t, False, ox + 2, oy + 3)
+            over(c, tint(rim_t.crop((80 * 3, 0, 80 * 4, 144)), ice), True, ox + 2, oy + 3)
+            pad_r = Image.new("RGBA", (152, 152), (0, 0, 0, 0))
+            pad_r.paste(ring_core, (12, 12))
+            small = lambda im: im.resize((im.width * 5 // 8, im.height * 5 // 8), Image.NEAREST)
+            over(c, small(tint(pad_r, (0xB2, 0x66, 0xFF))), True, ox + 90, oy + 4)
+            over(c, small(tint(rim_r.crop((152 * 2, 0, 152 * 3, 152)), grove)), True, ox + 90, oy + 4)
+            pad_h = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+            pad_h.paste(hook_core, (4, 4))
+            over(c, big(pad_h, 2), False, ox + 200, oy + 4)
+            over(c, big(tint(rim_h, ice), 2), True, ox + 200, oy + 4)
+    card("fx/spear/sigil/rim_ribbon 32x16 (pixel, then smooth; two-tone changes colour half way), rim_tear 8x 80x144, rim_ring 4x 152x152, rim_hook 40x40 (pixel | smooth) over round 2's cores", 592, 2 * (26 * 3 + 6) + 150, rims)
     simple("item/titan_spear_inlay", 12, True)
     # lay the cards out in two columns, each card under the shorter column
     heights = [0, 0]
@@ -1498,13 +1691,224 @@ def rite_sheet(out):
     return sheet, frames
 
 
+# ---- the element rims on the five round-2 effects, drawn flat from the same textures and the client's numbers (stand-in for the game)
+SCENE_W, SCENE_H, SCENE_K = 210, 176, 40               # a tile, and pixels to the block
+RIM_REACH = 1.3                                        # client/spear/ElementRim.RIBBON_REACH
+RIM_SCALE = {"tear": (80 / 64.0, 144 / 128.0), "ring": 152 / 128.0, "hook": 40 / 32.0}    # ElementRim.TEAR_SCALE_W/H, RING_SCALE, HOOK_SCALE
+SCENE_GROUND = 134
+SCENE_ONE, SCENE_TWO = (5,), (2, 5)                    # Grove; Sand then Grove (the lower element first: the first colour is the first half)
+SCENE_COLUMNS = (("no element", (), True), ("one element, halos on", SCENE_ONE, True), ("one element, halos off", SCENE_ONE, False),
+                 ("two elements, halos on", SCENE_TWO, True), ("two elements, halos off", SCENE_TWO, False))
+SCENE_ROWS = ("Rift Throw", "Void Dash", "Shard Volley", "Void Chain", "Sky Slam")
+SCENE_FRAMES = 8
+
+
+def _px(im, w, h):
+    return im.resize((max(1, int(round(w))), max(1, int(round(h)))), Image.NEAREST)
+
+
+def _put(tile, im, additive, cx, cy):
+    over(tile, im, additive, int(round(cx - im.width / 2.0)), int(round(cy - im.height / 2.0)))
+
+
+def _two_tone(im, cols, first_left=True):
+    """A greyscale RGBA image in the rim's colours: one colour whole, two as halves (the first colour on the left half unless
+    first_left is False): ElementRim's one rule for all five effects."""
+    if len(cols) == 1:
+        return tint(im, cols[0])
+    h = im.width // 2
+    out = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    a, b = (cols[0], cols[1]) if first_left else (cols[1], cols[0])
+    out.paste(tint(im.crop((0, 0, h, im.height)), a), (0, 0))
+    out.paste(tint(im.crop((h, 0, im.width, im.height)), b), (h, 0))
+    return out
+
+
+def _strip(tex, length, width, tile):
+    """A ribbon texture tiled along `length` px at `width` px wide, one tile per `tile` px."""
+    one = _px(tex, tile, width)
+    out = Image.new("RGBA", (int(length), int(width)), (0, 0, 0, 0))
+    x = 0
+    while x < length:
+        out.paste(one, (x, 0))
+        x += one.width
+    return out
+
+
+def _lay(tile, strip, additive, x0, y0, angle):
+    """Puts a horizontal strip with its left end at (x0, y0), turned `angle` degrees upwards."""
+    rot = strip.rotate(angle, expand=True, resample=Image.NEAREST)
+    cx = x0 + strip.width / 2.0 * math.cos(math.radians(angle))
+    cy = y0 - strip.width / 2.0 * math.sin(math.radians(angle))
+    _put(tile, rot, additive, cx, cy)
+
+
+def _element_cast(tile, px, els, halos, f, points, ground, ring=None):
+    """What W11's Cast layer leaves, as built: a halo at each point (halos switch), the ring in the element colour (halos switch, only where
+    the cast has one: the Rift's burst, the Slam's impact), the element's decal on the ground (Sand's dust cloud with the halos switch, its
+    dust decal without), and its motes. Not drawn for no element."""
+    if not els:
+        return
+    cols = [glyphs.rgb(LANDS[e]) for e in els]
+    soft = fx.glow_soft("pixel")
+    decal_, motes_, dust = px.img["fx/spear/sigil/decals"], px.img["fx/spear/sigil/motes"], px.img["fx/spear/sigil/dust_sheet"]
+    rng = np.random.default_rng(4100 + f)
+    for gx, gy, r in ground:
+        for j, e in enumerate(els):
+            if e == 2 and halos:                       # Sand's cloud is one of the extra glows; off, Sand lays its dust decal
+                sheet = dust.crop((32 * (f // 3 % 2), 0, 32 * (f // 3 % 2) + 32, 32))
+                _put(tile, tint(_px(sheet, r * 2.2, r * 0.9), cols[j], 0.8), True, gx, gy)
+            else:
+                cell = decal_.crop((32 * DECAL_CELL[e], 0, 32 * DECAL_CELL[e] + 32, 32))
+                _put(tile, tint(_px(cell, r * 2.0, r * 0.8), cols[j], 0.8), True, gx, gy + j)
+    if halos:
+        for i, (hx, hy) in enumerate(points):
+            col = cols[i % len(cols)]
+            _put(tile, tint(_px(soft, 0.9 * SCENE_K * 2, 0.9 * SCENE_K * 2), col, 0.45), True, hx, hy)
+        if ring:
+            cx, cy, r = ring
+            ring_frame = fx.shock_ring().crop((128 * 2, 0, 128 * 3, 128))
+            _put(tile, tint(_px(ring_frame, r * 2, r * 2 * 0.4), cols[min(1, len(cols) - 1)], 0.9), True, cx, cy)
+    for k in range(6):
+        e = els[k % len(els)]
+        px_, py_, pr = ground[k % len(ground)] if ground else points[k % len(points)] + (20,)
+        a = rng.random() * 6.28
+        x = px_ + math.cos(a) * pr * (0.4 + 0.6 * rng.random())
+        y = py_ - (3 + 4 * f) * (0.5 + rng.random())
+        m = motes_.crop((16 * min(3, f // 2), 16 * e, 16 * min(3, f // 2) + 16, 16 * e + 16))
+        _put(tile, tint(_px(m, 10, 10), cols[k % len(cols)]), True, x, y)
+
+
+def _tear_core(tile, px, frame, cx, cy, half_w, half_h, glow, els, k=SCENE_K, glow_colour=TITAN):
+    """A tear as the client draws it: the dark core, the lit copy 12 % wider (the glow), and the rim round that copy."""
+    core = fx.rift_tear().crop((64 * frame, 0, 64 * frame + 64, 128))
+    w, h = 2 * half_w * k, 2 * half_h * k
+    _put(tile, _px(core, w, h), False, cx, cy)
+    gw, gh = w * 1.12, h * 1.04
+    _put(tile, tint(_px(core, gw, gh), glow_colour, 0.7), True, cx, cy)
+    if els:
+        rim = px.img["fx/spear/sigil/rim_tear"].crop((80 * frame, 0, 80 * frame + 80, 144))
+        _put(tile, _two_tone(_px(rim, gw * RIM_SCALE["tear"][0], gh * RIM_SCALE["tear"][1]), [glyphs.rgb(LANDS[e]) for e in els[:2]]), True, cx, cy)
+
+
+def _rim_strip(px, els, length, width, head_left, tile=56):
+    band = px.img["fx/spear/sigil/rim_ribbon"]
+    return _two_tone(_strip(band, length, width * RIM_REACH, tile), [glyphs.rgb(LANDS[e]) for e in els[:2]], first_left=head_left)
+
+
+def _ring_core(tile, px, frame, cx, cy, radius, els, squash=0.4, colour=TITAN, white=0.0):
+    ring = fx.shock_ring().crop((128 * frame, 0, 128 * frame + 128, 128))
+    d = radius * 2
+    _put(tile, tint(_px(ring, d, d * squash), colour), True, cx, cy)
+    if white:
+        _put(tile, tint(_px(ring, d * 0.8, d * 0.8 * squash), (255, 255, 255), white), True, cx, cy)
+    if els:
+        rim = px.img["fx/spear/sigil/rim_ring"].crop((152 * frame, 0, 152 * frame + 152, 152))
+        s = d * RIM_SCALE["ring"]
+        _put(tile, _two_tone(_px(rim, s, s * squash), [glyphs.rgb(LANDS[e]) for e in els[:2]]), True, cx, cy)
+
+
+def scene_tile(px, row, els, halos, f):
+    """One tile of the look sheet: effect `row` (0 Rift .. 4 Slam) at animation step f, with the element list `els` (empty = none)."""
+    tile = Image.new("RGB", (SCENE_W, SCENE_H), (9, 11, 16))
+    ImageDraw.Draw(tile).rectangle([0, SCENE_GROUND, SCENE_W, SCENE_H], fill=(13, 19, 17))
+    K = SCENE_K
+    violet, titan, lilac = fx.VIOLET, fx.TITAN, fx.LILAC
+    rv = fx.ribbon_void("pixel")
+    if row == 0:                                           # Rift Throw: the ribbon of the flying spear, the tear, the burst ring
+        head_x = 66
+        length = 62
+        core = _strip(rv, length, 0.35 * K, 56)
+        _lay(tile, core, False, head_x - length, 74, 0)
+        _lay(tile, tint(_strip(rv, length, 0.35 * 1.6 * K, 56), violet), True, head_x - length, 74, 0)
+        if els:
+            _lay(tile, _rim_strip(px, els, length, 0.35 * 1.6 * K, head_left=False), True, head_x - length, 74, 0)
+        _tear_core(tile, px, [0, 1, 2, 3, 4, 5, 6, 7][f], 118, 82, 0.625, 1.25, True, els)
+        rr = 1.0 * K * min(1.0, (f + 1) / 3.0)
+        _element_cast(tile, px, els, halos, f, [(170, 118)], [(170, SCENE_GROUND - 4, 34)], ring=(170, SCENE_GROUND - 4, 36))
+        _ring_core(tile, px, [0, 0, 1, 1, 2, 2, 3, 3][f], 170, SCENE_GROUND - 4, max(8.0, rr * 1.15), els)
+    elif row == 1:                                         # Void Dash: the tear at the start, the bolt, both teal
+        sx, ex, by = 26, 196, 94
+        _element_cast(tile, px, els, halos, f, [(sx, by), (ex, by)], [(110, SCENE_GROUND - 6, 30)])
+        _tear_core(tile, px, 3, sx, by + 2, 0.5, 1.0, True, els, glow_colour=fx.TEAL)
+        bolt = fx.beam_bolt().crop((0, 32 * (f % 4), 256, 32 * (f % 4) + 32))
+        length = ex - sx - 8
+        _lay(tile, tint(_px(bolt, length, 0.5 * K), (255, 255, 255)), True, sx + 8, by, 0)
+        _lay(tile, tint(_px(bolt, length, 1.2 * K), fx.TEAL, 0.45), True, sx + 8, by, 0)
+        if els:
+            # the rim edges the bolt's core (0.5 wide): the beam texture's visible lightning is far narrower than its 1.2 glow quad
+            rim = px.img["fx/spear/sigil/rim_ribbon"]
+            tiles = max(1, int(length / (0.5 * K * 4)))
+            strip = _strip(rim, length, 0.5 * K * RIM_REACH, length / tiles)
+            _lay(tile, _two_tone(strip, [glyphs.rgb(LANDS[e]) for e in els[:2]], first_left=True), True, sx + 8, by, 0)
+    elif row == 2:                                         # Shard Volley: three trails from the tip
+        tipx, tipy = 22, 88
+        ends = [(176, 52), (192, 90), (176, 128)]
+        _element_cast(tile, px, els, halos, f, [(tipx, tipy)] + ends, [(tipx, SCENE_GROUND - 4, 22)] if False else [])
+        for (ex, ey) in ends:
+            dx, dy = ex - tipx, ey - tipy
+            length = int(math.hypot(dx, dy))
+            ang = math.degrees(math.atan2(-dy, dx))
+            tw = 0.15 * 80 * 0.55
+            tw = 0.15 * K * 2.0
+            _lay(tile, tint(_strip(rv, length, tw, 36), lilac), True, tipx, tipy, ang)
+            if els:
+                _lay(tile, _rim_strip(px, els, length, tw, head_left=False, tile=36), True, tipx, tipy, ang)
+            _put(tile, Image.new("RGBA", (6, 6), (255, 255, 255, 255)), True, ex, ey)
+    elif row == 3:                                         # Void Chain: links, the hook, the contact tear
+        K2 = 70
+        link = Image.open(os.path.join(TEX, "fx", "spear", "chain_link.png")).convert("RGBA").rotate(90, expand=True)
+        edge = Image.open(os.path.join(TEX, "fx", "spear", "chain_link_e.png")).convert("RGBA").rotate(90, expand=True)
+        hook_x, hook_y = 150, 88
+        n = 5
+        for i in range(n):
+            x = 16 + i * 22
+            _put(tile, _px(link, 24, 8), False, x, hook_y)
+            _put(tile, tint(_px(edge, 24, 8), (255, 255, 255), 0.85), True, x, hook_y)
+        hook = fx.hook().rotate(90, expand=True)
+        hw, hl = 0.25 * K2, 0.3 * K2
+        _put(tile, _px(hook, hl * 2, hw * 2), False, hook_x, hook_y)
+        if els:
+            rim = px.img["fx/spear/sigil/rim_hook"].rotate(90, expand=True)
+            s = RIM_SCALE["hook"]
+            _put(tile, _two_tone(_px(rim, hl * 2 * s, hw * 2 * s), [glyphs.rgb(LANDS[e]) for e in els[:2]]), True, hook_x, hook_y)
+        _tear_core(tile, px, [0, 0, 1, 2, 3, 3, 4, 5, 6, 7][f + 1 if f < 9 else 9], hook_x + 20, hook_y, 0.22, 0.45, True, els, k=K2, glow_colour=fx.TEAL)
+        _element_cast(tile, px, els, halos, f, [(hook_x + 8, hook_y)], [(hook_x + 8, SCENE_GROUND - 6, 20)])
+    else:                                                  # Sky Slam: the impact ring
+        r = 2.0 * K * min(1.0, (f + 1) / 4.0)
+        _element_cast(tile, px, els, halos, f, [(SCENE_W // 2, SCENE_GROUND - 20)], [(SCENE_W // 2, SCENE_GROUND - 8, 30)], ring=(SCENE_W // 2, SCENE_GROUND - 8, max(10.0, r * 0.55)))
+        _ring_core(tile, px, [0, 0, 1, 1, 2, 2, 3, 3][f], SCENE_W // 2, SCENE_GROUND - 8, max(10.0, r), els, colour=titan, white=0.6)
+    return tile
+
+
+def element_scene_frames(px, font=None):
+    """The five effects (rows) in no element, one, and two (columns; with the extra halos on and off), at SCENE_FRAMES steps: returns the
+    frames, each the whole sheet."""
+    font = font or _font(12)
+    left, top = 96, 22
+    frames = []
+    for f in range(SCENE_FRAMES):
+        sheet = Image.new("RGB", (left + 5 * SCENE_W + 4 * 4, top + 5 * SCENE_H + 4 * 4), (12, 10, 18))
+        d = ImageDraw.Draw(sheet)
+        for c, (title, els, halos) in enumerate(SCENE_COLUMNS):
+            x = left + c * (SCENE_W + 4)
+            d.text((x + 4, 4), title, fill=(230, 212, 255), font=font)
+            for r in range(5):
+                y = top + r * (SCENE_H + 4)
+                sheet.paste(scene_tile(px, r, list(els), halos, f), (x, y))
+                if c == 0:
+                    d.text((6, y + 6), SCENE_ROWS[r], fill=(230, 212, 255), font=font)
+        frames.append(sheet)
+    return frames
+
+
 def gif(path, frames, durations):
     pal = [f.convert("P", palette=Image.ADAPTIVE, colors=160) for f in frames]
     pal[0].save(path, save_all=True, append_images=pal[1:], duration=durations, loop=0, disposal=2, optimize=False)
 
 
 def element_gifs(out, outdir, stamp=""):
-    """One GIF: the six elements' mote frames and decals together (tinted, additive), and one of the Sand sheet and the ribbon."""
+    """One GIF (sigil-motes): the six elements' mote frames and decals together (tinted, additive)."""
     made = []
     motes_ = out.img["fx/spear/sigil/motes"]
     decal_ = out.img["fx/spear/sigil/decals"]
@@ -1517,10 +1921,21 @@ def element_gifs(out, outdir, stamp=""):
             cell = DECAL_CELL[i]
             over(bg, big(tint(decal_.crop((32 * cell, 0, 32 * cell + 32, 32)), c), 3), True, 4 + i * 96, 96 + 12)
         frames.append(bg)
-    p = os.path.join(outdir, "sigil-elements%s.gif" % stamp)
+    p = os.path.join(outdir, "sigil-motes%s.gif" % stamp)
     gif(p, frames, 140)
     made.append(p)
     return made
+
+
+def rim_gifs(out, outdir, stamp=""):
+    """The element GIF (W11R): the five round-2 effects, each with no element, one and two elements, with the extra halos on and off
+    (rims on in every element column), animated over eight steps; and its still (the sheet at the fourth step)."""
+    frames = element_scene_frames(out)
+    p = os.path.join(outdir, "sigil-elements%s.gif" % stamp)
+    gif(p, frames, 140)
+    still = os.path.join(outdir, "sigil-elements-frames%s.png" % stamp)
+    frames[3].save(still, optimize=True)
+    return [p, still]
 
 
 # ------------------------------------------------------------------ main
@@ -1578,7 +1993,7 @@ def main(argv):
         rs, frames = rite_sheet(px)
         rs.save(os.path.join(args.shots, "sigil-rite-frames%s.png" % stamp), optimize=True)
         gif(os.path.join(args.shots, "sigil-rite%s.gif" % stamp), frames, 600)
-        for p in element_gifs(px, args.shots, stamp):
+        for p in element_gifs(px, args.shots, stamp) + rim_gifs(px, args.shots, stamp):
             print("gif:", p)
         sheet.save(os.path.join(args.shots, "sigil-fx-sheet%s.png" % stamp), optimize=True)
     print("ok: %d textures (%d with a smooth twin), sha256 %s; sheet tools/out/sigil_fx_sheet.png%s"

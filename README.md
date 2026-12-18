@@ -78,7 +78,7 @@ numbered I/5 to V/5 and engraved with the winner's name,
 one per player; only its holder can pick up a dropped spear, one left behind comes back to him, and he
 can hand it over in a short ritual for Ink. It cannot burn, despawn or wear out. In singleplayer every
 win gives one. Client keys (`wakingworld-client.toml`, `[spear]`): `spearScreenEffects`,
-`spearScreenDistortion`, `spearSneakScroll`, `spearSmoothGlow`, `spearCustomPoses`.
+`spearScreenDistortion`, `spearSneakScroll`, `spearSmoothGlow`, `spearCustomPoses`, `spearElementHalos`.
 
 **The Hourglass of Restoration.** Craft it from a Heart and turn the whole battlefield back to how it
 was - every block, every tree, exactly.
