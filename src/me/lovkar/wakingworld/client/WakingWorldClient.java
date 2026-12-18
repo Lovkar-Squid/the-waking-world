@@ -90,6 +90,11 @@ public final class WakingWorldClient {
             }
 
             @Override
+            public void spearReleased(net.minecraft.world.entity.player.Player player, me.lovkar.wakingworld.titanspear.Ability ability) {
+                TitanSpearClient.released(player, ability);
+            }
+
+            @Override
             public void shakeAt(Vec3 at, float strength, double range) {
                 ScreenShake.impact(at, strength, range);
             }

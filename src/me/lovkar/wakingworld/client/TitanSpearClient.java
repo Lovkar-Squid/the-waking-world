@@ -3,27 +3,40 @@ package me.lovkar.wakingworld.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import me.lovkar.wakingworld.WakingSounds;
+import me.lovkar.wakingworld.client.spear.SpearAnim;
+import me.lovkar.wakingworld.client.spear.SpearCamera;
+import me.lovkar.wakingworld.client.spear.SpearPoses.Beat;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.particle.WakingParticles;
+import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearFx;
+import me.lovkar.wakingworld.titanspear.SpearPower;
+import me.lovkar.wakingworld.titanspear.WakingComponents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.ParticleStatus;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.item.ItemProperties;
+import net.minecraft.client.renderer.item.ItemPropertyFunction;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ComputeFovModifierEvent;
 import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
@@ -56,9 +69,12 @@ public final class TitanSpearClient {
 
     public static void register(IEventBus modBus) {
         modBus.addListener(TitanSpearClient::registerExtensions);
+        modBus.addListener(TitanSpearClient::clientSetup);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::clientTick);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::computeFov);
         me.lovkar.wakingworld.client.spear.SpearMotionClient.register();
+        SpearAnim.register();
+        SpearCamera.register();
         me.lovkar.wakingworld.client.fx.SpearFxClient.register(modBus);
     }
 
@@ -74,26 +90,77 @@ public final class TitanSpearClient {
         if (mc.level == null || mc.player == null) return;
         boolean own = fx.entityId() == mc.player.getId();
         switch (fx.kind()) {
-            case SpearFx.DASH, SpearFx.SLAM_START -> {
-                if (!own) me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
+            case SpearFx.DASH -> {
+                if (!own) {
+                    me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
+                    SpearAnim.start(fx.entityId(), Beat.DASH, 0);
+                }
+            }
+            case SpearFx.SLAM_START -> {
+                if (!own) {
+                    me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
+                    SpearAnim.start(fx.entityId(), Beat.SLAM, 0);
+                }
+            }
+            case SpearFx.VOLLEY -> {
+                me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
+                if (!own) SpearAnim.start(fx.entityId(), Beat.VOLLEY, 0);
             }
             // the chain's packet is for the holder too: it says what the ray found, so that he is moved at the hook tick
             case SpearFx.CHAIN_THROW -> {
                 me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
+                SpearAnim.chainFound(fx.entityId(), fx.ids().length > 0 ? fx.ids()[0] : 3, fx.ticks().length > 0 ? fx.ticks()[0] : 1);
                 if (own) me.lovkar.wakingworld.client.spear.SpearMotionClient.chainThrown(fx);
             }
             case SpearFx.CHAIN_END -> {
                 me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
+                SpearAnim.chainEnd(fx.entityId());
                 if (own) me.lovkar.wakingworld.client.spear.SpearMotionClient.chainEnd();
             }
             case SpearFx.SLAM_IMPACT -> {
                 me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
-                if (own) me.lovkar.wakingworld.client.spear.SpearMotionClient.slamImpact();
+                SpearAnim.slamImpact(fx.entityId());
+                if (own) {
+                    me.lovkar.wakingworld.client.spear.SpearMotionClient.slamImpact();
+                    SpearCamera.slamImpact(fx.a());
+                } else {
+                    SpearCamera.slamImpactSeen(fx.a());
+                }
                 ScreenShake.impact(fx.a(), 4.0F, 16.0);
             }
+            case SpearFx.ARRIVE -> {
+                me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
+                if (mc.level.getEntity(fx.entityId()) instanceof Player) SpearAnim.start(fx.entityId(), Beat.CATCH, 0);
+            }
             case SpearFx.ABORT -> me.lovkar.wakingworld.client.spear.SpearMotionClient.abort();
-            // VOLLEY, AWAKEN, ARRIVE, RITE_START, RITE_END: for everyone
+            // AWAKEN, RITE_START, RITE_END: for everyone
             default -> me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
+        }
+    }
+
+    /**
+     * The local player released the spear's ability (the item's client-side release, after the checks the server will make too:
+     * charged, working, not refused): his hand and arms go into the ability's beat at once. Everyone else's beat starts from what the
+     * server sends (the Dash, the Volley, the Chain and the Slam) or from what is seen (the throw and the catch).
+     */
+    public static void released(Player player, Ability ability) {
+        int id = player.getId();
+        switch (ability) {
+            case RIFT -> SpearAnim.start(id, Beat.THROW, 0);
+            case DASH -> SpearAnim.start(id, Beat.DASH, 0);
+            case VOLLEY -> SpearAnim.start(id, Beat.VOLLEY, 0);
+            case CHAIN -> SpearAnim.start(id, Beat.CHAIN, 0);
+            case SLAM -> SpearAnim.start(id, Beat.SLAM, 0);
+        }
+    }
+
+    /** The spear came back into this player's hand: the catch (his own, a flash at the hand). */
+    private static void caught(Player player) {
+        SpearAnim.start(player.getId(), Beat.CATCH, 0);
+        Minecraft mc = Minecraft.getInstance();
+        if (player == mc.player && particlesOn() && mc.level != null) {
+            Vec3 at = hand(player, 1.0F);
+            me.lovkar.wakingworld.client.fx.SpearFxClient.particle(WakingParticles.flash(0xE6D4FF, 1.0F), at.x, at.y, at.z, 0.0, 0.0, 0.0);
         }
     }
 
@@ -115,15 +182,51 @@ public final class TitanSpearClient {
         return 1.0F - u * u * u;
     }
 
+    /** The item property of the model variants: {@code wakingworld:awakening} = the Awakening level x 0.25 (1 at level IV; 0.25 with no mirror yet). */
+    public static final ResourceLocation AWAKENING = ResourceLocation.fromNamespaceAndPath("wakingworld", "awakening");
+
+    private static void clientSetup(FMLClientSetupEvent event) {
+        event.enqueueWork(TitanSpearClient::registerAwakeningProperty);
+    }
+
+    /**
+     * Registers {@link #AWAKENING} on the spear. NeoForge's own {@code ItemProperties.register(Item, ResourceLocation,
+     * ItemPropertyFunction)} is the public one - vanilla's clamped overload is private there - but the build compiles against vanilla's
+     * jar first, which only has the other, so it is called by reflection. Without it the spear keeps the Awakening I look.
+     */
+    private static void registerAwakeningProperty() {
+        ItemPropertyFunction level = (stack, world, entity, seed) -> {
+            SpearPower power = stack.get(WakingComponents.TITAN_SPEAR_POWER.get());
+            return power == null ? 0.25F : Math.min(Ability.MAX_LEVEL, Math.max(1, power.level())) * 0.25F;
+        };
+        try {
+            ItemProperties.class.getMethod("register", net.minecraft.world.item.Item.class, ResourceLocation.class, ItemPropertyFunction.class)
+                    .invoke(null, WakingItems.TITAN_SPEAR.get(), AWAKENING, level);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            me.lovkar.wakingworld.WakingWorld.LOGGER.warn("The spear's Awakening item property did not register; it keeps the Awakening I model", e);
+        }
+    }
+
     // ---- first person: the pull-back (plan 3.4) -------------------------------------------------------------
 
     private static void registerExtensions(RegisterClientExtensionsEvent event) {
         event.registerItem(new IClientItemExtensions() {
-            /** Pushes the pull-back on the pose stack and returns false, so vanilla's own hand transform (the spear pose, equip, swing) runs on top. */
+            /**
+             * The hand's whole transform: with the custom poses ({@link SpearAnim#firstPerson}) it puts vanilla's base arm position back
+             * and the sampled pose on it, and returns true; otherwise (the option off, a failure, an off-hand spear) it pushes the round-1
+             * pull-back and returns false, so vanilla's own transform (the spear pose, equip, swing) runs on top.
+             */
             @Override
             public boolean applyForgeHandTransform(PoseStack pose, LocalPlayer player, HumanoidArm arm, ItemStack stack, float partialTick, float equipProcess, float swingProcess) {
+                if (SpearAnim.firstPerson(pose, player, arm, stack, partialTick, equipProcess, swingProcess)) return true;
                 if (winding(player) && player.getUseItem().getItem() == stack.getItem()) windUp(pose, player.getTicksUsingItem() + partialTick);
                 return false;
+            }
+
+            /** The main hand's spear has its own third-person arm pose (the vanilla raised arm is put back by the animation when it is off). */
+            @Override
+            public HumanoidModel.ArmPose getArmPose(LivingEntity entity, InteractionHand hand, ItemStack stack) {
+                return hand == InteractionHand.MAIN_HAND && SpearAnim.enabled() ? SpearAnim.armPose() : null;
             }
         }, WakingItems.TITAN_SPEAR.get());
     }
@@ -163,7 +266,13 @@ public final class TitanSpearClient {
             return;
         }
         // the sounds in an entry hold its spear, so the weak keys alone would never let go (and a spear holds its level)
-        FX.keySet().removeIf(e -> e.isRemoved() || e.level() != level);
+        FX.keySet().removeIf(e -> {
+            boolean gone = e.isRemoved() || e.level() != level;
+            // a spear on its way home that goes out within 4 blocks of its owner is caught
+            if (gone && e.level() == level && e instanceof ThrownTitanSpear s && s.state() == ThrownTitanSpear.State.RETURNING
+                    && s.getOwner() instanceof Player owner && owner.distanceTo(s) < 4.0F) caught(owner);
+            return gone;
+        });
         if (mc.isPaused()) return;                                               // the game time stands still: nothing would stop the idle embers piling up
         // the sounds are the local player's own: the charge at the start of the hold, the chime at full charge
         if (winding(me)) {
@@ -241,6 +350,10 @@ public final class TitanSpearClient {
         if (!(spear.level() instanceof ClientLevel)) return;
         Fx fx = FX.computeIfAbsent(spear, k -> new Fx());
         ThrownTitanSpear.State state = spear.state();
+        // another player's throw: his arm goes into the throw on the spear's first ticks (his own began at his release)
+        if (state == ThrownTitanSpear.State.FLYING && spear.tickCount < 3 && spear.getOwner() instanceof Player thrower && thrower != mc.player) {
+            SpearAnim.start(thrower.getId(), Beat.THROW, 0);
+        }
         int rt = spear.riftTick();
 
         // the flight loop plays out and back, not while it hangs in the rift or lies on the ground

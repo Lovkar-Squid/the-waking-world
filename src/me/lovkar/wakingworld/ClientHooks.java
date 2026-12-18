@@ -55,6 +55,13 @@ public interface ClientHooks {
     default void spearChainReleased(net.minecraft.world.entity.player.Player player) {
     }
 
+    /**
+     * The holder's own client released a charged spear: whatever the ability, his hand and arms go into its beat (plan 2 section 5, W9).
+     * Called once per release, after the checks the server makes too (charged, working, not refused). Real work: client/spear/SpearAnim.
+     */
+    default void spearReleased(net.minecraft.world.entity.player.Player player, me.lovkar.wakingworld.titanspear.Ability ability) {
+    }
+
     /** The holder's own client starts a Sky Slam (plan 2 section 2.4: predicted at the release). Real work: client/spear/SpearMotionClient. */
     default void spearSlam(net.minecraft.world.entity.player.Player player) {
     }
