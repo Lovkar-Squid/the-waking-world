@@ -511,6 +511,10 @@ public class SpearSigilsProbe {
             a.getInventory().setItem(3, ItemStack.EMPTY);
             TitanSpears.remint(l.getServer(), c1, stackA);
         }, l -> c1.sigils().equals(SpearSigils.NONE)));
+        // the rite tick's own guards on the spear (sigil plan 5.5): it leaves the main hand, or the global lock falls on it
+        out.add(new Scn("4 the spear leaving the main hand at t40", 40, 4, 1, true, true, -1, l -> a.getInventory().selected = 4, l -> true));
+        out.add(new Scn("4 the global lock at t40 (the session goes on)", 40, 4, 1, false, true, -1,
+                l -> stackA.set(WakingComponents.TITAN_SPEAR_READY.get(), new SpearReady(List.of(0L, 0L, 0L, 0L, 0L), now(l) + 8)), l -> true));
         out.add(new Scn("4 damage at t40", 40, 4, 1, true, true, -1, l -> SigilSessions.noteHurt(a), l -> SigilSessions.calmLeft(a) > 0));
         out.add(new Scn("4 an ability use at t40", 40, 4, 1, true, true, -1, l -> ElementHooks.resolve(a, a.getMainHandItem(), Ability.DASH), l -> SigilSessions.calmLeft(a) > 0));
         out.add(new Scn("4 moving 2 blocks at t40 (the session goes on)", 40, 4, 1, false, true, -1, l -> {
@@ -642,6 +646,14 @@ public class SpearSigilsProbe {
                                 && back != null && back.sigSocketed() == IC.bit() && back.fields().equals(c1.fields()),
                         "count " + count(a, IC) + ", bits " + c1.sigSocketed() + ", mirror " + a.getMainHandItem().get(WakingComponents.TITAN_SPEAR_SIGILS.get()));
                 check("5 the binding is in the log (Ice, by A)", c1.sigLog().size() == 1 && c1.sigLog().get(0).element() == IC.ordinal() && a.getUUID().equals(c1.sigLog().get(0).holder()), String.valueOf(c1.sigLog()));
+                final net.minecraft.advancements.AdvancementHolder sealed = level.getServer().getAdvancements()
+                        .get(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("wakingworld", "titan_spear_sealed"));
+                // a FakePlayer's advancements are NeoForge's no-op stand-in, so the award itself is a live check; here: the server has the
+                // advancement, its one criterion is the key the commit awards, and it shows a toast and says nothing in chat
+                check("5 the advancement titan_spear_sealed is loaded, with the one criterion 'sealed' the commit awards, a toast and no chat line",
+                        sealed != null && sealed.value().criteria().size() == 1 && sealed.value().criteria().containsKey("sealed")
+                                && sealed.value().display().map(dsp -> dsp.shouldShowToast() && !dsp.shouldAnnounceChat()).orElse(false),
+                        String.valueOf(sealed == null ? null : sealed.value().criteria().keySet()));
                 final List<SpearFx> sent = new ArrayList<>(WakingNet.sentForTest);
                 check("5 sentForTest holds exactly 2 effects, SOCKET_START then SOCKET_END, both tagged Ice",
                         sent.size() == 2 && sent.get(0).kind() == SpearFx.SOCKET_START && sent.get(1).kind() == SpearFx.SOCKET_END && SpearFx.elementsOf(sent.get(1).seed()) == IC.bit()

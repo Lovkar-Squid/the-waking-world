@@ -690,7 +690,7 @@ public final class TitanSpears {
     /**
      * The only writer of a socket bit (sigil plan 5.5): element {@code el} is socketed on the copy for good, the binding goes into its log,
      * and the ledger is saved at once. Called from the one commit tick of the ritual, which takes the sigil from the inventory right
-     * after. A failed write (an exception from the save) puts the bit back and rethrows, so nothing is consumed on a failure.
+     * after. A failed write (an exception from the save) puts the bit and the log back and rethrows, so nothing is consumed on a failure.
      */
     public static void socketSigil(MinecraftServer server, TitanSpearLedger.Copy c, Element el, ServerPlayer holder) {
         TitanSpearLedger ledger = TitanSpearLedger.get(server);
@@ -701,6 +701,7 @@ public final class TitanSpears {
             saveNow(server);
         } catch (RuntimeException e) {
             ledger.setSigils(c, before);
+            ledger.unlogLastSigil(c);                                            // the log names no binding that did not happen
             throw e;
         }
         WakingWorld.LOGGER.info("titan spear {} carries the sigil of {} now", c.label(), el.land());

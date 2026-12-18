@@ -772,6 +772,12 @@ public final class TitanSpearLedger extends SavedData {
         setDirty();
     }
 
+    /** Takes the last binding out of the copy's log again (a binding whose ledger write failed did not happen). */
+    public void unlogLastSigil(Copy c) {
+        if (!c.sigLog.isEmpty()) c.sigLog.remove(c.sigLog.size() - 1);
+        setDirty();
+    }
+
     /** The scan found a copy in two places at once (plan 2.10): remembered, for {@code list}. */
     public void markClone(Copy c) {
         c.cloneSeen(true);
