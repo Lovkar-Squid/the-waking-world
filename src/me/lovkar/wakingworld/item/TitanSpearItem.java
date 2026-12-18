@@ -1,10 +1,10 @@
 package me.lovkar.wakingworld.item;
 
+import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.particle.WakingParticles;
-import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearCharge;
 import me.lovkar.wakingworld.titanspear.SpearChargeReports;
