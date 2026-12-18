@@ -76,6 +76,7 @@ public final class TitanSpearClient {
         modBus.addListener(TitanSpearClient::registerColors);
         modBus.addListener(TitanSpearClient::clientSetup);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::clientTick);
+        NeoForge.EVENT_BUS.addListener(TitanSpearClient::reportCharge);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::computeFov);
         me.lovkar.wakingworld.client.spear.SpearMotionClient.register();
         SpearAnim.register();
@@ -310,6 +311,22 @@ public final class TitanSpearClient {
         double scale = Minecraft.getInstance().options.fovEffectScale().get();
         float t = Math.min(1.0F, player.getTicksUsingItem() / (float) FULL);
         event.setNewFovModifier(event.getNewFovModifier() * (float) (1.0 - 0.08 * t * scale));
+    }
+
+    // ---- the charge report (round 3 plan 3.1) ----------------------------------------------------------------------
+
+    /**
+     * Before the tick's key handling: when the local player is using a Titan spear and the use key is up, this tick's key handling will
+     * release it, and vanilla sends the release packet before the item's own {@code releaseUsing}. So the held count goes to the server now,
+     * on the same connection ahead of it, and the server goes by the same count this client fires with. Only when the key handling runs
+     * (no screen, no overlay), so a release that does not happen this tick sends nothing.
+     */
+    private static void reportCharge(ClientTickEvent.Pre event) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer holder = mc.player;
+        if (holder == null || mc.level == null || mc.screen != null || mc.getOverlay() != null) return;
+        if (!holder.isUsingItem() || !(holder.getUseItem().getItem() instanceof TitanSpearItem) || mc.options.keyUse.isDown()) return;
+        me.lovkar.wakingworld.network.WakingNet.sendChargeReport(holder.getTicksUsingItem());
     }
 
     // ---- in hand: idle and charge (plan 3.5), the charge and ready sounds --------------------------------------

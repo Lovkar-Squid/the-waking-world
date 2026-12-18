@@ -4,7 +4,11 @@ import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.particle.WakingParticles;
+import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.titanspear.Ability;
+import me.lovkar.wakingworld.titanspear.SpearCharge;
+import me.lovkar.wakingworld.titanspear.SpearChargeReports;
+import me.lovkar.wakingworld.titanspear.SpearCooldowns;
 import me.lovkar.wakingworld.titanspear.SpearGuard;
 import me.lovkar.wakingworld.titanspear.SpearMark;
 import me.lovkar.wakingworld.titanspear.SpearPower;
@@ -243,6 +247,7 @@ public class TitanSpearItem extends Item implements IItemExtension {
             if (!level.isClientSide) refuse(player, refused);
             return InteractionResultHolder.fail(stack);
         }
+        if (!level.isClientSide) SpearChargeReports.forget(player.getUUID());     // a new use: a report left over from the last one is void
         player.startUsingItem(hand);
         return InteractionResultHolder.consume(stack);
     }
@@ -294,6 +299,10 @@ public class TitanSpearItem extends Item implements IItemExtension {
      * written onto that very stack ({@code readyAt} for the ability, the global lock), so it follows the spear home. The Dash
      * and the Volley keep the spear in the hand and write the cooldown onto the stack in it. On a client the Dash starts the
      * holder's predicted motion; the server decides whether it counts and sends an ABORT when it does not (plan 2.4).
+     *
+     * <p>The server goes by the held count its holder's client reported just before (round 3 plan 3.1), reconciled with its own
+     * ({@link SpearChargeReports#reconcile}): within 3 ticks the report is the count. When the client fired a moving ability by its count
+     * but the reconciled one is short, the server answers with an ABORT, so the client's predicted motion stops.</p>
      */
     @Override
     public void releaseUsing(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
@@ -304,7 +313,14 @@ public class TitanSpearItem extends Item implements IItemExtension {
         if (!(level instanceof ServerLevel server) || !(entity instanceof ServerPlayer player)) return;
         InteractionHand hand = player.getUsedItemHand();
         Ability ability = abilityIn(hand, stack);
-        if (getUseDuration(stack, entity) - timeLeft < ability.minCharge()) return;
+        SpearChargeReports.Held held = SpearChargeReports.reconcile(player.getUUID(), getUseDuration(stack, entity) - timeLeft,
+                TitanSpears.now(server.getServer()));
+        int min = SpearCharge.minCharge(ability, false);                         // combos open in R3c
+        if (held.held() < min) {
+            // the client fired by its own count (it reported at least the minimum), the server's is short: stop the predicted motion
+            if (held.report() != null && held.report() >= min && movesHolder(ability)) SpearSkills.abort(player);
+            return;
+        }
         if (hollow(stack)) {
             refuseHollow(level, player);
             if (movesHolder(ability)) SpearSkills.abort(player);
@@ -331,10 +347,10 @@ public class TitanSpearItem extends Item implements IItemExtension {
         if (taken == null) return;                                               // nothing is thrown: no use, so no session ends and no calm is lost
         // the elements are read from the very stack that is thrown (its token was rotated with the ledger's, so it is still bound)
         ElementHooks.Cast cast = ElementHooks.resolve(player, taken, ability);
-        taken.set(WakingComponents.TITAN_SPEAR_READY.get(), taken.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE)
-                .used(ability, TitanSpears.now(server.getServer()), ElementHooks.cooldownTicks(ability, cast.mask())));
+        spend(server, taken, ability, cooldown(ability, cast, false));
         ThrownTitanSpear spear = new ThrownTitanSpear(server, player, taken, slot);
         spear.setCast(cast);
+        spear.setRelics(TitanSpears.relicsOf(taken, server.getServer()));          // its own, for the life steal of its blows (R3d)
         spear.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0F, ThrownTitanSpear.SPEED, 0.0F);
         server.addFreshEntity(spear);
         server.playSound(null, player.getX(), player.getY(), player.getZ(), WakingSounds.SPEAR_THROW.get(), SoundSource.PLAYERS, 1.0F,
@@ -347,14 +363,23 @@ public class TitanSpearItem extends Item implements IItemExtension {
         return live.is(this) ? live : fallback;
     }
 
-    /** Writes the ability's cooldown and the global lock onto the stack that fired it. */
-    private static void spend(ServerLevel server, ItemStack onStack, Ability ability, ElementHooks.Cast cast) {
-        spend(server, onStack, ability, ElementHooks.cooldownTicks(ability, cast.mask()));
+    /**
+     * The cooldown of a use (round 3 plan section 2, {@link SpearCooldowns}): the config's, the dual surcharge for two elements, and a
+     * chain's miss at most 2 seconds. Overcharge (R3e) and the Heart (R3d) are not wired yet.
+     */
+    private static int cooldown(Ability ability, ElementHooks.Cast cast, boolean miss) {
+        return SpearCooldowns.total(ability, cast.mask(), false, false, miss);
     }
 
+    /** Writes the ability's cooldown and the global lock onto the stack that fired it. */
+    private static void spend(ServerLevel server, ItemStack onStack, Ability ability, ElementHooks.Cast cast) {
+        spend(server, onStack, ability, cooldown(ability, cast, false));
+    }
+
+    /** Writes the cooldown, the lock, the last ability, its combo window ({@code spearComboSeconds}) and the cooldown's span onto the stack. */
     private static void spend(ServerLevel server, ItemStack onStack, Ability ability, int cooldownTicks) {
         onStack.set(WakingComponents.TITAN_SPEAR_READY.get(), onStack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE)
-                .used(ability, TitanSpears.now(server.getServer()), cooldownTicks));
+                .used(ability, TitanSpears.now(server.getServer()), cooldownTicks, SpearCooldowns.comboTicks(WakingConfig.spearComboSeconds())));
     }
 
     private void releaseDash(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
@@ -378,10 +403,8 @@ public class TitanSpearItem extends Item implements IItemExtension {
     private void releaseChain(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
         ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.CHAIN);
         Chain.Run run = Chain.start(server, player, cast);
-        int full = ElementHooks.cooldownTicks(Ability.CHAIN, cast.mask());
-        // a miss is never dearer than a hit, even with spearChainCooldown set below 2 seconds
-        spend(server, inHand(player, hand, stack), Ability.CHAIN,
-                run.state() == Chain.State.MISS ? Math.min(Ability.CHAIN_MISS_COOLDOWN_TICKS, full) : full);
+        // a miss is never dearer than a hit, even with spearChainCooldown set below 2 seconds (SpearCooldowns takes the smaller)
+        spend(server, inHand(player, hand, stack), Ability.CHAIN, cooldown(Ability.CHAIN, cast, run.state() == Chain.State.MISS));
     }
 
     /** The slam (the refusals, ground included, are in {@link #refusal}); the holder's own client does the leaping. */
@@ -400,7 +423,8 @@ public class TitanSpearItem extends Item implements IItemExtension {
     private void clientRelease(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
         if (!(entity instanceof Player player) || hollow(stack)) return;
         Ability ability = abilityIn(player.getUsedItemHand(), stack);
-        if (getUseDuration(stack, entity) - timeLeft < ability.minCharge()) return;
+        // the client's own count (the server reconciles it with the report this client sent the tick before)
+        if (getUseDuration(stack, entity) - timeLeft < SpearCharge.minCharge(ability, false)) return;
         if (refusal(level, player, stack, ability) != null) return;
         switch (ability) {
             case DASH -> {
