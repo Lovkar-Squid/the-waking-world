@@ -313,14 +313,23 @@ public class SpearSkillsProbe {
                 check("1 snap: the zombies the dash hurt are not hurt again by it (3 and 6 blocks out, still 12)", near(z3.getHealth(), 12F) && near(z6.getHealth(), 12F),
                         "z3 " + z3.getHealth() + ", z6 " + z6.getHealth());
                 final LivingFallEvent fall = NeoForge.EVENT_BUS.post(new LivingFallEvent(a, 12F, 1F));
-                check("1 fall: while the dash runs (until tick 26) the holder's fall damage is cancelled", fall.isCanceled(), "cancelled " + fall.isCanceled() + " at tick " + (now - t0));
+                check("1 fall: while the dash has not landed (round 3: the protection runs until he does, not to tick 26) the holder's fall damage is cancelled, and the run stays",
+                        fall.isCanceled() && SpearSkills.running(a.getUUID(), "dash") == run, "cancelled " + fall.isCanceled() + " at tick " + (now - t0));
                 ph = 6;
             }
             case 6 -> {
                 if (now < t0 + 28) return false;
                 final LivingFallEvent fall = NeoForge.EVENT_BUS.post(new LivingFallEvent(a, 12F, 1F));
-                check("1 fall: after tick 26 the state is gone and a fall hurts as usual", !fall.isCanceled() && !SpearSkills.any(a.getUUID()),
+                check("1 fall: past round 2's tick 26 he has still not touched down: still cancelled, and the run is still there", fall.isCanceled() && SpearSkills.running(a.getUUID(), "dash") == run,
                         "cancelled " + fall.isCanceled() + ", running " + SpearSkills.any(a.getUUID()));
+                a.setOnGround(true);
+                ph = 7;
+            }
+            case 7 -> {
+                if (now < t0 + 32) return false;
+                final LivingFallEvent fall = NeoForge.EVENT_BUS.post(new LivingFallEvent(a, 12F, 1F));
+                check("1 fall: three ticks after he lands the run is gone and a fall hurts as usual", !fall.isCanceled() && !SpearSkills.any(a.getUUID()) && run.landedAt() >= 28,
+                        "cancelled " + fall.isCanceled() + ", running " + SpearSkills.any(a.getUUID()) + ", landed at " + run.landedAt());
                 clearScrap();
                 return true;
             }
@@ -363,7 +372,7 @@ public class SpearSkillsProbe {
         t0 = now;
         fire(level, a, stackA, Ability.DASH);
         final SpearReady first = stackA.get(WakingComponents.TITAN_SPEAR_READY.get());
-        item.releaseUsing(stackA, level, a, TitanSpearItem.USE_DURATION - Ability.DASH.minCharge() - 1);
+        item.releaseUsing(stackA, level, a, TitanSpearItem.USE_DURATION - Ability.DASH.minCharge());
         final SpearReady second = stackA.get(WakingComponents.TITAN_SPEAR_READY.get());
         check("2 refused: a second Dash release while the lock runs is refused: one run, the stack's cooldown as the first release wrote it",
                 SpearSkills.of(a.getUUID()).stream().filter(s -> s.name().equals("dash")).count() == 1 && first.equals(second) && first.readyAt(Ability.DASH) == t0 + 120,
@@ -1448,12 +1457,12 @@ public class SpearSkillsProbe {
 
     // ---- helpers -------------------------------------------------------------------------------------------------------
 
-    /** Puts the stack in the player's main hand with the ability selected and releases the use with a little more than the minimum held. */
+    /** Puts the stack in the player's main hand with the ability selected and releases the use at exactly the minimum held (charge fraction 0: round 2's numbers). */
     private void fire(final ServerLevel level, final FakePlayer p, final ItemStack stack, final Ability ability) {
         p.getInventory().setItem(3, stack);
         p.getInventory().selected = 3;
         stack.set(WakingComponents.TITAN_SPEAR_ABILITY.get(), ability.index());
-        item.releaseUsing(stack, level, p, TitanSpearItem.USE_DURATION - ability.minCharge() - 1);
+        item.releaseUsing(stack, level, p, TitanSpearItem.USE_DURATION - ability.minCharge());
     }
 
     private static void stand(final FakePlayer p, final double x, final double z, final float yaw) {
