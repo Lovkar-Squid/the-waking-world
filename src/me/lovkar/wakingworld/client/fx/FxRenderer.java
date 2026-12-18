@@ -224,7 +224,8 @@ public final class FxRenderer {
             if (kind != pass || n < 2) return;
             n = Math.min(n, MAX_POINTS);
             double half = width * 0.5;
-            float px = 0.0F, py = 1.0F, pz = 0.0F;
+            // a point seen edge-on keeps the side before it (straight up for the first)
+            float px = 0.0F, py = (float) half, pz = 0.0F;
             for (int i = 0; i < n; i++) {
                 int a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
                 double tx = xs[b] - xs[a], ty = ys[b] - ys[a], tz = zs[b] - zs[a];

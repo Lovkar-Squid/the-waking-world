@@ -97,16 +97,13 @@ public final class RiteFx extends Fx {
             dir = dir.normalize();
             double cx = from.x + (to.x - from.x) * run, cy = from.y + (to.y - from.y) * run - 0.15 * 4.0 * run * (1.0 - run), cz = from.z + (to.z - from.z) * run;
             double h = GHOST_LENGTH * 0.5;
-            px[0] = cx - dir.x * h;
-            py[0] = cy - dir.y * h;
-            pz[0] = cz - dir.z * h;
-            px[1] = cx + dir.x * h;
-            py[1] = cy + dir.y * h;
-            pz[1] = cz + dir.z * h;
-            pu[0] = 0.0F;
-            pu[1] = 1.0F;
-            pa[0] = pa[1] = 0.5F * in;
-            draw.ribbon(FxRenderer.ADDITIVE, GHOST, px, py, pz, pu, pa, 2, GHOST_WIDTH, 0.0F, 1.0F, WHITE);
+            // the shard sprite points up (tip at v0): its tip towards the receiver, turned about the thread to face the camera
+            Vec3 side = dir.cross(new Vec3(draw.camX() - cx, draw.camY() - cy, draw.camZ() - cz));
+            side = side.lengthSqr() < 1.0E-8 ? new Vec3(0.0, GHOST_WIDTH * 0.5, 0.0) : side.normalize().scale(GHOST_WIDTH * 0.5);
+            double fx = cx + dir.x * h, fy = cy + dir.y * h, fz = cz + dir.z * h, bx = cx - dir.x * h, by = cy - dir.y * h, bz = cz - dir.z * h;
+            float ga = 0.5F * in;
+            draw.quad(FxRenderer.ADDITIVE, GHOST, fx - side.x, fy - side.y, fz - side.z, bx - side.x, by - side.y, bz - side.z,
+                    bx + side.x, by + side.y, bz + side.z, fx + side.x, fy + side.y, fz + side.z, 0.0F, 0.0F, 1.0F, 1.0F, WHITE, ga, ga, ga, ga);
             if (!draw.far) {
                 draw.billboard(FxRenderer.ADDITIVE, SpearRenderTypes.glow("fx/spear/glow_soft"), cx, cy, cz, HALO, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F, LILAC, 0.5F * in);
             }

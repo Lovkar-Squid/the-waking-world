@@ -89,10 +89,11 @@ public class ShardParticle extends TextureSheetParticle {
         float ax = dx * half, ay = dy * half, az = dz * half;
         float u0 = this.getU0(), u1 = this.getU1(), v0 = this.getV0(), v1 = this.getV1();
         int light = LightTexture.FULL_BRIGHT;
+        // the sprite points up (its tip at v0): its length runs along the flight, the tip in front
         vertex(buffer, px - ax - side.x, py - ay - side.y, pz - az - side.z, u0, v1, light);
-        vertex(buffer, px - ax + side.x, py - ay + side.y, pz - az + side.z, u0, v0, light);
+        vertex(buffer, px - ax + side.x, py - ay + side.y, pz - az + side.z, u1, v1, light);
         vertex(buffer, px + ax + side.x, py + ay + side.y, pz + az + side.z, u1, v0, light);
-        vertex(buffer, px + ax - side.x, py + ay - side.y, pz + az - side.z, u1, v1, light);
+        vertex(buffer, px + ax - side.x, py + ay - side.y, pz + az - side.z, u0, v0, light);
     }
 
     private void vertex(VertexConsumer buffer, float x, float y, float z, float u, float v, int light) {
