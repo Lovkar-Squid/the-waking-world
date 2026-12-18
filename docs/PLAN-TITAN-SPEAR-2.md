@@ -344,6 +344,10 @@ Every 20 ticks a loaded lying spear checks its holder (online, alive, not specta
 - Chunk unloaded **or not ticking**: the ledger tick sees lying fields, no `LIVE` entity **or a `LIVE` entity whose `lastTick` is more than
   40 ticks old** (chunks between simulation and view distance keep entities loaded but untick them; modded servers often run simulation 4-6),
   and a far, online, live holder -> **remint** (from the stored snapshot); the old entity is stale and discards itself on its next tick or load.
+- A thrown spear still in the air (flying, in its rift, on its way home) whose chunk unloads is **parked** as a lying copy where it stopped
+  (snapshot, lying fields, saved at once; token kept), so the same remint applies; the saved entity is stale then and turns into a hollow
+  item when it loads. One whose chunk comes back first carries on and clears the lying fields (V1). One in a loaded chunk that stops
+  ticking waits: it carries on when its holder comes near, and is parked when its chunk unloads.
 - Containers, item frames and ender chests keep it, so it can be stored at home (Q5); with keepInventory on, death leaves it in place (8.3).
   Hub stall containers are the one exception: H1 drops the spear at the stall instead of clearing it, and it becomes a lying spear (9.6).
 

@@ -152,7 +152,6 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     private int returnTicks;
     private Vec3 centre = Vec3.ZERO;
     private Vec3 from = Vec3.ZERO;
-    private boolean loadedFromDisk;
     /** The entity this throw's direct hit was refused on (a cancelled impact or a refused hurt): the rift's pull leaves it alone. */
     private int refusedId = -1;
     private final List<BurstHit> burstLog = new ArrayList<>();
@@ -424,14 +423,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
             clientTick();
             return;
         }
-        if (loadedFromDisk) {
-            loadedFromDisk = false;
-            // a lying spear sorts out its own staleness (it goes silently: what replaced it is elsewhere)
-            if (state() != State.LYING && isStale(level)) {
-                becomeHollowDrop(level);
-                return;
-            }
-        }
+        // a lying spear sorts out its own staleness (it goes silently: what replaced it is elsewhere)
+        if (state() != State.LYING && settleInFlight(level)) return;
         switch (state()) {
             case FLYING -> tickFlying(level);
             case RIFT -> tickRift(level);
@@ -936,7 +929,6 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         lyingAge = tag.getInt("LyingAge");
         farTicks = tag.getInt("FarTicks");
         this.noPhysics = state == State.RETURNING;
-        this.loadedFromDisk = true;
     }
 
     private static ListTag vec(Vec3 v) {
@@ -951,12 +943,30 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         return list.size() >= 3 ? new Vec3(list.getDouble(0), list.getDouble(1), list.getDouble(2)) : Vec3.ZERO;
     }
 
-    /** An old copy of a chunk, saved before the spear was caught: its token is no longer the copy's current one. */
-    private boolean isStale(ServerLevel level) {
+    /**
+     * In the air (flying, in its rift, on its way home), every tick. A stack whose copy has moved on - an old copy of a chunk saved
+     * before the spear was caught, or a throw whose chunk unloaded and whose copy the ledger tick sent home meanwhile - turns into a
+     * plain hollow drop, so it is never a second working copy. A current one the ledger still has lying where its chunk unloaded
+     * mid-throw ({@code SpearGuard.onLeave}) is in the air again: that record goes, before the ledger tick sends the copy home from
+     * under it. True when the entity went.
+     */
+    private boolean settleInFlight(ServerLevel level) {
         SpearMark mark = held.get(WakingComponents.TITAN_SPEAR_MARK.get());
         if (mark == null) return false;
-        TitanSpearLedger.Copy copy = TitanSpearLedger.get(level.getServer()).copy(mark.limited(), mark.n());
-        return copy != null && copy.token() != mark.token();
+        MinecraftServer server = level.getServer();
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        TitanSpearLedger.Copy copy = ledger.copy(mark.limited(), mark.n());
+        if (copy == null) return false;
+        if (copy.token() != mark.token()) {
+            becomeHollowDrop(level);
+            return true;
+        }
+        if (copy.lying()) {
+            ledger.clearLying(copy);
+            SpearBinding.forget(copy.key());
+            TitanSpears.saveNow(server);
+        }
+        return false;
     }
 
     /** A stale spear turns into a plain hollow item drop at once, and is not reported lost. */
