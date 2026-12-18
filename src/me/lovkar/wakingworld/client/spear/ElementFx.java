@@ -116,16 +116,29 @@ public final class ElementFx {
             case SpearFx.CHAIN_THROW -> {
                 if (fx.ids().length > 0 && fx.ids()[0] != 3) SpearFxClient.add(Cast.point(mask, fx.b(), fx.seed(), 0.0, 16, false, false), preview);
             }
-            case SpearFx.CHAIN_END -> marks(mask, fx.ids().length > 1 ? new int[]{fx.ids()[1]} : new int[0], fx.ticks(), preview);
+            case SpearFx.CHAIN_END -> marks(mask, statusTargets(fx), fx.ticks(), preview);
             case SpearFx.SLAM_IMPACT -> {
                 double radius = fx.b().x > 0.0 ? fx.b().x : 6.0;
                 SpearFxClient.add(Cast.point(mask, fx.a(), fx.seed(), radius * 0.55, 60, true, false), preview);
-                marks(mask, fx.ids(), fx.ticks(), preview);
+                marks(mask, statusTargets(fx), fx.ticks(), preview);
             }
-            case SpearFx.ELEMENT_APPLY -> marks(mask, fx.ids(), fx.ticks(), preview);
+            case SpearFx.ELEMENT_APPLY -> marks(mask, statusTargets(fx), fx.ticks(), preview);
             default -> {
             }
         }
+    }
+
+    /**
+     * The targets a status landed on that a spear effect names, for the marks over them. {@code CHAIN_END}, {@code SLAM_IMPACT} and
+     * {@code ELEMENT_APPLY} all carry them the same way, from index 0 of {@code ids} with their durations at the same index of {@code ticks}
+     * (the server sends {@code ElementHooks.Cast.ids()} and {@code ticks()} as they are); every other kind names none here ({@code CHAIN_THROW}'s
+     * ids are the hook's state, target and box, not statuses).
+     */
+    public static int[] statusTargets(SpearFx fx) {
+        return switch (fx.kind()) {
+            case SpearFx.CHAIN_END, SpearFx.SLAM_IMPACT, SpearFx.ELEMENT_APPLY -> fx.ids();
+            default -> new int[0];
+        };
     }
 
     /** The Rift's burst (called by the thrown spear's effect): a ring, the decals of its elements, Sand's cloud, Ice's shatter ring, motes. */

@@ -73,6 +73,12 @@ public final class SigilScreen extends Screen {
     private static final int ROW_X = 140, ROW_Y = 14, ROW_STEP = 32, ROW_W = 200, ROW_H = 28, SLOT_X0 = 150, SLOT_STEP = 22, SLOT_Y = 5;
     private static final int STATUS_X = 12, STATUS_Y = 180, STATUS_W = 328, STATUS_H = 32;
     private static final int CONFIRM_W = 160, CONFIRM_H = 64, BAR_X = 40, BAR_Y = 51, BAR_W = 80, BAR_H = 6;
+    /**
+     * The bind panel's question: from x 6 to 154 inside the panel's 3-px frame, three lines above the label. With the vanilla font every
+     * element's sentence wraps to three lines at this width (HeadlessCheck splits all six with the real glyph widths); a longer translation
+     * gets a fourth line at a tighter spacing rather than losing its end.
+     */
+    public static final int CONFIRM_TEXT_X = 6, CONFIRM_TEXT_W = CONFIRM_W - 2 * CONFIRM_TEXT_X, CONFIRM_LINES = 3;
     /** Ticks [Begin the Binding] is held (plan Q5: a 1 s hold, then the 5 s rite), the fade to the world, and the wait for the server's word on a move. */
     public static final int HOLD_TICKS = 20, FADE_TICKS = 8, ROLLBACK = 40;
     private static final int SOCKET_SIZE = 24, SLOT_SIZE = 18;
@@ -112,8 +118,9 @@ public final class SigilScreen extends Screen {
     private boolean riteBegun, serverClosed;
     private Component refusal, notice;
     private int noticeTicks;
-    // a drag from a socket
-    private int dragElement = -1;
+    // a drag from a socket; the pick before the press that began it (the press itself picks or drops the land, which a drag let go of
+    // anywhere but a slot takes back)
+    private int dragElement = -1, pressSelected = -1;
     private double dragX, dragY, pressX, pressY;
     private boolean dragging;
     private float scale = 1.0F;
@@ -448,6 +455,7 @@ public final class SigilScreen extends Screen {
             pressY = mouseY;
             dragging = false;
             dragElement = -1;
+            pressSelected = selected;
             for (int e = 0; e < Element.COUNT; e++) if (socketHit(e, mx, my) && isBound(e)) dragElement = e;
         }
         return super.mouseClicked(mouseX, mouseY, button);
@@ -469,6 +477,7 @@ public final class SigilScreen extends Screen {
         if (button == 0) {
             if (holding) holding = false;
             if (dragging && dragElement >= 0 && confirm < 0 && fade < 0) {
+                selected = pressSelected;                       // a drag is not a pick: whatever the press picked or dropped is taken back
                 double mx = panelX(mouseX), my = panelY(mouseY);
                 for (int r = 0; r < Ability.COUNT; r++) {
                     for (int s = 0; s < SpearSigils.PER_ABILITY; s++) {
@@ -804,8 +813,9 @@ public final class SigilScreen extends Screen {
         g.setColor(1.0F, 1.0F, 1.0F, a);
         g.blit(CONFIRM, x, y, 0, 0, CONFIRM_W, CONFIRM_H, CONFIRM_W, CONFIRM_H);
         Component ask = Component.translatable("gui.wakingworld.titan_spear.sigil.confirm", Component.translatable(SigilText.sigilItem(confirm)));
-        List<FormattedCharSequence> lines = font.split(ask, CONFIRM_W - 20);
-        for (int i = 0; i < Math.min(3, lines.size()); i++) g.drawString(font, lines.get(i), x + 10, y + 8 + i * 10, argb(a, TEXT), false);
+        List<FormattedCharSequence> lines = font.split(ask, CONFIRM_TEXT_W);
+        int n = Math.min(CONFIRM_LINES + 1, lines.size()), step = n > CONFIRM_LINES ? 8 : 10, top = n > CONFIRM_LINES ? 5 : 8;
+        for (int i = 0; i < n; i++) g.drawString(font, lines.get(i), x + CONFIRM_TEXT_X, y + top + i * step, argb(a, TEXT), false);
         Component label = Component.translatable("gui.wakingworld.titan_spear.sigil.confirm.begin");
         g.drawString(font, label, x + (CONFIRM_W - font.width(label)) / 2, y + 39, argb(a, holding ? 0xFFFFFF : DIM), false);
         // the hold bar: the track dim, the filled part bright

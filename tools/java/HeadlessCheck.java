@@ -1941,6 +1941,54 @@ public class HeadlessCheck {
     }
 
     /**
+     * The vanilla font's advance for each character of its ascii sheet, the way BitmapProvider measures a glyph: the rightmost column with
+     * any alpha, + 1, scaled to the provider's height and rounded, + 1; a space is the space provider's 4. Read from the game's own font
+     * files (assets/minecraft/font/include/default.json and textures/font/ascii.png, in libs/mc-extra.jar on this classpath).
+     */
+    private static java.util.Map<Integer, Float> vanillaAdvances() throws java.io.IOException {
+        ClassLoader cl = HeadlessCheck.class.getClassLoader();
+        com.google.gson.JsonObject def;
+        try (java.io.InputStream in = cl.getResourceAsStream("assets/minecraft/font/include/default.json")) {
+            cliExpect(in != null, "the vanilla font definition is not on the classpath (libs/mc-extra.jar)");
+            def = com.google.gson.JsonParser.parseString(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+        }
+        com.google.gson.JsonObject ascii = null;
+        for (com.google.gson.JsonElement p : def.getAsJsonArray("providers")) {
+            if ("minecraft:font/ascii.png".equals(p.getAsJsonObject().has("file") ? p.getAsJsonObject().get("file").getAsString() : null)) ascii = p.getAsJsonObject();
+        }
+        cliExpect(ascii != null, "the vanilla font has no ascii sheet");
+        java.awt.image.BufferedImage img;
+        try (java.io.InputStream in = cl.getResourceAsStream("assets/minecraft/textures/font/ascii.png")) {
+            cliExpect(in != null, "the vanilla ascii font sheet is not on the classpath (libs/mc-extra.jar)");
+            img = javax.imageio.ImageIO.read(in);
+        }
+        com.google.gson.JsonArray rows = ascii.getAsJsonArray("chars");
+        int cols = rows.get(0).getAsString().codePointCount(0, rows.get(0).getAsString().length());
+        int gw = img.getWidth() / cols, gh = img.getHeight() / rows.size();
+        float scale = (ascii.has("height") ? ascii.get("height").getAsInt() : 8) / (float) gh;
+        java.util.Map<Integer, Float> adv = new java.util.HashMap<>();
+        for (int r = 0; r < rows.size(); r++) {
+            int[] cps = rows.get(r).getAsString().codePoints().toArray();
+            for (int c = 0; c < cps.length; c++) {
+                if (cps[c] == 0) continue;
+                int width = 0;
+                columns:
+                for (int x = gw - 1; x >= 0; x--) {
+                    for (int y = 0; y < gh; y++) {
+                        if ((img.getRGB(c * gw + x, r * gh + y) >>> 24) != 0) {
+                            width = x + 1;
+                            break columns;
+                        }
+                    }
+                }
+                adv.putIfAbsent(cps[c], (float) ((int) (0.5 + width * scale) + 1));
+            }
+        }
+        adv.put((int) ' ', 4.0F);
+        return adv;
+    }
+
+    /**
      * What the client of the sigils stands on, without a game: the sounds (twelve ids, each with its OGG, its volume, its subtitle and its
      * {@code WakingSounds} entry), the lang keys the screen can show (a literal table, 30 effect lines among them, and every key the sources use),
      * the screen's refusal mapping (every refusal kind the server's handlers can answer with has a line; a dropped value has none), the client's
@@ -2094,6 +2142,42 @@ public class HeadlessCheck {
             }
             cliExpect(me.lovkar.wakingworld.client.spear.ElementFx.tone(0b001010, 0) == me.lovkar.wakingworld.client.spear.ElementFx.colour(1) && me.lovkar.wakingworld.client.spear.ElementFx.tone(0b001010, 1) == me.lovkar.wakingworld.client.spear.ElementFx.colour(3)
                     && me.lovkar.wakingworld.client.spear.ElementFx.tone(0b001010, 2) == me.lovkar.wakingworld.client.spear.ElementFx.colour(1), "two elements do not alternate in turn");
+            // the targets the marks go over: the server sends ElementHooks.Cast.ids() and ticks() as they are in CHAIN_END, SLAM_IMPACT and ELEMENT_APPLY
+            // (Chain.java, Slam.java, ElementHooks.finish), so all three read them from index 0; CHAIN_THROW's ids are the hook's state, target and box
+            net.minecraft.world.phys.Vec3 o = net.minecraft.world.phys.Vec3.ZERO;
+            long tagged = me.lovkar.wakingworld.titanspear.SpearFx.tag(77L, 0b001001);
+            for (byte fxKind : new byte[]{me.lovkar.wakingworld.titanspear.SpearFx.CHAIN_END, me.lovkar.wakingworld.titanspear.SpearFx.SLAM_IMPACT,
+                    me.lovkar.wakingworld.titanspear.SpearFx.ELEMENT_APPLY}) {
+                for (int[] targets : new int[][]{{41}, {41, 42}, {41, 42, 43, 44, 45}}) {
+                    int[] durations = new int[targets.length];
+                    java.util.Arrays.fill(durations, 60);
+                    me.lovkar.wakingworld.titanspear.SpearFx fx = new me.lovkar.wakingworld.titanspear.SpearFx(fxKind, 7, o, o, targets, durations, tagged);
+                    cliExpect(java.util.Arrays.equals(me.lovkar.wakingworld.client.spear.ElementFx.statusTargets(fx), targets),
+                            "the marks of kind " + fxKind + " go over " + java.util.Arrays.toString(me.lovkar.wakingworld.client.spear.ElementFx.statusTargets(fx)) + ", not the status targets " + java.util.Arrays.toString(targets));
+                }
+            }
+            cliExpect(me.lovkar.wakingworld.client.spear.ElementFx.statusTargets(new me.lovkar.wakingworld.titanspear.SpearFx(me.lovkar.wakingworld.titanspear.SpearFx.CHAIN_THROW, 7, o, o,
+                    new int[]{0, 41, 2}, new int[]{3}, tagged)).length == 0, "a chain's throw is read as status targets");
+            String elementFx = java.nio.file.Files.readString(src.resolve("client/spear/ElementFx.java"));
+            cliExpect(elementFx.split("marks\\(mask, statusTargets\\(fx\\), fx\\.ticks\\(\\), preview\\)", -1).length - 1 == 3 && !elementFx.contains("fx.ids()[1]"),
+                    "the marks of the Chain, the Slam and ELEMENT_APPLY do not all read the status targets the server sends");
+            // the bind panel's question (plan 5.3) fits the panel: each element's sentence, wrapped with the vanilla font's own glyph widths at the
+            // screen's text width (Font.split is StringSplitter.splitLines), is at most the lines the panel draws above its label
+            int confirmW = pngSize(assets.resolve("textures/gui/sigil/confirm.png"))[0];
+            cliExpect(me.lovkar.wakingworld.client.spear.SigilScreen.CONFIRM_TEXT_X >= 4
+                    && 2 * me.lovkar.wakingworld.client.spear.SigilScreen.CONFIRM_TEXT_X + me.lovkar.wakingworld.client.spear.SigilScreen.CONFIRM_TEXT_W == confirmW,
+                    "the bind panel's text is not centred inside its frame");
+            java.util.Map<Integer, Float> advances = vanillaAdvances();
+            net.minecraft.client.StringSplitter splitter = new net.minecraft.client.StringSplitter((cp, style) -> advances.getOrDefault(cp, 6.0F));
+            String ask = lang.get("gui.wakingworld.titan_spear.sigil.confirm").getAsString();
+            for (int e = 0; e < 6; e++) {
+                String text = String.format(java.util.Locale.ROOT, ask, lang.get(me.lovkar.wakingworld.titanspear.sigil.SigilText.sigilItem(e)).getAsString());
+                java.util.List<net.minecraft.network.chat.FormattedText> lines = splitter.splitLines(net.minecraft.network.chat.FormattedText.of(text),
+                        me.lovkar.wakingworld.client.spear.SigilScreen.CONFIRM_TEXT_W, net.minecraft.network.chat.Style.EMPTY);
+                cliExpect(lines.size() <= me.lovkar.wakingworld.client.spear.SigilScreen.CONFIRM_LINES, "the bind panel shows only "
+                        + me.lovkar.wakingworld.client.spear.SigilScreen.CONFIRM_LINES + " of the " + lines.size() + " lines of '" + text + "' at "
+                        + me.lovkar.wakingworld.client.spear.SigilScreen.CONFIRM_TEXT_W + " px");
+            }
             // 6. the textures of sigil_fx.py: sizes (the generator asserts the rest), and the smooth twins the glow switch picks
             Object[][] sizes = {{"gui/sigil/frame", 352, 224}, {"gui/sigil/confirm", 160, 64}, {"gui/sigil/socket", 96, 24}, {"gui/sigil/slot", 72, 18}, {"gui/sigil/spear_plinth", 64, 64},
                     {"gui/sigil/thread", 4, 16}, {"gui/sigil/hold_bar", 80, 6}, {"gui/sigil/glyphs_8", 48, 8}, {"gui/sigil/glyphs_16", 96, 16}, {"gui/sigil/glyphs_32", 192, 32},
@@ -2111,7 +2195,7 @@ public class HeadlessCheck {
             }
             cliExpect(java.nio.file.Files.readString(src.resolve("client/spear/SigilRiteFx.java")).contains("SpearRenderTypes.glow(\"fx/spear/sigil/spiral_ribbon\")")
                     && java.nio.file.Files.readString(src.resolve("client/spear/ElementFx.java")).contains("SpearRenderTypes.glow(\"fx/spear/sigil/dust_sheet\")"), "the new glows do not go through the glow switch");
-            System.out.println("sigil client: 12 sounds, " + used + " lang keys, 16 refusals mapped (" + asked + "), kneeling index, ghost timeline, element tags, 19 textures OK");
+            System.out.println("sigil client: 12 sounds, " + used + " lang keys, 16 refusals mapped (" + asked + "), kneeling index, ghost timeline, element tags, status targets, the bind question in 3 lines of the vanilla font, 19 textures OK");
         } catch (java.io.IOException e) {
             throw new IllegalStateException("sigil client: " + e, e);
         }
