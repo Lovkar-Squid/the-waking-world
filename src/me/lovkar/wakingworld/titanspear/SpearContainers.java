@@ -20,7 +20,9 @@ import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * A working copy never leaves a container through automation (the bound spear, plan 2 section 8): a hopper, a hopper minecart, a
@@ -31,8 +33,8 @@ import java.util.List;
  * <p>How: the item handlers of the vanilla containers are wrapped. NeoForge gives every one of them its handler from providers it
  * registers in {@code RegisterCapabilitiesEvent} at the normal priority; this registers its own for the same blocks and entities at
  * a higher priority ({@code WakingWorld} adds the listener at {@code HIGH}), so it is asked first. It asks for the handler again,
- * answering nothing itself while it does, gets NeoForge's, and hands that back wrapped. No mixin: the mod has no mixin setup, and
- * none is needed.</p>
+ * answering nothing itself for that one query while it does, gets NeoForge's, and hands that back wrapped. No mixin: the mod
+ * has no mixin setup, and none is needed.</p>
  *
  * <p>The plain vanilla hopper path ({@code HopperBlockEntity.suckInItems} through {@code getSourceContainer} and
  * {@code canTakeItemFromContainer}) is covered too: NeoForge runs {@code VanillaInventoryCodeHooks.extractHook} first, which takes
@@ -58,8 +60,16 @@ public final class SpearContainers {
     /** The vanilla container entities. */
     private static final List<EntityType<?>> CARTS = List.of(EntityType.CHEST_MINECART, EntityType.HOPPER_MINECART, EntityType.CHEST_BOAT);
 
-    /** Set while this asks for the handler it wraps, so that its own provider stays out of that inner query. */
-    private static final ThreadLocal<Boolean> ASKING = ThreadLocal.withInitial(() -> false);
+    /**
+     * The handlers this is asking for right now, each while it asks for it, so that its own provider stays out of that inner query
+     * - and only of that one: another mod's provider that asks for the handler of a different container on the way still gets it
+     * wrapped.
+     */
+    private static final ThreadLocal<Set<Query>> ASKING = ThreadLocal.withInitial(HashSet::new);
+
+    /** One query for an item handler: of a block (its level, its position and the side) or of an entity (and the context). */
+    private record Query(Object capability, Object holder, BlockPos pos, Object context) {
+    }
 
     public static void onRegisterCapabilities(RegisterCapabilitiesEvent event) {
         BlockCapability<IItemHandler, Direction> block = Capabilities.ItemHandler.BLOCK;
@@ -75,25 +85,27 @@ public final class SpearContainers {
     }
 
     private static IItemHandler wrapBlock(Level level, BlockPos pos, BlockState state, BlockEntity be, Direction side) {
-        if (ASKING.get()) return null;
+        Query query = new Query(Capabilities.ItemHandler.BLOCK, level, pos.immutable(), side);
+        Set<Query> asking = ASKING.get();
+        if (!asking.add(query)) return null;
         IItemHandler inner;
-        ASKING.set(true);
         try {
             inner = Capabilities.ItemHandler.BLOCK.getCapability(level, pos, state, be, side);
         } finally {
-            ASKING.set(false);
+            asking.remove(query);
         }
         return wrap(level, inner);
     }
 
     private static <C> IItemHandler wrapEntity(Entity entity, EntityCapability<IItemHandler, C> capability, C context) {
-        if (ASKING.get()) return null;
+        Query query = new Query(capability, entity, null, context);
+        Set<Query> asking = ASKING.get();
+        if (!asking.add(query)) return null;
         IItemHandler inner;
-        ASKING.set(true);
         try {
             inner = capability.getCapability(entity, context);
         } finally {
-            ASKING.set(false);
+            asking.remove(query);
         }
         return wrap(entity.level(), inner);
     }

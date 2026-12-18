@@ -48,8 +48,10 @@ import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
 import net.neoforged.fml.common.Mod;
@@ -95,7 +97,8 @@ import java.util.UUID;
  *   <li>the holder with a full inventory: it stays, one entity, and he gets it once a slot is free;</li>
  *   <li>14: put into a chest by hand (the chest menu's shift-click), a hopper under the chest and a hopper minecart under a
  *       second one take the dirt beside it and never the spear, nor does a pipe through the chest's or a chest minecart's item
- *       handler; a menu built on that handler moves it within the chest whole; it comes out by hand.</li>
+ *       handler, nor one another mod's provider asks for on the way (a nested query); a menu built on that handler moves it within
+ *       the chest whole; it comes out by hand.</li>
  * </ol>
  * The tick's delivery pass only reaches the server's player list: the probe calls the same {@link TitanSpears#deliver}
  * for its FakePlayers. Prints CHECK lines and every chat line sent, then RESULT, then stops the server; the game rules,
@@ -144,6 +147,10 @@ public class SpearBound {
     private ThrownTitanSpear inFlight, resumed;
     private ItemStack thrownStack;
     private BlockPos chestPos, cartChestPos;
+    /** 14, another mod's provider: armed with the chest it answers for, it asks for the other chest's handler on the way. */
+    private volatile BlockPos nestFrom, nestTo;
+    private volatile IItemHandler nested;
+    private volatile boolean nestAsked;
 
     public SpearBound(final IEventBus modBus) {
         add("setup", this::setup);
@@ -167,6 +174,26 @@ public class SpearBound {
         add("13 full inventory", this::fullInventory);
         add("14 automation", this::automation);
         NeoForge.EVENT_BUS.addListener(this::onTick);
+        // after the mod's own provider (this mod loads after it, same phase) and before NeoForge's (normal priority)
+        modBus.addListener(EventPriority.HIGH, this::onCapabilities);
+    }
+
+    /**
+     * Another mod's item handler provider for chests, the kind that asks for a second container's handler while it works (a chest
+     * that links to a neighbour, say). It answers nothing itself. The mod's provider is asked first and asks again for the handler
+     * it wraps; inside that query this one is asked, and while armed it asks for the other chest's handler, which must come
+     * back wrapped too.
+     */
+    private void onCapabilities(final RegisterCapabilitiesEvent e) {
+        e.registerBlock(Capabilities.ItemHandler.BLOCK, (level, pos, state, be, side) -> {
+            final BlockPos from = nestFrom;
+            if (from != null && from.equals(pos) && level instanceof ServerLevel) {
+                nestFrom = null;                                                  // once
+                nestAsked = true;
+                nested = Capabilities.ItemHandler.BLOCK.getCapability(level, nestTo, null, null, side);
+            }
+            return null;
+        }, Blocks.CHEST);
     }
 
     private void add(final String name, final Step step) {
@@ -1095,6 +1122,20 @@ public class SpearBound {
                 second.setItem(slot == 0 ? 1 : 0, new ItemStack(Blocks.DIRT, 2));
                 check("14 by hand: out of the first chest and into the second, still the current stack",
                         slot >= 0 && current(second.getItem(slot)) && find(a, c1).isEmpty() && spearSlot(chest) < 0, "second chest slot " + slot);
+                // another mod's provider asks for the second chest's handler while the first chest's is being looked up
+                nestTo = cartChestPos;
+                nestAsked = false;
+                nested = null;
+                nestFrom = chestPos;
+                final IItemHandler outer = Capabilities.ItemHandler.BLOCK.getCapability(level, chestPos, null, null, Direction.DOWN);
+                nestFrom = null;
+                final IItemHandler inner = nested;
+                check("14 a nested query: a handler another mod's provider asks for on the way (the second chest's, while the first chest's is looked up) is guarded too - it gives nothing of the spear",
+                        nestAsked && outer != null && inner != null && inner.extractItem(slot, 1, true).isEmpty() && isCopy(inner.getStackInSlot(slot), c1)
+                                && spearSlot(second) == slot,
+                        "asked " + nestAsked + ", handler " + (inner == null ? "none" : inner.getClass().getSimpleName()) + ", it would give "
+                                + (inner == null ? "-" : inner.extractItem(slot, 1, true)));
+                nested = null;
                 mark = tick;
                 ph = 2;
             }
