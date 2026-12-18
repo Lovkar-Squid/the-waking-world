@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "wakingworld:block/sigil_altar" },
+    "facing=east": { "model": "wakingworld:block/sigil_altar", "y": 90 },
+    "facing=south": { "model": "wakingworld:block/sigil_altar", "y": 180 },
+    "facing=west": { "model": "wakingworld:block/sigil_altar", "y": 270 }
+  }
+}
