@@ -38,6 +38,8 @@ public final class SpearRenderTypes {
     private static final Map<ResourceLocation, RenderType> ADDITIVE = new HashMap<>();
     private static final Map<ResourceLocation, RenderType> DARK = new HashMap<>();
     private static final Map<ResourceLocation, RenderType> DECAL = new HashMap<>();
+    /** Each glow's pixel and smooth texture, by path. */
+    private static final Map<String, ResourceLocation[]> GLOWS = new HashMap<>();
 
     /** Light added on top of the world. */
     public static RenderType additive(ResourceLocation texture) {
@@ -65,7 +67,9 @@ public final class SpearRenderTypes {
      * else the pixel one.
      */
     public static ResourceLocation glow(String path) {
-        return tex(WakingConfig.spearSmoothGlow() ? path + "_smooth" : path);
+        // both flavours are made once per path: this runs every frame, from the render thread only
+        ResourceLocation[] both = GLOWS.computeIfAbsent(path, p -> new ResourceLocation[]{tex(p), tex(p + "_smooth")});
+        return both[WakingConfig.spearSmoothGlow() ? 1 : 0];
     }
 
     /**

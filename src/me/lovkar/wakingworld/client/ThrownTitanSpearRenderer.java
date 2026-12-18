@@ -51,6 +51,7 @@ public class ThrownTitanSpearRenderer extends EntityRenderer<ThrownTitanSpear> {
     /** The holder's beam: 16 blocks tall, two crossed planes 0.25 wide at alpha 0.18, the top 4 blocks fading out. */
     private static final float BEAM_HEIGHT = 16.0F, BEAM_FADE = 4.0F, BEAM_HALF_WIDTH = 0.125F, BEAM_ALPHA = 0.18F;
     private static final int TITAN = 0xB266FF, VIOLET = 0x6B2FD8;
+    private static final ResourceLocation COLUMN = SpearRenderTypes.tex("fx/spear/column");
 
     private final ItemRenderer itemRenderer;
 
@@ -65,7 +66,11 @@ public class ThrownTitanSpearRenderer extends EntityRenderer<ThrownTitanSpear> {
         return InventoryMenu.BLOCK_ATLAS;
     }
 
-    /** A 2.75 block spear on a 0.5 block hitbox: the frustum test would drop it too early. */
+    /**
+     * A 2.75 block spear on a 0.5 block hitbox: the frustum test would drop it too early. Vanilla's distance test (the entity's
+     * {@code shouldRender(x, y, z)}, about 32 blocks times the view scale for this box) lives in the super method too, so it is
+     * skipped as well: a lying spear and its holder's beam show as far as the client tracks the spear, 8 chunks (128 blocks).
+     */
     @Override
     public boolean shouldRender(ThrownTitanSpear entity, net.minecraft.client.renderer.culling.Frustum frustum, double camX, double camY, double camZ) {
         return true;
@@ -156,7 +161,7 @@ public class ThrownTitanSpearRenderer extends EntityRenderer<ThrownTitanSpear> {
         Minecraft mc = Minecraft.getInstance();
         SpearPower power = stack.get(WakingComponents.TITAN_SPEAR_POWER.get());
         if (mc.player == null || power == null || power.holder().isEmpty() || !power.holder().get().equals(mc.player.getUUID())) return;
-        VertexConsumer beam = buffer.getBuffer(SpearRenderTypes.additive(SpearRenderTypes.tex("fx/spear/column")));
+        VertexConsumer beam = buffer.getBuffer(SpearRenderTypes.additive(COLUMN));
         // the column texture tiles along V, one tile per four widths, rising slowly
         float scroll = -(spear.tickCount + partialTick) * 0.02F;
         float perBlock = 1.0F / (BEAM_HALF_WIDTH * 2.0F * 4.0F);
