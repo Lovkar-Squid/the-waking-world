@@ -39,6 +39,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffects;
@@ -870,6 +871,13 @@ public class SpearSigilsProbe {
         final ElementHooks.Cast plain = cast(Ability.VOLLEY);
         final float cracked = hit(level, plain, z1, ElementTable.Site.VOLLEY, 4F, 0.0);
         check("7a a cast with no elements still hits a Cracked target x1.12 (4 -> 4.48), outside the caps", near(cracked, 4.48, 1.0E-4), String.valueOf(cracked));
+        // Cracked never lands on a target the hit killed: its statuses went with its death, and none may wait for its id afterwards
+        final Zombie zk = zombie(level, X + 4.5, Z + 3.0, 5.0);
+        final ElementHooks.Cast killing = cast(Ability.RIFT, ST);
+        hit(level, killing, zk, ElementTable.Site.RIFT_HIT, 9F, 0.0);
+        check("7a Stone on a hit that kills: the target died of that one hurt and carries no Cracked (x1 for the holder's next hit)",
+                zk.isDeadOrDying() && hurtsOf(zk) == 1 && ElementStatuses.crackFactor(zk, a.getUUID()) == 1F,
+                "dead " + zk.isDeadOrDying() + ", hurts " + hurtsOf(zk) + ", crack " + ElementStatuses.crackFactor(zk, a.getUUID()));
         // 3 an armoured dummy: the Stone share is unreduced
         final Zombie za = zombie(level, X + 6.0, Z);
         za.getAttribute(Attributes.ARMOR).setBaseValue(6.0);
@@ -989,6 +997,22 @@ public class SpearSigilsProbe {
         check("7a allies are a team mate, or any player he cannot hurt (PvP off); an enemy player with PvP on, a hostile mob and the holder himself are not (FakePlayers are not in the world, so this is the rule itself)",
                 ElementHooks.isAlly(a, c) && !ElementHooks.isAlly(a, d) && pvpOff && !ElementHooks.isAlly(a, a) && !ElementHooks.isAlly(a, bystander) && ElementHooks.isAlly(a, mine) && !ElementHooks.isAlly(a, theirs),
                 "mate " + ElementHooks.isAlly(a, c) + ", enemy " + ElementHooks.isAlly(a, d) + ", pvp off " + pvpOff);
+        // with spearRiftHitsPlayers and PvP on, a team mate the holder cannot harm (friendly fire off) is an ally: never a target, so
+        // never hit (the direct hit flies through him), pulled or pushed, and Grove reaches him; with friendly fire on he is a target again
+        // (a FakePlayer can harm no player at all, so the thrower here is a plain ServerPlayer, made as FakePlayerFactory makes one and
+        // never added to the world)
+        final ServerPlayer e = plainPlayer(level, "SigE");
+        board.addPlayerToTeam(e.getScoreboardName(), team);
+        setConfig("SPEAR_RIFT_HITS_PLAYERS", true);
+        team.setAllowFriendlyFire(false);
+        final boolean mateSpared = SpearTargets.roleOf(c, e) == SpearTargets.Role.NONE && SpearTargets.spared(c, e) && ElementHooks.isAlly(e, c);
+        final boolean enemyHit = SpearTargets.roleOf(d, e) == SpearTargets.Role.PULL && !SpearTargets.spared(d, e) && !ElementHooks.isAlly(e, d);
+        team.setAllowFriendlyFire(true);
+        final boolean mateFair = SpearTargets.roleOf(c, e) == SpearTargets.Role.PULL && !ElementHooks.isAlly(e, c);
+        setConfig("SPEAR_RIFT_HITS_PLAYERS", false);
+        board.removePlayerFromTeam(e.getScoreboardName(), team);
+        check("7a spearRiftHitsPlayers on: a team mate with friendly fire off is no target (role NONE, spared) and an ally Grove heals; an enemy player is a target; friendly fire on, the mate is a target too",
+                mateSpared && enemyHit && mateFair, "mate spared " + mateSpared + ", enemy a target " + enemyHit + ", mate with friendly fire " + mateFair);
         board.removePlayerFromTeam(a.getScoreboardName(), team);
         board.removePlayerFromTeam(c.getScoreboardName(), team);
         // 10 no landed hit, no rider; disabled; power 0
@@ -1186,7 +1210,7 @@ public class SpearSigilsProbe {
         return false;
     }
 
-    private static final java.lang.reflect.Method ON_HIT_ENTITY = method(ThrownTitanSpear.class, "onHitEntity", ServerLevel.class, EntityHitResult.class);
+    private static final java.lang.reflect.Method ON_HIT_ENTITY = method(ThrownTitanSpear.class, "onHitEntity", ServerLevel.class, EntityHitResult.class, boolean.class);
 
     private static java.lang.reflect.Method method(final Class<?> type, final String name, final Class<?>... args) {
         try {
@@ -1207,7 +1231,7 @@ public class SpearSigilsProbe {
         final ThrownTitanSpear spear = new ThrownTitanSpear(level, a, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0);
         spear.setCast(cast);
         try {
-            ON_HIT_ENTITY.invoke(spear, level, new EntityHitResult(target));
+            ON_HIT_ENTITY.invoke(spear, level, new EntityHitResult(target), false);                // an impact no protection cancelled
         } finally {
             spear.setStack(ItemStack.EMPTY);
             spear.discard();
@@ -1666,6 +1690,15 @@ public class SpearSigilsProbe {
     private void clearScrap() {
         for (Entity en : scrap) if (!(en instanceof ColossusEntity)) en.discard();
         scrap.clear();
+    }
+
+    /** A ServerPlayer that is not a FakePlayer (whose canHarmPlayer is always false), built as FakePlayerFactory builds one, never in the world. */
+    private static ServerPlayer plainPlayer(final ServerLevel level, final String name) throws ReflectiveOperationException {
+        final Class<?> profileClass = Class.forName("com.mojang.authlib.GameProfile");
+        final UUID id = UUID.nameUUIDFromBytes(("wwspearsigils:" + name).getBytes(StandardCharsets.UTF_8));
+        final Object profile = profileClass.getConstructor(UUID.class, String.class).newInstance(id, name);
+        return ServerPlayer.class.getConstructor(MinecraftServer.class, ServerLevel.class, profileClass, net.minecraft.server.level.ClientInformation.class)
+                .newInstance(level.getServer(), level, profile, net.minecraft.server.level.ClientInformation.createDefault());
     }
 
     private static FakePlayer fake(final ServerLevel level, final String name) throws ReflectiveOperationException {

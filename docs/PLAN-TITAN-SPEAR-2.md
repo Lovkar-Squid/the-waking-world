@@ -65,9 +65,16 @@ The server checks unlocks **in the ledger**, never on the stack, and writes to *
 - `titanspear/SpearTargets`, extracted from `ThrownTitanSpear.roleOf`, roles unchanged: candidates are `Enemy` mobs and mobs targeting the
   holder; BURST_ONLY (damaged, never moved): colossi, Ender Dragon, Wither, mage, `c:bosses`.
 - **Never hit**: the holder and his pets, villagers, traders, golems, kingdom humans, MineColonies citizens and visitors, allays, armour
-  stands, passive animals, players without PvP, the new empty entity tag `wakingworld:spear_safe`.
+  stands, passive animals, players without PvP, team mates the holder cannot harm (friendly fire off), the new empty entity tag
+  `wakingworld:spear_safe` (any entity type in it, alive or not: an item frame, a cart).
+- The Rift Throw's direct hit fires NeoForge's `ProjectileImpactEvent` like any projectile; a cancelled hit on an entity opens the rift
+  there with no blow (V1).
 - **Movement follows damage**: an ability moves an entity only if its `hurt` returned true that tick, so claims, colonies and the hub's
-  safe zone stop pulls too (the R1 rift pull is unchanged).
+  safe zone stop pulls too; the burst's push too (V1). The R1 rift pull is kept, but it skips an entity the burst could not hurt at all
+  (`isInvulnerableTo`, NeoForge's `EntityInvulnerabilityCheckEvent`), the one this throw's direct hit was refused on, and one Lovkar
+  Hub's safe zone would keep from harm (the hub's own `Protection.blocksDamage`, asked by reflection without a blow). Another mod's
+  refusal that only shows when the blow lands (`LivingIncomingDamageEvent`) cannot be asked without firing every mod's damage
+  reactions: such a target is pulled as in R1 but never pushed.
 - All damage goes through `hurt` with the holder as causing entity. Colossi are hurt **through the main entity only**, never a core.
   **No block is changed**; fissures, debris and tears are client-only.
 - **Colossus parts**: a `PartEntity` hit (a `ColossusPart` met first by the dash path, the chain ray or the slam box) counts as its parent,
@@ -340,7 +347,14 @@ Every 20 ticks a loaded lying spear checks its holder (online, alive, not specta
 - Chunk unloaded **or not ticking**: the ledger tick sees lying fields, no `LIVE` entity **or a `LIVE` entity whose `lastTick` is more than
   40 ticks old** (chunks between simulation and view distance keep entities loaded but untick them; modded servers often run simulation 4-6),
   and a far, online, live holder -> **remint** (from the stored snapshot); the old entity is stale and discards itself on its next tick or load.
+- A thrown spear still in the air (flying, in its rift, on its way home) whose chunk unloads is **parked** as a lying copy where it stopped
+  (snapshot, lying fields, saved at once; token kept), so the same remint applies; the saved entity is stale then and turns into a hollow
+  item when it loads. One whose chunk comes back first carries on and clears the lying fields (V1). One in a loaded chunk that stops
+  ticking waits: it carries on when its holder comes near, and is parked when its chunk unloads (nobody can take a spear frozen in
+  the air, and a freeze ends on its own; covering it would need every throw tracked each tick, for the minor case the verify graded).
 - Containers, item frames and ender chests keep it, so it can be stored at home (Q5); with keepInventory on, death leaves it in place (8.3).
+  Automation never takes a working copy out of a vanilla container: hoppers, hopper minecarts and pipes reading NeoForge's item handler
+  find its slot empty-handed; by hand it goes in and out as any item, menus built on the handler too (its direct slot writes pass) (V1).
   Hub stall containers are the one exception: H1 drops the spear at the stall instead of clearing it, and it becomes a lying spear (9.6).
 
 ### 8.3 Death

@@ -3,6 +3,7 @@ package me.lovkar.wakingworld.entity;
 import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.compat.HubZone;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearBinding;
@@ -59,6 +60,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.PartEntity;
+import net.neoforged.neoforge.event.EventHooks;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -151,7 +153,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     private int returnTicks;
     private Vec3 centre = Vec3.ZERO;
     private Vec3 from = Vec3.ZERO;
-    private boolean loadedFromDisk;
+    /** The entity this throw's direct hit was refused on (a cancelled impact or a refused hurt): the rift's pull leaves it alone. */
+    private int refusedId = -1;
     private final List<BurstHit> burstLog = new ArrayList<>();
     /** LYING: ticks before the holder can take it by walking over it. */
     private int pickupDelay;
@@ -421,14 +424,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
             clientTick();
             return;
         }
-        if (loadedFromDisk) {
-            loadedFromDisk = false;
-            // a lying spear sorts out its own staleness (it goes silently: what replaced it is elsewhere)
-            if (state() != State.LYING && isStale(level)) {
-                becomeHollowDrop(level);
-                return;
-            }
-        }
+        // a lying spear sorts out its own staleness (it goes silently: what replaced it is elsewhere)
+        if (state() != State.LYING && settleInFlight(level)) return;
         switch (state()) {
             case FLYING -> tickFlying(level);
             case RIFT -> tickRift(level);
@@ -454,7 +451,12 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         HitResult hit = ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity);
         if (hit.getType() != HitResult.Type.MISS) {
             this.setPos(hit.getLocation());
-            if (hit instanceof EntityHitResult entityHit) onHitEntity(level, entityHit);
+            // claim and protection mods see the spear's impact as any projectile's (ProjectileImpactEvent). A cancelled hit on an
+            // entity opens the rift there without the direct blow; a cancelled hit on a block changes nothing, as the spear never
+            // alters a block and does not fly on through walls
+            boolean cancelled = EventHooks.onProjectileImpact(this, hit);
+            if (this.isRemoved()) return;                                        // a listener took it: the leave handler has seen to the stack
+            if (hit instanceof EntityHitResult entityHit) onHitEntity(level, entityHit, cancelled);
             else if (hit instanceof BlockHitResult blockHit) onHitBlock(level, blockHit);
             return;
         }
@@ -466,16 +468,23 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         if (++age >= MAX_FLIGHT) openRift(level, this.position(), false);          // nothing in reach: the rift opens in mid air
     }
 
-    private void onHitEntity(ServerLevel level, EntityHitResult hit) {
+    private void onHitEntity(ServerLevel level, EntityHitResult hit, boolean cancelled) {
         Entity target = hit.getEntity();
         // the centre is read before the blow: an enderman that dodges is gone by the time hurt() returns
         Vec3 spot = target.position().add(0, 0.5, 0);
-        float base = HIT_DAMAGE * SpearTargets.damageScale(target);
         LivingEntity living = SpearTargets.livingOf(target);
+        if (cancelled) {
+            // a protection refused the impact: the rift opens where it struck, with no blow and no element on it, and does not pull it
+            if (living != null) refusedId = living.getId();
+            openRift(level, spot, true);
+            return;
+        }
+        float base = HIT_DAMAGE * SpearTargets.damageScale(target);
         SpearTargets.Role role = living == null ? SpearTargets.Role.NONE : SpearTargets.roleOf(living, this.getOwner());
         ElementHooks.Cast element = cast();
         boolean did = target.hurt(level.damageSources().trident(this, this.getOwner()), ElementHooks.amount(element, living, role, base));
         ElementHooks.afterHit(element, living, role, ElementTable.Site.RIFT_HIT, base, did, 0.0);
+        if (!did && living != null) refusedId = living.getId();
         openRift(level, spot, true);
     }
 
@@ -528,9 +537,24 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
+    /** The burst's damage source: an ownerless burst has its own type, whose death line names nobody (plan 2 section 10.2). */
+    private DamageSource riftSource(ServerLevel level, Entity owner) {
+        return SpearDamage.of(level, owner == null ? SpearDamage.VOID_RIFT_WILD : SpearDamage.VOID_RIFT, this, owner);
+    }
+
+    /**
+     * The R1 pull (plan 2.3 keeps it): every {@code PULL} target in reach is drawn in or held - except one this throw's direct
+     * hit was refused on, one the burst could not hurt at all ({@code isInvulnerableTo}, which fires NeoForge's
+     * side-effect-free {@code EntityInvulnerabilityCheckEvent}, so a protection can say so ahead of any blow), and one Lovkar
+     * Hub's safe zone would keep from the burst (its own rule, asked without a blow: {@link HubZone#refusesDamage}). Any other
+     * refusal that only shows when the blow lands ({@code LivingIncomingDamageEvent}, another mod's claims) cannot be asked
+     * without firing every mod's damage reactions: such a target is pulled as in R1, but the burst never pushes it.
+     */
     private void pull(ServerLevel level, Entity owner) {
         AABB area = new AABB(centre, centre).inflate(PULL_RADIUS);
-        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area, x -> SpearTargets.roleOf(x, owner) == SpearTargets.Role.PULL)) {
+        DamageSource source = riftSource(level, owner);
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area, x -> SpearTargets.roleOf(x, owner) == SpearTargets.Role.PULL
+                && x.getId() != refusedId && !x.isInvulnerableTo(source) && !HubZone.refusesDamage(x, source))) {
             double d = distanceToBox(e.getBoundingBox(), centre);
             if (d > PULL_RADIUS) continue;
             Vec3 v = e.getDeltaMovement();
@@ -553,8 +577,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
 
     private void burst(ServerLevel level, Entity owner) {
         burstLog.clear();
-        // an ownerless burst has its own damage type, whose death line names nobody (plan 2 section 10.2)
-        DamageSource source = SpearDamage.of(level, owner == null ? SpearDamage.VOID_RIFT_WILD : SpearDamage.VOID_RIFT, this, owner);
+        DamageSource source = riftSource(level, owner);
         ElementHooks.Cast element = cast();
         AABB area = new AABB(centre, centre).inflate(BURST_RADIUS);
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area)) {
@@ -571,7 +594,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
             ElementHooks.afterHit(element, e, role, ElementTable.Site.RIFT_BURST, base, did, d);
             // the bosses take the burst but are never moved: undo the knockback vanilla's hurt() gave them
             if (role == SpearTargets.Role.BURST_ONLY) e.setDeltaMovement(before);
-            boolean push = role == SpearTargets.Role.PULL && e.isAlive();
+            // movement follows damage (plan 2.3): only a target the burst really hurt, and that still lives, is thrown outward
+            boolean push = role == SpearTargets.Role.PULL && did && e.isAlive();
             if (push) {
                 // outward from the centre, flat; vertical +0.45
                 Vec3 out = new Vec3(e.getX() - centre.x, 0, e.getZ() - centre.z);
@@ -907,7 +931,6 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         lyingAge = tag.getInt("LyingAge");
         farTicks = tag.getInt("FarTicks");
         this.noPhysics = state == State.RETURNING;
-        this.loadedFromDisk = true;
     }
 
     private static ListTag vec(Vec3 v) {
@@ -922,12 +945,30 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         return list.size() >= 3 ? new Vec3(list.getDouble(0), list.getDouble(1), list.getDouble(2)) : Vec3.ZERO;
     }
 
-    /** An old copy of a chunk, saved before the spear was caught: its token is no longer the copy's current one. */
-    private boolean isStale(ServerLevel level) {
+    /**
+     * In the air (flying, in its rift, on its way home), every tick. A stack whose copy has moved on - an old copy of a chunk saved
+     * before the spear was caught, or a throw whose chunk unloaded and whose copy the ledger tick sent home meanwhile - turns into a
+     * plain hollow drop, so it is never a second working copy. A current one the ledger still has lying where its chunk unloaded
+     * mid-throw ({@code SpearGuard.onLeave}) is in the air again: that record goes, before the ledger tick sends the copy home from
+     * under it. True when the entity went.
+     */
+    private boolean settleInFlight(ServerLevel level) {
         SpearMark mark = held.get(WakingComponents.TITAN_SPEAR_MARK.get());
         if (mark == null) return false;
-        TitanSpearLedger.Copy copy = TitanSpearLedger.get(level.getServer()).copy(mark.limited(), mark.n());
-        return copy != null && copy.token() != mark.token();
+        MinecraftServer server = level.getServer();
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        TitanSpearLedger.Copy copy = ledger.copy(mark.limited(), mark.n());
+        if (copy == null) return false;
+        if (copy.token() != mark.token()) {
+            becomeHollowDrop(level);
+            return true;
+        }
+        if (copy.lying()) {
+            ledger.clearLying(copy);
+            SpearBinding.forget(copy.key());
+            TitanSpears.saveNow(server);
+        }
+        return false;
     }
 
     /** A stale spear turns into a plain hollow item drop at once, and is not reported lost. */

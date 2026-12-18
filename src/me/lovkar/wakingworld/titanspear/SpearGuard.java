@@ -130,7 +130,12 @@ public final class SpearGuard {
     /**
      * An item entity, or a thrown spear, with the current copy's stack leaves the world for good (killed, discarded by
      * a command or another mod): the copy is LOST, with where and when, and the operator is told in the log. A chunk
-     * unloading, a dimension change, a pickup and every hand-off (which empty the stack first) never count.
+     * unloading, a dimension change, a pickup and every hand-off (which empty the stack first) never count. A thrown spear
+     * still in the air that goes with its chunk is parked in the ledger as a lying copy ({@link #parkInFlight}).
+     *
+     * <p>A chunk that unloads fires this event once, when its entities stop being tracked, and then with no removal reason yet
+     * (the UNLOADED_TO_CHUNK removal comes later and fires nothing more); so does an entity that moves into a section that is
+     * not loaded. Both are an unload here.</p>
      */
     public static void onLeave(EntityLeaveLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
@@ -145,13 +150,38 @@ public final class SpearGuard {
             // the thrown spear sets its own stack to EMPTY before every hand-off, so only a removal from outside counts
             stack = thrown.getStack();
             why = thrown.getRemovalReason();
+            if (isSpear(stack) && unloads(why) && thrown.state() != ThrownTitanSpear.State.LYING) {
+                parkInFlight(level, thrown, stack);
+                return;
+            }
         } else {
             return;
         }
         if (!isSpear(stack)) return;
-        if (why == null || why == Entity.RemovalReason.UNLOADED_TO_CHUNK || why == Entity.RemovalReason.UNLOADED_WITH_PLAYER
-                || why == Entity.RemovalReason.CHANGED_DIMENSION) return;
+        if (unloads(why) || why == Entity.RemovalReason.CHANGED_DIMENSION) return;
         lose(level, stack, event.getEntity().blockPosition(), why);
+    }
+
+    /** The entity leaves with its chunk (or into one that is not loaded), and will be back when that chunk is. */
+    private static boolean unloads(Entity.RemovalReason why) {
+        return why == null || why == Entity.RemovalReason.UNLOADED_TO_CHUNK || why == Entity.RemovalReason.UNLOADED_WITH_PLAYER;
+    }
+
+    /**
+     * A thrown spear still in the air (flying, in its rift, on its way home) leaves with its chunk: from now on nothing ticks
+     * it, so for the ledger it is a lying copy where it stopped - its snapshot taken and the record saved at once, its token
+     * left as it is. The ledger tick then sends the copy home to its holder from that snapshot once he is away from the spot
+     * (plan 2 section 8.2), which leaves the saved entity stale: loaded again, it turns into a hollow drop. If its chunk comes
+     * back first, the spear carries on and lets go of the lying record itself. Nothing for a stack that is not a working copy.
+     */
+    static void parkInFlight(ServerLevel level, ThrownTitanSpear thrown, ItemStack stack) {
+        MinecraftServer server = level.getServer();
+        TitanSpearLedger.Copy c = TitanSpears.bound(stack, server);
+        if (c == null) return;
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        ledger.setSnapshot(c, TitanSpears.snapshotOf(stack, server.registryAccess()));
+        ledger.markLying(c, thrown.blockPosition(), level.dimension().location().toString(), TitanSpears.now(server));
+        TitanSpears.saveNow(server);
     }
 
     /** Writes a copy down as LOST when this stack is its current one. Shared with the thrown spear. */

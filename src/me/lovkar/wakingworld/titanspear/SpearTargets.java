@@ -38,8 +38,9 @@ import net.neoforged.neoforge.entity.PartEntity;
  *   <li>{@link Role#BURST_ONLY}: damaged, never moved - colossi, the Ender Dragon, the Wither, the mage and anything
  *       in {@code c:bosses};</li>
  *   <li>{@link Role#NONE}: never hit - the holder and his pets, villagers and traders, friendly golems, the kingdom's
- *       people, MineColonies citizens and visitors, allays, armour stands, passive animals, players without PvP, and
- *       every entity type in the tag {@code wakingworld:spear_safe} (empty here; another mod or a pack may fill it).</li>
+ *       people, MineColonies citizens and visitors, allays, armour stands, passive animals, players without PvP, team
+ *       mates the thrower cannot harm (friendly fire off), and every entity type in the tag {@code wakingworld:spear_safe}
+ *       (empty here; another mod or a pack may fill it).</li>
  * </ul>
  */
 public final class SpearTargets {
@@ -73,6 +74,8 @@ public final class SpearTargets {
         if (e instanceof Player player) {
             if (!WakingConfig.spearRiftHitsPlayers() || player.isCreative() || e.level().getServer() == null
                     || !e.level().getServer().isPvpAllowed()) return Role.NONE;
+            // a team mate the thrower cannot harm (friendly fire off) is an ally: never hit, never pulled, and Grove may heal him
+            if (thrower instanceof Player tp && !tp.canHarmPlayer(player)) return Role.NONE;
             return Role.PULL;
         }
         if (e instanceof Enemy) return Role.PULL;
@@ -81,12 +84,15 @@ public final class SpearTargets {
     }
 
     /**
-     * True when a hit on this entity must not land: it is (or is a part of) a living entity whose {@link #roleOf role} is
-     * {@link Role#NONE}. The thrown spear's direct hit flies through such an entity, so the "never hit" list holds for the
-     * whole Rift Throw and not only for its pull and burst. Anything that is not alive (a boat, an end crystal) is not on the
-     * list and may still be hit, as in round 1.
+     * True when a hit on this entity must not land: its type (or, for a part, its parent's type) is in {@link #SAFE}, whatever kind
+     * of entity it is, or it is (or is a part of) a living entity whose {@link #roleOf role} is {@link Role#NONE}. The thrown
+     * spear's direct hit flies through such an entity, so the "never hit" list holds for the whole Rift Throw and not only for its
+     * pull and burst. Anything else that is not alive (a boat, an end crystal) is not on the list and may still be hit, as in
+     * round 1.
      */
     public static boolean spared(Entity hit, Entity holder) {
+        if (hit.getType().is(SAFE)) return true;
+        if (hit instanceof PartEntity<?> part && part.getParent() != null && part.getParent().getType().is(SAFE)) return true;
         LivingEntity living = livingOf(hit);
         return living != null && roleOf(living, holder) == Role.NONE;
     }
