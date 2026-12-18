@@ -3,6 +3,7 @@ package me.lovkar.wakingworld.entity;
 import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.compat.HubZone;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearBinding;
@@ -543,16 +544,17 @@ public class ThrownTitanSpear extends ThrowableProjectile {
 
     /**
      * The R1 pull (plan 2.3 keeps it): every {@code PULL} target in reach is drawn in or held - except one this throw's direct
-     * hit was refused on, and one the burst could not hurt at all ({@code isInvulnerableTo}, which fires NeoForge's
-     * side-effect-free {@code EntityInvulnerabilityCheckEvent}, so a protection can say so ahead of any blow). A refusal that only
-     * shows when the blow lands ({@code LivingIncomingDamageEvent}) cannot be asked without hurting: such a target is pulled as in
-     * R1, but the burst never pushes it.
+     * hit was refused on, one the burst could not hurt at all ({@code isInvulnerableTo}, which fires NeoForge's
+     * side-effect-free {@code EntityInvulnerabilityCheckEvent}, so a protection can say so ahead of any blow), and one Lovkar
+     * Hub's safe zone would keep from the burst (its own rule, asked without a blow: {@link HubZone#refusesDamage}). Any other
+     * refusal that only shows when the blow lands ({@code LivingIncomingDamageEvent}, another mod's claims) cannot be asked
+     * without firing every mod's damage reactions: such a target is pulled as in R1, but the burst never pushes it.
      */
     private void pull(ServerLevel level, Entity owner) {
         AABB area = new AABB(centre, centre).inflate(PULL_RADIUS);
         DamageSource source = riftSource(level, owner);
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area, x -> SpearTargets.roleOf(x, owner) == SpearTargets.Role.PULL
-                && x.getId() != refusedId && !x.isInvulnerableTo(source))) {
+                && x.getId() != refusedId && !x.isInvulnerableTo(source) && !HubZone.refusesDamage(x, source))) {
             double d = distanceToBox(e.getBoundingBox(), centre);
             if (d > PULL_RADIUS) continue;
             Vec3 v = e.getDeltaMovement();

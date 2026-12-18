@@ -2,6 +2,7 @@ package me.lovkar.wwspearabilities;
 
 import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.compat.HubZone;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.item.WakingItems;
@@ -85,8 +86,9 @@ import java.util.UUID;
  *       alive too), and a protection that cancels its {@code ProjectileImpactEvent} keeps a glow frame's item and a zombie's
  *       health: the rift opens there with no blow; then a protection's refusals move nobody: a zombie the burst cannot hurt
  *       ({@code EntityInvulnerabilityCheckEvent}) is neither pulled nor pushed, one whose damage is cancelled
- *       ({@code LivingIncomingDamageEvent}) is not pushed, the zombie whose impact was cancelled is not pulled, and a control is
- *       pulled, hurt and pushed;</li>
+ *       ({@code LivingIncomingDamageEvent}) is not pushed, one Lovkar Hub's safe zone keeps from harm (its rule answers through
+ *       {@code HubZone}'s test seam, its listener cancels the blow) is neither pulled, nor hurt, nor pushed, the zombie whose
+ *       impact was cancelled is not pulled, and a control is pulled, hurt and pushed;</li>
  *   <li>after 160 ticks the same stack can be used again.</li>
  * </ol>
  * The FakePlayer facts of the plan's common rules apply. Prints CHECK lines, then RESULT, then stops the server.
@@ -146,8 +148,8 @@ public class SpearAbilities {
     private ArmorStand stand;
     private ItemFrame safeFrame;
     private GlowItemFrame cancelFrame;
-    private Zombie cancelled, guarded, refused, pulled;
-    private Vec3 cancelledAt, guardedAt, refusedAt, pulledAt, refusedBefore, pulledBefore;
+    private Zombie cancelled, guarded, refused, pulled, zoned;
+    private Vec3 cancelledAt, guardedAt, refusedAt, pulledAt, zonedAt, refusedBefore, pulledBefore;
     private final Set<Integer> cancelIds = new HashSet<>();
     private int impactSeen;
     private int lastRt3 = -1;
@@ -189,9 +191,10 @@ public class SpearAbilities {
         if (guarded != null && e.getEntity() == guarded) e.setInvulnerable(true);
     }
 
-    /** A protection that only refuses the blow itself, when it comes. */
+    /** A protection that only refuses the blow itself, when it comes; and the hub's listener for the one in its zone. */
     private void onIncoming(final LivingIncomingDamageEvent e) {
         if (refused != null && e.getEntity() == refused) e.setCanceled(true);
+        if (zoned != null && e.getEntity() == zoned) e.setCanceled(true);
     }
 
     private void add(final String name, final Step step) {
@@ -795,12 +798,16 @@ public class SpearAbilities {
         switch (ph) {
             case 0 -> {
                 // the spear's target, whose impact a protection cancels; one the burst cannot hurt (EntityInvulnerabilityCheckEvent),
-                // one whose damage is cancelled when it comes (LivingIncomingDamageEvent), and a control behind the target
+                // one whose damage is cancelled when it comes (LivingIncomingDamageEvent), one in the hub's safe zone (its rule, asked
+                // through the test seam, says so ahead of the blow, and its listener cancels the blow), and a control behind the target
                 cancelled = mob(level, EntityType.ZOMBIE, SX + 28.5, FLOOR + 1, zb);
                 guarded = mob(level, EntityType.ZOMBIE, SX + 28.5, FLOOR + 1, zb + 4.0);
                 refused = mob(level, EntityType.ZOMBIE, SX + 28.5, FLOOR + 1, zb - 3.0);
+                zoned = mob(level, EntityType.ZOMBIE, SX + 28.5, FLOOR + 1, zb - 4.5);
                 pulled = mob(level, EntityType.ZOMBIE, SX + 34.5, FLOOR + 1, zb);
-                for (Zombie z : List.of(cancelled, guarded, refused, pulled)) {
+                final Zombie inZone = zoned;
+                HubZone.refusesForTest = (victim, source) -> victim == inZone;
+                for (Zombie z : List.of(cancelled, guarded, refused, zoned, pulled)) {
                     z.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100);
                     z.setHealth(100F);
                 }
@@ -832,10 +839,11 @@ public class SpearAbilities {
                     // the target and the control, 6 blocks either side: in the pull's reach (7), out of the burst's (5)
                     cancelled.teleportTo(c.x - 6.0, FLOOR + 1.0, zb);
                     pulled.teleportTo(c.x + 6.0, FLOOR + 1.0, zb);
-                    for (Zombie z : List.of(cancelled, guarded, refused, pulled)) z.setDeltaMovement(Vec3.ZERO);
+                    for (Zombie z : List.of(cancelled, guarded, refused, zoned, pulled)) z.setDeltaMovement(Vec3.ZERO);
                     cancelledAt = cancelled.position();
                     guardedAt = guarded.position();
                     refusedAt = refused.position();
+                    zonedAt = zoned.position();
                     pulledAt = pulled.position();
                     return false;
                 }
@@ -845,16 +853,23 @@ public class SpearAbilities {
                     check("4c the pull: the control was drawn in; the zombie whose impact was cancelled and the one the burst cannot hurt were not moved",
                             pulledBefore.distanceTo(pulledAt) > 1.0 && cancelled.position().distanceTo(cancelledAt) < 0.05 && guarded.position().distanceTo(guardedAt) < 0.05,
                             "control moved " + round(pulledBefore.distanceTo(pulledAt)) + ", cancelled one " + round(cancelled.position().distanceTo(cancelledAt))
-                                    + ", invulnerable one " + round(guarded.position().distanceTo(guardedAt)) + ", damage-refused one (pulled as in R1) "
+                                    + ", invulnerable one " + round(guarded.position().distanceTo(guardedAt)) + ", damage-refused one (another mod's claim: pulled as in R1) "
                                     + round(refusedBefore.distanceTo(refusedAt)));
+                    check("4c the pull: the zombie in the hub's safe zone (its rule says so ahead of any blow) was not moved, though in the pull's reach",
+                            zoned.position().distanceTo(zonedAt) < 0.05 && ThrownTitanSpear.distanceToBox(zoned.getBoundingBox(), c) < ThrownTitanSpear.PULL_RADIUS,
+                            "moved " + round(zoned.position().distanceTo(zonedAt)) + ", " + round(ThrownTitanSpear.distanceToBox(zoned.getBoundingBox(), c)) + " from the centre");
                 }
                 if (rt == ThrownTitanSpear.RIFT_TICKS + 2) {
-                    ThrownTitanSpear.BurstHit hp = null, hq = null, hr = null;
+                    ThrownTitanSpear.BurstHit hp = null, hq = null, hr = null, hz = null;
                     for (ThrownTitanSpear.BurstHit h : refuseThrow.burstLog()) {
                         if (h.id().equals(pulled.getUUID())) hp = h;
                         if (h.id().equals(refused.getUUID())) hq = h;
                         if (h.id().equals(guarded.getUUID())) hr = h;
+                        if (h.id().equals(zoned.getUUID())) hz = h;
                     }
+                    check("4c the burst: the zombie in the hub's safe zone, in its reach, took nothing, was not pushed, and has not moved since the rift opened",
+                            hz != null && !hz.pushed() && zoned.getHealth() == zoned.getMaxHealth() && zoned.position().distanceTo(zonedAt) < 0.3,
+                            "burst " + hz + ", health " + round(zoned.getHealth()) + ", moved " + round(zoned.position().distanceTo(zonedAt)));
                     check("4c the burst: the control was hurt and pushed; the one whose damage was refused and the one it cannot hurt took nothing and were not pushed; neither of these two moved after it",
                             hp != null && hp.pushed() && pulled.getHealth() < pulled.getMaxHealth() && hq != null && !hq.pushed() && refused.getHealth() == refused.getMaxHealth()
                                     && hr != null && !hr.pushed() && guarded.getHealth() == guarded.getMaxHealth() && guarded.position().distanceTo(guardedAt) < 0.05
@@ -867,6 +882,8 @@ public class SpearAbilities {
                     cancelIds.clear();
                     guarded = null;
                     refused = null;
+                    zoned = null;
+                    HubZone.refusesForTest = null;
                     clearScrap();
                     return true;
                 }

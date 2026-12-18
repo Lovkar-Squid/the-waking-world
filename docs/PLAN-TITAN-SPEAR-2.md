@@ -71,7 +71,10 @@ The server checks unlocks **in the ledger**, never on the stack, and writes to *
   there with no blow (V1).
 - **Movement follows damage**: an ability moves an entity only if its `hurt` returned true that tick, so claims, colonies and the hub's
   safe zone stop pulls too; the burst's push too (V1). The R1 rift pull is kept, but it skips an entity the burst could not hurt at all
-  (`isInvulnerableTo`, NeoForge's `EntityInvulnerabilityCheckEvent`) and the one this throw's direct hit was refused on.
+  (`isInvulnerableTo`, NeoForge's `EntityInvulnerabilityCheckEvent`), the one this throw's direct hit was refused on, and one Lovkar
+  Hub's safe zone would keep from harm (the hub's own `Protection.blocksDamage`, asked by reflection without a blow). Another mod's
+  refusal that only shows when the blow lands (`LivingIncomingDamageEvent`) cannot be asked without firing every mod's damage
+  reactions: such a target is pulled as in R1 but never pushed.
 - All damage goes through `hurt` with the holder as causing entity. Colossi are hurt **through the main entity only**, never a core.
   **No block is changed**; fissures, debris and tears are client-only.
 - **Colossus parts**: a `PartEntity` hit (a `ColossusPart` met first by the dash path, the chain ray or the slam box) counts as its parent,

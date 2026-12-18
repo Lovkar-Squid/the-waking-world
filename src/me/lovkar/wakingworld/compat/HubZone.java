@@ -1,10 +1,13 @@
 package me.lovkar.wakingworld.compat;
 
 import java.lang.reflect.Method;
+import java.util.function.BiPredicate;
 
 import me.lovkar.wakingworld.WakingWorld;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.neoforged.fml.ModList;
@@ -26,6 +29,10 @@ import net.neoforged.fml.ModList;
  * (a version this class does not fit, or its layout is not there yet), one warning is logged, and its
  * zone is sheltered by nothing more than the spawn shelter round the world spawn until a read works
  * again: it is tried again every five seconds, and a read that works is logged.</p>
+ *
+ * <p>Its damage rule is asked the same way ({@link #refusesDamage}): the hub's own {@code Protection.blocksDamage}, the pure
+ * question its damage listener asks, so that something that moves an entity ahead of any blow (the spear's rift pull) can leave
+ * alone whom the zone would keep from harm.</p>
  */
 public final class HubZone {
     private HubZone() {
@@ -169,12 +176,70 @@ public final class HubZone {
         }
     }
 
+    // ---- its damage rule, asked without a blow ---------------------------------------------
+
+    private static final String HUB = "me.lovkar.hub.LovkarHub";
+    private static final String PROTECTION = "me.lovkar.hub.Protection";
+
+    /** Test seam: when set, {@link #refusesDamage} answers this instead of the hub. */
+    public static volatile BiPredicate<LivingEntity, DamageSource> refusesForTest;
+
+    private static volatile boolean damageResolved;
+    private static volatile boolean damageBroken;
+    private static volatile boolean damageWarned;
+    private static Method active, blocksDamage;
+
+    /**
+     * True when the hub would refuse this damage to {@code victim} - a player in its zone, or one a player in it aims at, and
+     * whatever else its own rule names - asked without a blow: {@code Protection.blocksDamage(LivingEntity, DamageSource)}, public
+     * and free of side effects, the very question its {@code LivingIncomingDamageEvent} listener asks. Only while the hub is on
+     * ({@code LovkarHub.active()}; its protection is not registered otherwise). False when it is not installed, or when it cannot
+     * be asked (logged once). Server thread only.
+     */
+    public static boolean refusesDamage(LivingEntity victim, DamageSource source) {
+        BiPredicate<LivingEntity, DamageSource> seam = refusesForTest;
+        if (seam != null) return seam.test(victim, source);
+        if (!present() || !resolveDamage()) return false;
+        try {
+            return Boolean.TRUE.equals(active.invoke(null)) && Boolean.TRUE.equals(blocksDamage.invoke(null, victim, source));
+        } catch (Throwable t) {
+            warnDamage("asking its damage rule", t);
+            return false;
+        }
+    }
+
+    private static synchronized boolean resolveDamage() {
+        if (damageResolved) return !damageBroken;
+        damageResolved = true;
+        try {
+            active = find(HUB).getMethod("active");
+            blocksDamage = find(PROTECTION).getMethod("blocksDamage", LivingEntity.class, DamageSource.class);
+        } catch (Throwable t) {
+            damageBroken = true;
+            warnDamage("looking up its damage rule", t);
+        }
+        return !damageBroken;
+    }
+
+    private static void warnDamage(String what, Throwable t) {
+        Throwable why = t instanceof java.lang.reflect.InvocationTargetException ite && ite.getCause() != null ? ite.getCause() : t;
+        if (!damageWarned) {
+            damageWarned = true;
+            WakingWorld.LOGGER.warn("lovkar_hub: {} failed ({}) - the spear's rift pull does not know its zone and pulls as anywhere else",
+                    what, why.getClass().getSimpleName() + (why.getMessage() == null ? "" : ": " + why.getMessage()));
+        }
+    }
+
     /** Forget the box: the server has stopped, and the next one reads it afresh. */
     public static synchronized void forget() {
         snap = null;
         tried = false;
         failed = false;
         warned = false;
+        damageResolved = false;
+        damageBroken = false;
+        damageWarned = false;
+        active = blocksDamage = null;
     }
 
     // ---- the events (registered in WakingWorld) --------------------------------------------
