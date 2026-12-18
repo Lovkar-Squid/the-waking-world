@@ -67,9 +67,21 @@ public final class SpearAnim {
         int variant;
         long start;
         int hook = -1, impact = -1, released = -1;
+        /** The pose the hand showed when the beat began (the last charge sample, or the ability's full draw): every beat starts on it. */
+        final Pose from = new Pose();
     }
 
+    /** The last charge pose sampled for an entity and the tick it was sampled: what its hand showed when the draw ended. */
+    private static final class Drawn {
+        final Pose pose = new Pose();
+        long at;
+    }
+
+    /** How many ticks old a sampled charge pose may be and still be the one a beat that starts now was released from. */
+    private static final int DRAWN_FRESH = 10;
+
     private static final Map<Integer, Entry> LIVE = new HashMap<>();
+    private static final Map<Integer, Drawn> DRAWN = new HashMap<>();
     /** One melee swing in progress per entity: whether it is a sweep, and when the last one began. */
     private static final class Swing {
         boolean active, sweep;
@@ -144,6 +156,12 @@ public final class SpearAnim {
         e.beat = beat;
         e.variant = variant;
         e.start = tick;
+        // the pose at release: the charge the hand was last drawn in (tremble and all), else the ability's full draw
+        Drawn d = DRAWN.get(id);
+        Ability draw = SpearPoses.drawOf(beat);
+        if (d != null && tick - d.at <= DRAWN_FRESH) e.from.set(d.pose);
+        else if (draw != null) SpearPoses.settled(draw, e.from);
+        else e.from.set(REST);
         LIVE.put(id, e);
         if (own(id)) SpearCamera.began(beat);
     }
@@ -187,6 +205,7 @@ public final class SpearAnim {
     public static void clear() {
         LIVE.clear();
         SWINGS.clear();
+        DRAWN.clear();
         scratchId = Integer.MIN_VALUE;
         leaned = false;
         sweepAt = -1;
@@ -207,6 +226,7 @@ public final class SpearAnim {
             Entity who = mc.level.getEntity(m.getKey());
             if (who == null || who.isRemoved() || age > MAX_TICKS || age > SpearPoses.end(e.beat, e.variant, e.hook, e.impact, e.released) + 2) it.remove();
         }
+        DRAWN.values().removeIf(d -> tick - d.at > MAX_TICKS);
         SWINGS.keySet().removeIf(id -> {
             Entity who = mc.level.getEntity(id);
             return who == null || who.isRemoved();
@@ -253,7 +273,7 @@ public final class SpearAnim {
             LIVE.remove(id);
             return false;
         }
-        SpearPoses.beat(e.beat, e.variant, t, e.hook, e.impact, e.released, out);
+        SpearPoses.beat(e.beat, e.variant, t, e.hook, e.impact, e.released, e.from, out);
         return true;
     }
 
@@ -289,6 +309,10 @@ public final class SpearAnim {
     private static void sample(Player player, float partial, float swingProcess, Pose out) {
         if (charging(player)) {
             SpearPoses.charge(abilityIn(InteractionHand.MAIN_HAND, player.getUseItem()), player.getTicksUsingItem() + partial, out);
+            // remembered for the beat the release starts: it begins on this very pose, so the release does not jump
+            Drawn d = DRAWN.computeIfAbsent(player.getId(), k -> new Drawn());
+            d.pose.set(out);
+            d.at = tick;
             return;
         }
         if (beat(player.getId(), partial, out)) return;
@@ -308,7 +332,7 @@ public final class SpearAnim {
         if (e == null) return 0.0F;
         float t = time(e, partial);
         if (t >= SpearPoses.end(e.beat, e.variant, e.hook, e.impact, e.released)) return 0.0F;
-        SpearPoses.beat(e.beat, e.variant, t, e.hook, e.impact, e.released, CAMERA);
+        SpearPoses.beat(e.beat, e.variant, t, e.hook, e.impact, e.released, e.from, CAMERA);
         return CAMERA.get(SpearPoses.PITCH);
     }
 

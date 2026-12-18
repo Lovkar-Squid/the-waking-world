@@ -37,6 +37,13 @@ public final class SpearPoses {
     public static final int PITCH = 15;
     public static final int CHANNELS = 16;
 
+    /**
+     * The raised arm of the charge (plan 3 section 3.6): the arm goes up by abduction ({@code ARM_Z}, a turn about the forward axis), never by
+     * swinging it over the shoulder ({@code ARM_X} near -pi), which turns the item's whole frame over and points the blade back. The javelin
+     * keeps the hand a little behind the shoulder and the arm up and out; Sky Slam's is higher and straighter (the spear overhead).
+     */
+    public static final float RAISE_X = 0.35F, RAISE_Z = 2.4F, SLAM_RAISE_X = 0.2F, SLAM_RAISE_Z = 2.6F;
+
     /** Channels that are angles in radians (TP), in degrees (FP, lean, pitch), and blocks: for the headless check's jump rule. */
     public static final boolean[] BLOCKS = {true, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false};
     public static final boolean[] DEGREES = {false, false, false, true, true, true, false, false, false, false, false, false, false, true, false, true};
@@ -85,6 +92,46 @@ public final class SpearPoses {
     /** The idle pose without its breathing: where every beat begins and ends. A copy. */
     public static Pose rest() {
         return new Pose().set(REST);
+    }
+
+    /**
+     * Where the item's long axis (the blade is its far end) points for a main arm turned by {@code armX}, {@code armY} and {@code armZ}
+     * (the channels' radians, for a right arm), in the model's space (forward is -Z, down is +Y, the right arm's outside is -X): the rest
+     * blade vector (0, 0, -1) turned by Rx, then Ry, then Rz, which is how a ModelPart applies them (Z * Y * X, X first). Pure, so that the
+     * headless check can say "the blade points forward" ({@code -z} above 0) without the game.
+     */
+    public static float[] bladeDir(float armX, float armY, float armZ) {
+        double x = 0.0, y = 0.0, z = -1.0;
+        double c = Math.cos(armX), s = Math.sin(armX);
+        double y1 = y * c - z * s, z1 = y * s + z * c;
+        y = y1;
+        z = z1;
+        c = Math.cos(armY);
+        s = Math.sin(armY);
+        double x2 = x * c + z * s, z2 = -x * s + z * c;
+        x = x2;
+        z = z2;
+        c = Math.cos(armZ);
+        s = Math.sin(armZ);
+        double x3 = x * c - y * s, y3 = x * s + y * c;
+        return new float[]{(float) x3, (float) y3, (float) z};
+    }
+
+    /** {@link #bladeDir} of a sampled pose. */
+    public static float[] bladeDir(Pose p) {
+        return bladeDir(p.v[ARM_X], p.v[ARM_Y], p.v[ARM_Z]);
+    }
+
+    /** The ability whose full draw a beat begins on, or null for a beat that does not begin on one (the melee swings, the catch). */
+    public static Ability drawOf(Beat beat) {
+        return switch (beat) {
+            case THROW -> Ability.RIFT;
+            case DASH -> Ability.DASH;
+            case VOLLEY -> Ability.VOLLEY;
+            case CHAIN -> Ability.CHAIN;
+            case SLAM -> Ability.SLAM;
+            default -> null;
+        };
     }
 
     // ---- the small tools ------------------------------------------------------------------------------------------
@@ -161,13 +208,15 @@ public final class SpearPoses {
     public static void settled(Ability ability, Pose out) {
         out.set(REST);
         float[] v = out.v;
-        // the javelin: arm behind the head, the other arm pointing, the body back 6 degrees
+        // the javelin: arm raised up and out behind the head (by abduction: the blade stays forward), the other arm pointing, the body back 6 degrees
         v[TY] = 0.14F;
         v[TZ] = 0.28F;
         v[RX] = -14.0F;
         v[RY] = -8.0F;
         v[RZ] = 0.0F;
-        v[ARM_X] = -2.9F;
+        v[ARM_X] = RAISE_X;
+        v[ARM_Y] = 0.0F;
+        v[ARM_Z] = RAISE_Z;
         v[WALK] = 0.0F;
         v[OFF] = 1.0F;
         v[OFF_X] = -1.2F;
@@ -191,7 +240,8 @@ public final class SpearPoses {
                 v[TZ] = 0.05F;
                 v[RX] = -60.0F;
                 v[RY] = 0.0F;
-                v[ARM_X] = -3.05F;
+                v[ARM_X] = SLAM_RAISE_X;
+                v[ARM_Z] = SLAM_RAISE_Z;
                 v[OFF_X] = -3.05F;
                 v[OFF_Y] = 0.0F;
                 v[LEAN] = -4.0F;
@@ -335,18 +385,19 @@ public final class SpearPoses {
     }
 
     /**
-     * Samples a beat {@code t} ticks after it began ({@code t} is the swing's 0..1 progress for THRUST and SWEEP). Before its
-     * start it is the ability's charge pose, after its end {@link #rest()}.
+     * Samples a beat {@code t} ticks after it began ({@code t} is the swing's 0..1 progress for THRUST and SWEEP). At {@code t = 0} it is
+     * {@code from}, the pose the hand showed when the beat began (a normal release: the ability's charge pose with its tremble, see
+     * {@link #drawOf}), so a release never jumps; after its end {@link #rest()}. {@code from} is read only and must not be {@code out}.
      */
-    public static void beat(Beat beat, int variant, float t, float hook, float impact, float released, Pose out) {
+    public static void beat(Beat beat, int variant, float t, float hook, float impact, float released, Pose from, Pose out) {
         switch (beat) {
             case THRUST, SWEEP -> swing(beat, t, out);
-            case THROW -> throwBeat(t, out);
+            case THROW -> throwBeat(t, from, out);
             case CATCH -> catchBeat(t, out);
-            case DASH -> dash(t, out);
-            case VOLLEY -> volley(t, out);
-            case CHAIN -> chain(variant, t, hook, released, out);
-            case SLAM -> slam(t, impact, out);
+            case DASH -> dash(t, from, out);
+            case VOLLEY -> volley(t, from, out);
+            case CHAIN -> chain(variant, t, hook, released, from, out);
+            case SLAM -> slam(t, impact, from, out);
         }
     }
 
@@ -355,23 +406,38 @@ public final class SpearPoses {
         blend(out, from, REST, smooth(u));
     }
 
+    /** The tick a release has brought the raised arm ({@code ARM_Z}) down to rest by: the throw, the dash, the volley and the chain all key it from the pose at release to 0 by here. */
+    static final float ARM_DOWN_TICKS = 3.0F;
+
+    /**
+     * The raised arm comes down to the forward arm of a release: {@code ARM_Y} and {@code ARM_Z} from the pose at release to rest in
+     * {@link #ARM_DOWN_TICKS}, in a straight line (a soft start would bunch the turn into the middle ticks, and the blade, which the
+     * throw's own arm swing turns as well, would move more than 60 degrees in one of them).
+     */
+    private static void armDown(float t, Pose from, float[] v) {
+        v[ARM_Y] = key(t, true, 0.0F, from.v[ARM_Y], ARM_DOWN_TICKS, REST.v[ARM_Y]);
+        v[ARM_Z] = key(t, true, 0.0F, from.v[ARM_Z], ARM_DOWN_TICKS, REST.v[ARM_Z]);
+    }
+
     /** Rift Throw: the arm goes forward in 2 ticks (z to -0.45 ease-in, X to +10, a roll kick of 2 degrees), the body 10 forward in 3 and back by 11, rest by 12. */
-    private static void throwBeat(float t, Pose out) {
-        Pose from = new Pose();
-        settled(Ability.RIFT, from);
+    private static void throwBeat(float t, Pose from, Pose out) {
         out.set(REST);
         float[] v = out.v;
         float fwd = easeIn(t / 2.0F), back = smooth((t - 2.0F) / 10.0F);
+        v[TX] = lerp(from.v[TX], REST.v[TX], smooth(t / 12.0F));
         v[TZ] = lerp(lerp(from.v[TZ], -0.45F, fwd), REST.v[TZ], back);
         v[TY] = lerp(from.v[TY], REST.v[TY], smooth(t / 12.0F));
         v[RX] = lerp(lerp(from.v[RX], 10.0F, fwd), REST.v[RX], back);
         v[RY] = lerp(from.v[RY], REST.v[RY], smooth(t / 12.0F));
         v[RZ] = lerp(from.v[RZ], REST.v[RZ], smooth(t / 12.0F)) + 2.0F * clamp01(t) * (1.0F - clamp01(t / 6.0F));
         v[ARM_X] = key(t, 0.0F, from.v[ARM_X], 2.0F, -1.2F, 10.0F, REST.v[ARM_X]);
-        v[WALK] = key(t, 0.0F, 0.0F, 10.0F, REST.v[WALK]);
-        v[OFF] = key(t, 0.0F, 1.0F, 4.0F, 0.0F);
-        v[OFF_X] = from.v[OFF_X] * v[OFF];
-        v[OFF_Y] = from.v[OFF_Y] * v[OFF];
+        // the raised arm comes down in the swing: an overarm throw from up-and-out to forward, the blade forward all the way
+        armDown(t, from, v);
+        v[WALK] = key(t, 0.0F, from.v[WALK], 10.0F, REST.v[WALK]);
+        float off = key(t, 0.0F, 1.0F, 4.0F, 0.0F);
+        v[OFF] = from.v[OFF] * off;
+        v[OFF_X] = from.v[OFF_X] * off;
+        v[OFF_Y] = from.v[OFF_Y] * off;
         v[LEAN] = key(t, 0.0F, from.v[LEAN], 3.0F, 10.0F, 11.0F, 0.0F);
         if (t >= 12.0F) out.set(REST);
     }
@@ -393,9 +459,7 @@ public final class SpearPoses {
      * Void Dash: the crouch-coil of the charge, a stab at ticks 0-2 (z to -0.5) held with a tremble to the end of the dash, back to rest
      * 6 ticks later; the arm straight out (-1.5), the body 25 degrees forward by tick 1 and upright by 9, the camera up 2 degrees.
      */
-    private static void dash(float t, Pose out) {
-        Pose from = new Pose();
-        settled(Ability.DASH, from);
+    private static void dash(float t, Pose from, Pose out) {
         int dt = SpearMotion.DASH_TICKS;
         fade(out, from, (t - dt) / 6.0F);
         float[] v = out.v;
@@ -405,9 +469,12 @@ public final class SpearPoses {
         v[TZ] = (lerp(from.v[TZ], -0.5F, stab) + shake) * hold + REST.v[TZ] * (1.0F - hold);
         v[TY] = lerp(from.v[TY], -0.02F, stab) * hold + REST.v[TY] * (1.0F - hold);
         v[RX] = lerp(from.v[RX], 4.0F, stab) * hold + REST.v[RX] * (1.0F - hold);
-        v[ARM_X] = key(t, true, 0.0F, from.v[ARM_X], 2.0F, -1.5F, dt + 0.0F, -1.5F, dt + 4.0F, REST.v[ARM_X]);
-        v[WALK] = key(t, 0.0F, 0.0F, dt, 0.0F, dt + 4.0F, REST.v[WALK]);
-        v[OFF] = key(t, 0.0F, 1.0F, 6.0F, 0.0F);
+        // the arm goes out in as long as the raised arm comes down (3 ticks, not the stab's 2): from the raised arm's 0.35 the swing to -1.5
+        // is 1.85 radians, and with the arm coming down at the same time 2 ticks would turn the blade over 60 degrees in a tick
+        v[ARM_X] = key(t, true, 0.0F, from.v[ARM_X], ARM_DOWN_TICKS, -1.5F, dt + 0.0F, -1.5F, dt + 4.0F, REST.v[ARM_X]);
+        armDown(t, from, v);
+        v[WALK] = key(t, 0.0F, from.v[WALK], dt, 0.0F, dt + 4.0F, REST.v[WALK]);
+        v[OFF] = key(t, 0.0F, from.v[OFF], 6.0F, 0.0F);
         v[LEAN] = key(t, 0.0F, from.v[LEAN], 1.0F, 25.0F, 9.0F, 0.0F);
         v[PITCH] = key(t, 0.0F, 0.0F, 1.0F, -2.0F, 10.0F, 0.0F);
     }
@@ -423,9 +490,7 @@ public final class SpearPoses {
      * Shard Volley: a thrust on each wave (z -0.25 in one tick and back over three, a recoil of X +4, the arm and the body pulsing, the
      * camera kicked up 0.8) on top of a slow return from the full draw to rest over 16 ticks.
      */
-    private static void volley(float t, Pose out) {
-        Pose from = new Pose();
-        settled(Ability.VOLLEY, from);
+    private static void volley(float t, Pose from, Pose out) {
         float total = SpearMotion.waveTick(4) + 8.0F;
         fade(out, from, t / total);
         float sum = 0.0F;
@@ -433,9 +498,11 @@ public final class SpearPoses {
         float[] v = out.v;
         v[TZ] += -0.25F * sum;
         v[RX] += 4.0F * sum;
-        v[ARM_X] = key(t, 0.0F, from.v[ARM_X], 2.0F, -1.5F, total - 4.0F, -1.5F, total, REST.v[ARM_X]) - 0.2F * sum;
-        v[WALK] = key(t, 0.0F, 0.0F, total - 4.0F, 0.0F, total, REST.v[WALK]);
-        v[OFF] = key(t, 0.0F, 1.0F, 6.0F, 0.0F);
+        // 3 ticks to the thrust's arm, as the raised arm takes 3 to come down: from the raised arm's 0.35 the move to -1.5 is 1.85 radians
+        v[ARM_X] = key(t, 0.0F, from.v[ARM_X], ARM_DOWN_TICKS, -1.5F, total - 4.0F, -1.5F, total, REST.v[ARM_X]) - 0.2F * sum;
+        armDown(t, from, v);
+        v[WALK] = key(t, 0.0F, from.v[WALK], total - 4.0F, 0.0F, total, REST.v[WALK]);
+        v[OFF] = key(t, 0.0F, from.v[OFF], 6.0F, 0.0F);
         v[LEAN] += -3.0F * sum;
         v[PITCH] = -0.8F * sum;
         if (t >= total) out.set(REST);
@@ -447,9 +514,7 @@ public final class SpearPoses {
      * a miss comes back in {@link SpearMotion#MISS_RETRACT} ticks. On release it snaps back to rest in 4. {@code hook} and
      * {@code released} are tick offsets, -1 for "not yet".
      */
-    private static void chain(int variant, float t, float hook, float released, Pose out) {
-        Pose from = new Pose();
-        settled(Ability.CHAIN, from);
+    private static void chain(int variant, float t, float hook, float released, Pose from, Pose out) {
         // the pose the chain is in at tick s, before any release
         Pose held = new Pose();
         float s = released >= 0.0F ? Math.min(t, released) : t;
@@ -470,10 +535,13 @@ public final class SpearPoses {
         v[TY] = lerp(from.v[TY], 0.0F, whip);
         v[RX] = lerp(from.v[RX], -4.0F, whip);
         v[RY] = lerp(from.v[RY], 0.0F, whip);
-        v[ARM_X] = lerp(from.v[ARM_X], -1.6F, whip);
-        v[OFF] = key(t, 0.0F, 1.0F, 3.0F, 0.0F);
-        v[OFF_X] = from.v[OFF_X] * v[OFF];
-        v[OFF_Y] = from.v[OFF_Y] * v[OFF];
+        // out to the whip in the 3 ticks the raised arm comes down (not 2: see the dash)
+        v[ARM_X] = lerp(from.v[ARM_X], -1.6F, key(t, true, 0.0F, 0.0F, ARM_DOWN_TICKS, 1.0F));
+        armDown(t, from, v);
+        float off = key(t, 0.0F, 1.0F, 3.0F, 0.0F);
+        v[OFF] = from.v[OFF] * off;
+        v[OFF_X] = from.v[OFF_X] * off;
+        v[OFF_Y] = from.v[OFF_Y] * off;
         v[LEAN] = lerp(from.v[LEAN], 0.0F, whip);
         if (hook < 0.0F || t < hook) return;
         float since = t - hook;
@@ -496,9 +564,7 @@ public final class SpearPoses {
      * a recovery over 8. The body leans back 15 in the hang and pitches forward 35 in the chop, a crouch at the impact; the camera is
      * kicked down 6 degrees at the impact and it is gone 10 ticks later. {@code impact} is a tick offset, -1 for "not yet".
      */
-    private static void slam(float t, float impact, Pose out) {
-        Pose from = new Pose();
-        settled(Ability.SLAM, from);
+    private static void slam(float t, float impact, Pose from, Pose out) {
         float s = impact >= 0.0F ? Math.min(t, impact) : t;
         Pose held = new Pose();
         slamHeld(s, from, held);
@@ -529,6 +595,8 @@ public final class SpearPoses {
         v[TY] = key(t, 0.0F, from.v[TY], dive, from.v[TY], dive + 2.0F, 0.05F);
         v[TZ] = key(t, 0.0F, from.v[TZ], dive, from.v[TZ], dive + 2.0F, -0.1F);
         v[ARM_X] = key(t, 0.0F, from.v[ARM_X], dive, from.v[ARM_X], dive + 3.0F, -1.0F);
+        // the spear stays overhead through the lift, the hang and the leap (the arm held up and out), and comes down with the chop
+        v[ARM_Z] = key(t, 0.0F, from.v[ARM_Z], dive, from.v[ARM_Z], dive + 3.0F, REST.v[ARM_Z]);
         v[OFF_X] = key(t, 0.0F, from.v[OFF_X], dive, from.v[OFF_X], dive + 3.0F, -1.0F);
         v[LEAN] = key(t, 0.0F, from.v[LEAN], hang, -15.0F, dive, -15.0F, dive + 2.0F, 35.0F);
         v[PITCH] = 0.0F;

@@ -57,6 +57,7 @@ public class HeadlessCheck {
         checkSigilClient();
         round3a1();
         round3a2();
+        round3p();
         round3b();
         round3c();
         round3d();
@@ -263,6 +264,11 @@ public class HeadlessCheck {
     private static void checkSpearPoses() {
         SpearPoses.Pose rest = SpearPoses.rest();
         SpearPoses.Pose a = new SpearPoses.Pose(), b = new SpearPoses.Pose();
+        SpearPoses.Pose fromSlam = new SpearPoses.Pose(), fromDash = new SpearPoses.Pose(), fromVolley = new SpearPoses.Pose(), fromChain = new SpearPoses.Pose();
+        SpearPoses.settled(me.lovkar.wakingworld.titanspear.Ability.SLAM, fromSlam);
+        SpearPoses.settled(me.lovkar.wakingworld.titanspear.Ability.DASH, fromDash);
+        SpearPoses.settled(me.lovkar.wakingworld.titanspear.Ability.VOLLEY, fromVolley);
+        SpearPoses.settled(me.lovkar.wakingworld.titanspear.Ability.CHAIN, fromChain);
         // the beats with their timings: {beat, variant, hook, impact, released}
         record Case(SpearPoses.Beat beat, int variant, float hook, float impact, float released,
                     me.lovkar.wakingworld.titanspear.Ability ability) {
@@ -280,28 +286,30 @@ public class HeadlessCheck {
         cases.add(new Case(B[7], 0, -1, 19, -1, Ab[4]));                       // SLAM: lands the moment the chop ends
         int checked = 0;
         for (Case c : cases) {
-            SpearPoses.settled(c.ability(), a);
-            SpearPoses.beat(c.beat(), c.variant(), 0.0F, c.hook(), c.impact(), c.released(), b);
+            SpearPoses.Pose from = new SpearPoses.Pose();
+            SpearPoses.settled(c.ability(), from);
+            a.set(from);
+            SpearPoses.beat(c.beat(), c.variant(), 0.0F, c.hook(), c.impact(), c.released(), from, b);
             poseExpect(a.near(b, 1.0E-3F), c.beat() + " " + c.variant() + " does not begin on the " + c.ability() + " charge pose:" + poseDiff(a, b));
             float end = SpearPoses.end(c.beat(), c.variant(), c.hook(), c.impact(), c.released());
             poseExpect(!Float.isInfinite(end) && end > 1.0F, c.beat() + " " + c.variant() + " has no end (" + end + ")");
-            SpearPoses.beat(c.beat(), c.variant(), end, c.hook(), c.impact(), c.released(), b);
+            SpearPoses.beat(c.beat(), c.variant(), end, c.hook(), c.impact(), c.released(), from, b);
             poseExpect(rest.near(b, 1.0E-3F), c.beat() + " " + c.variant() + " is not at rest at its end (" + end + "):" + poseDiff(rest, b));
             // nothing jumps
-            SpearPoses.beat(c.beat(), c.variant(), 0.0F, c.hook(), c.impact(), c.released(), a);
+            SpearPoses.beat(c.beat(), c.variant(), 0.0F, c.hook(), c.impact(), c.released(), from, a);
             for (float t = 0.05F; t <= end + 0.001F; t += 0.05F) {
-                SpearPoses.beat(c.beat(), c.variant(), t, c.hook(), c.impact(), c.released(), b);
+                SpearPoses.beat(c.beat(), c.variant(), t, c.hook(), c.impact(), c.released(), from, b);
                 poseJump(a, b, c.beat() + " " + c.variant() + " at " + t);
                 a.set(b);
             }
             checked++;
         }
         // the catch begins low and ends at rest; the melee swings begin and end at rest and are smooth in their own progress
-        SpearPoses.beat(B[3], 0, 8.0F, -1, -1, -1, b);
+        SpearPoses.beat(B[3], 0, 8.0F, -1, -1, -1, rest, b);
         poseExpect(rest.near(b, 1.0E-3F), "the catch is not at rest at 8:" + poseDiff(rest, b));
-        SpearPoses.beat(B[3], 0, 0.0F, -1, -1, -1, a);
+        SpearPoses.beat(B[3], 0, 0.0F, -1, -1, -1, rest, a);
         for (float t = 0.05F; t <= 8.0F; t += 0.05F) {
-            SpearPoses.beat(B[3], 0, t, -1, -1, -1, b);
+            SpearPoses.beat(B[3], 0, t, -1, -1, -1, rest, b);
             poseJump(a, b, "CATCH at " + t);
             a.set(b);
         }
@@ -336,38 +344,38 @@ public class HeadlessCheck {
                 "a slam that never lands has no end (" + late + ")");
 
         // Sky Slam: wound back to X -80 at the end of the hang, chopped to +30 two ticks into the dive
-        SpearPoses.beat(B[7], 0, me.lovkar.wakingworld.titanspear.SpearMotion.SLAM_HANG_END, -1, -1, -1, a);
+        SpearPoses.beat(B[7], 0, me.lovkar.wakingworld.titanspear.SpearMotion.SLAM_HANG_END, -1, -1, -1, fromSlam, a);
         poseExpect(Math.abs(a.v[SpearPoses.RX] + 80.0F) <= 1.0F, "the slam is not wound back to -80 at the end of the hang: " + a.v[SpearPoses.RX]);
-        SpearPoses.beat(B[7], 0, me.lovkar.wakingworld.titanspear.SpearMotion.SLAM_DIVE_START + 2, -1, -1, -1, a);
+        SpearPoses.beat(B[7], 0, me.lovkar.wakingworld.titanspear.SpearMotion.SLAM_DIVE_START + 2, -1, -1, -1, fromSlam, a);
         poseExpect(Math.abs(a.v[SpearPoses.RX] - 30.0F) <= 1.0F, "the slam's chop is not +30 two ticks into the dive: " + a.v[SpearPoses.RX]);
         // and its camera: nothing before the impact, a 6 degree kick a tick in, gone ten ticks later
-        SpearPoses.beat(B[7], 0, 29.0F, -1, 30, -1, a);
-        SpearPoses.beat(B[7], 0, 31.0F, -1, 30, -1, b);
+        SpearPoses.beat(B[7], 0, 29.0F, -1, 30, -1, fromSlam, a);
+        SpearPoses.beat(B[7], 0, 31.0F, -1, 30, -1, fromSlam, b);
         poseExpect(a.v[SpearPoses.PITCH] == 0.0F && Math.abs(b.v[SpearPoses.PITCH] - 6.0F) < 0.01F, "the slam's pitch kick is wrong");
-        SpearPoses.beat(B[7], 0, 40.0F, -1, 30, -1, a);
+        SpearPoses.beat(B[7], 0, 40.0F, -1, 30, -1, fromSlam, a);
         poseExpect(a.v[SpearPoses.PITCH] == 0.0F, "the slam's pitch kick is not gone 10 ticks after the impact");
         // Void Dash: the stab is held to the end of the dash, the camera is up 2 and comes back
-        SpearPoses.beat(B[4], 0, me.lovkar.wakingworld.titanspear.SpearMotion.DASH_TICKS, -1, -1, -1, a);
+        SpearPoses.beat(B[4], 0, me.lovkar.wakingworld.titanspear.SpearMotion.DASH_TICKS, -1, -1, -1, fromDash, a);
         poseExpect(a.v[SpearPoses.TZ] < -0.45F, "the dash's stab is not held to the end of the dash: tz " + a.v[SpearPoses.TZ]);
-        SpearPoses.beat(B[4], 0, 1.0F, -1, -1, -1, a);
+        SpearPoses.beat(B[4], 0, 1.0F, -1, -1, -1, fromDash, a);
         poseExpect(Math.abs(a.v[SpearPoses.PITCH] + 2.0F) < 0.01F && Math.abs(a.v[SpearPoses.LEAN] - 25.0F) < 0.01F,
                 "the dash's camera kick or body lean at tick 1 is wrong");
         // Shard Volley: a thrust (a dip of z) right after each of the three waves
         for (int wave = 0; wave < 3; wave++) {
             int at = me.lovkar.wakingworld.titanspear.SpearMotion.waveTick(wave * 2);
-            SpearPoses.beat(B[5], 0, at + 1.0F, -1, -1, -1, a);
-            SpearPoses.beat(B[5], 0, at + 0.5F, -1, -1, -1, b);
+            SpearPoses.beat(B[5], 0, at + 1.0F, -1, -1, -1, fromVolley, a);
+            SpearPoses.beat(B[5], 0, at + 0.5F, -1, -1, -1, fromVolley, b);
             float before = b.v[SpearPoses.TZ];
-            SpearPoses.beat(B[5], 0, at + 1.5F, -1, -1, -1, b);
+            SpearPoses.beat(B[5], 0, at + 1.5F, -1, -1, -1, fromVolley, b);
             poseExpect(a.v[SpearPoses.TZ] < before && a.v[SpearPoses.TZ] < b.v[SpearPoses.TZ],
                     "the volley has no thrust after wave " + wave);
             poseExpect(a.v[SpearPoses.PITCH] < -0.7F, "the volley's camera kick after wave " + wave + " is " + a.v[SpearPoses.PITCH]);
         }
-        SpearPoses.beat(B[5], 0, 14.0F, -1, -1, -1, a);
+        SpearPoses.beat(B[5], 0, 14.0F, -1, -1, -1, fromVolley, a);
         poseExpect(a.v[SpearPoses.PITCH] == 0.0F, "the volley's camera kick is not gone 6 ticks after the last wave");
         // the chain: braced from the hook, forward-leaning for a grapple and back-leaning for a pull
-        SpearPoses.beat(B[6], 0, 12.0F, 4, -1, -1, a);
-        SpearPoses.beat(B[6], 2, 12.0F, 4, -1, -1, b);
+        SpearPoses.beat(B[6], 0, 12.0F, 4, -1, -1, fromChain, a);
+        SpearPoses.beat(B[6], 2, 12.0F, 4, -1, -1, fromChain, b);
         poseExpect(a.v[SpearPoses.LEAN] < 0.0F && b.v[SpearPoses.LEAN] > 0.0F
                 && Math.abs(b.v[SpearPoses.RX] + 20.0F) < 1.0F, "the chain's pull and grapple do not brace and lean as the plan says");
 
@@ -2551,6 +2559,126 @@ public class HeadlessCheck {
         r3Expect(at > 0 && keys.substring(at, keys.indexOf('}', at)).replaceAll("\\s+", " ").contains("return other == this; "),
                 "the spear-in-hand context clashes with itself only");
         System.out.println("round 3 (R3a2): the wheel key V, its own id and the narrowed conflict context OK");
+    }
+
+    /**
+     * R3p: the charge pose's blade (plan 3 section 3.6 and 4.1 case 14, the normal part). The arm is raised by abduction, so the item's
+     * long axis (the blade) stays forward: at rest, through every ability's charge blend and its settled pose, through every release beat
+     * (which starts exactly on the pose at release and never turns the blade more than 60 degrees in a tick), and through the Slam's lift,
+     * hang and leap (the arm held up and out until the dive). {@code SpearPoses.bladeDir} applies the rig's own rotation order, so this is
+     * the headless stand-in for looking at the screenshot.
+     */
+    private static void round3p() {
+        var Ab = me.lovkar.wakingworld.titanspear.Ability.values();
+        var B = SpearPoses.Beat.values();
+        SpearPoses.Pose a = new SpearPoses.Pose(), b = new SpearPoses.Pose(), c = new SpearPoses.Pose();
+        float cos35 = (float) Math.cos(Math.toRadians(35.0));
+        // the helper itself: Rx first (the arm over the shoulder turns the blade over), then Rz about the forward axis (it does not)
+        float[] over = SpearPoses.bladeDir(-2.9F, 0.0F, 0.0F);
+        r3Expect(over[2] > 0.9F && over[1] < 0.0F, "bladeDir: an arm raised over the shoulder (X -2.9) points the blade back and a little up: " + java.util.Arrays.toString(over));
+        float[] abduct = SpearPoses.bladeDir(0.0F, 0.0F, 2.4F);
+        r3Expect(abduct[2] < -0.9999F, "bladeDir: abduction (Rz) alone turns the blade about its own forward axis: " + java.util.Arrays.toString(abduct));
+        float[] yawed = SpearPoses.bladeDir(0.0F, (float) Math.PI / 2.0F, 0.0F);
+        r3Expect(Math.abs(yawed[0] + 1.0F) < 1.0E-5F && Math.abs(yawed[2]) < 1.0E-5F, "bladeDir: Ry of a quarter turn takes the blade out to the right arm's side: " + java.util.Arrays.toString(yawed));
+        float[] both = SpearPoses.bladeDir(0.35F, 0.0F, 2.4F);
+        r3Expect(Math.abs(both[0] + 0.2317F) < 0.01F && Math.abs(both[1] + 0.2529F) < 0.01F && Math.abs(both[2] + 0.9394F) < 0.01F,
+                "bladeDir: X first, then Z (the rig's order): " + java.util.Arrays.toString(both));
+        // at rest the blade points forward by at least 0.9
+        float[] rest = SpearPoses.bladeDir(SpearPoses.rest());
+        r3Expect(-rest[2] >= 0.9F, "the rest blade does not point forward (" + -rest[2] + ")");
+        // every ability's charge: forward all the way and within 35 degrees of straight ahead from the end of the blend on
+        for (me.lovkar.wakingworld.titanspear.Ability ability : Ab) {
+            int min = Math.max(4, ability.minCharge());
+            SpearPoses.settled(ability, a);
+            float[] set = SpearPoses.bladeDir(a);
+            r3Expect(-set[2] >= cos35 && set[1] < 0.0F, ability + "'s settled blade is not forward and up: " + java.util.Arrays.toString(set));
+            boolean slam = ability == me.lovkar.wakingworld.titanspear.Ability.SLAM;
+            r3Expect(a.v[SpearPoses.ARM_Z] >= (slam ? 2.4F : 2.2F) && a.v[SpearPoses.ARM_Z] <= 2.6F + 1.0E-6F && a.v[SpearPoses.ARM_X] >= 0.2F && a.v[SpearPoses.ARM_X] <= 0.5F,
+                    ability + "'s arm is not raised by abduction within the plan's range: x " + a.v[SpearPoses.ARM_X] + " z " + a.v[SpearPoses.ARM_Z]);
+            r3Expect(a.v[SpearPoses.ARM_Y] == 0.0F, ability + "'s settled ARM_Y is not 0");
+            for (float t = 0.0F; t <= min + 40.0F; t += 0.25F) {
+                SpearPoses.charge(ability, t, b);
+                float[] d = SpearPoses.bladeDir(b);
+                r3Expect(-d[2] > 0.0F, ability + "'s charge points the blade back at " + t + ": " + java.util.Arrays.toString(d));
+                if (t >= min) r3Expect(-d[2] >= cos35, ability + "'s charge blade is more than 35 degrees off forward at " + t + " (" + -d[2] + ")");
+            }
+        }
+        // the release beats: one case per beat and mode, begun on the settled pose and on a trembling charge pose
+        record Case(SpearPoses.Beat beat, int variant, float hook, float impact, float released, me.lovkar.wakingworld.titanspear.Ability ability) {
+        }
+        java.util.List<Case> cases = new java.util.ArrayList<>();
+        cases.add(new Case(B[2], 0, -1, -1, -1, Ab[0]));
+        cases.add(new Case(B[4], 0, -1, -1, -1, Ab[1]));
+        cases.add(new Case(B[5], 0, -1, -1, -1, Ab[2]));
+        for (int mode = 0; mode < 3; mode++) cases.add(new Case(B[6], mode, 4, -1, 20, Ab[3]));
+        cases.add(new Case(B[6], 3, 4, -1, -1, Ab[3]));
+        cases.add(new Case(B[7], 0, -1, 30, -1, Ab[4]));
+        int dive = me.lovkar.wakingworld.titanspear.SpearMotion.SLAM_DIVE_START;
+        for (Case k : cases) {
+            // a half-drawn hand too (the snapshot is whatever the hand showed): every t = 0 key reads from, none a constant
+            for (int source = 0; source < 3; source++) {
+                SpearPoses.Pose from = new SpearPoses.Pose();
+                int full = Math.max(4, k.ability().minCharge());
+                if (source == 0) SpearPoses.settled(k.ability(), from);
+                else if (source == 1) SpearPoses.charge(k.ability(), full + 7.3F, from);
+                else SpearPoses.charge(k.ability(), full * 0.5F, from);
+                String what = k.beat() + " " + k.variant() + (source == 0 ? " from the settled pose" : source == 1 ? " from a trembling charge" : " from a half-drawn charge");
+                SpearPoses.beat(k.beat(), k.variant(), 0.0F, k.hook(), k.impact(), k.released(), from, a);
+                r3Expect(a.near(from, 1.0E-5F), what + " does not begin exactly on its from pose:" + poseDiff(from, a));
+                float end = SpearPoses.end(k.beat(), k.variant(), k.hook(), k.impact(), k.released());
+                float[] before = SpearPoses.bladeDir(a);
+                for (int t = 1; t <= end; t++) {
+                    SpearPoses.beat(k.beat(), k.variant(), t, k.hook(), k.impact(), k.released(), from, b);
+                    float[] now = SpearPoses.bladeDir(b);
+                    double dot = Math.max(-1.0, Math.min(1.0, before[0] * now[0] + before[1] * now[1] + before[2] * now[2]));
+                    double degrees = Math.toDegrees(Math.acos(dot));
+                    // the slam's chop is its own look (plan 3.6); every other release is held to 60 degrees a tick
+                    if (k.beat() != SpearPoses.Beat.SLAM) r3Expect(degrees <= 60.0, what + " turns the blade " + degrees + " degrees in the tick to " + t);
+                    before = now;
+                }
+                // nothing jumps in a beat that begins on a charge pose with its tremble either
+                a.set(from);
+                for (float t = 0.05F; t <= end + 0.001F; t += 0.05F) {
+                    SpearPoses.beat(k.beat(), k.variant(), t, k.hook(), k.impact(), k.released(), from, b);
+                    poseJump(a, b, what + " at " + t);
+                    a.set(b);
+                }
+                if (k.beat() == SpearPoses.Beat.SLAM) {
+                    // the spear stays overhead until the dive, and the blade never points back from the start to the impact
+                    for (float t = 0.0F; t <= k.impact(); t += 0.05F) {
+                        SpearPoses.beat(k.beat(), k.variant(), t, k.hook(), k.impact(), k.released(), from, b);
+                        if (t <= dive) r3Expect(b.v[SpearPoses.ARM_Z] >= 2.0F, what + ": ARM_Z drops to " + b.v[SpearPoses.ARM_Z] + " at " + t + ", before the dive");
+                        r3Expect(-SpearPoses.bladeDir(b)[2] > 0.0F, what + ": the blade points back at " + t);
+                    }
+                    SpearPoses.beat(k.beat(), k.variant(), dive + 3.0F, k.hook(), k.impact(), k.released(), from, b);
+                    r3Expect(Math.abs(b.v[SpearPoses.ARM_Z]) < 1.0E-5F && Math.abs(b.v[SpearPoses.ARM_X] + 1.0F) < 1.0E-5F, what + ": the chop is not X -1.0 and Z 0 by the dive + 3");
+                } else {
+                    // the raised arm is down by tick 3, and the blade is never turned over
+                    SpearPoses.beat(k.beat(), k.variant(), 3.0F, k.hook(), k.impact(), k.released(), from, b);
+                    r3Expect(Math.abs(b.v[SpearPoses.ARM_Z]) < 1.0E-5F, what + ": ARM_Z is not 0 by tick 3 (" + b.v[SpearPoses.ARM_Z] + ")");
+                    for (float t = 0.0F; t <= end; t += 0.05F) {
+                        SpearPoses.beat(k.beat(), k.variant(), t, k.hook(), k.impact(), k.released(), from, b);
+                        // with the arm out level the blade is up; the volley's recoil lifts the arm a little above level (blade up and 8 degrees
+                        // back), which is no flip: the flip is -0.97 (X -2.9)
+                        r3Expect(-SpearPoses.bladeDir(b)[2] >= -0.2F, what + ": the blade points back at " + t + " (" + -SpearPoses.bladeDir(b)[2] + ")");
+                    }
+                }
+            }
+        }
+        // the animation takes the pose at release from the hand: every call of the beat in SpearAnim passes the entry's own snapshot
+        String anim;
+        try {
+            anim = java.nio.file.Files.readString(java.nio.file.Paths.get("src", "me", "lovkar", "wakingworld", "client", "spear", "SpearAnim.java"));
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("round 3 (R3p): " + e);
+        }
+        int calls = 0;
+        for (int at = anim.indexOf("SpearPoses.beat("); at >= 0; at = anim.indexOf("SpearPoses.beat(", at + 1)) {
+            calls++;
+            r3Expect(anim.substring(at, anim.indexOf(';', at)).contains("e.from"), "SpearAnim begins a beat on a pose other than the one at release");
+        }
+        r3Expect(calls == 2 && anim.contains("DRAWN.computeIfAbsent"), "SpearAnim does not snapshot the charge pose for the beat");
+        System.out.println("round 3 (R3p): the blade forward at rest, in every charge, release beat and the Slam's overhead hold OK");
     }
 
     /** R3b fills this. */

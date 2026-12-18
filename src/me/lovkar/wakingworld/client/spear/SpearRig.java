@@ -38,6 +38,9 @@ public final class SpearRig {
     private static void mainArm(ModelPart rightArm, ModelPart leftArm, ModelPart body, HumanoidArm arm, Pose p) {
         float side = arm == HumanoidArm.RIGHT ? 1.0F : -1.0F;
         ModelPart part = arm == HumanoidArm.RIGHT ? rightArm : leftArm;
+        // a ModelPart turns Z * Y * X: X first, about the shoulder's side axis, so an arm swung over the shoulder (X near -pi) turns the
+        // item's frame over and the blade points back. The raised arm of the charge is abduction (ARM_Z, about the forward axis), which
+        // keeps the blade forward: SpearPoses.bladeDir applies these three in this order
         part.xRot = part.xRot * p.get(SpearPoses.WALK) + p.get(SpearPoses.ARM_X);
         // the same sign as the body's turn and vanilla's own swing: positive swings a right arm out to the right, as the sweep's
         // wind-up does (+0.9, the body +0.25), before the slash across the body (-0.9, the body -0.35)
