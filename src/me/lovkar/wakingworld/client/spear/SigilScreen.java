@@ -23,6 +23,7 @@ import me.lovkar.wakingworld.titanspear.sigil.SpearSigils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.navigation.CommonInputs;
 import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
@@ -105,6 +106,8 @@ public final class SigilScreen extends Screen {
     /** The bound element picked up to be put on a power, or -1; the carried element being confirmed, or -1. */
     private int selected = -1, confirm = -1;
     private boolean holding;
+    /** Whether a key press may start the hold: false while the key that opened the bind panel is still down. */
+    private boolean keyArmed = true;
     private int hold, age, fade = -1, refusalTicks;
     private boolean riteBegun, serverClosed;
     private Component refusal, notice;
@@ -326,6 +329,7 @@ public final class SigilScreen extends Screen {
         confirm = e;
         hold = 0;
         holding = false;
+        keyArmed = true;
         refusal = null;
     }
 
@@ -503,7 +507,8 @@ public final class SigilScreen extends Screen {
                 return true;
             }
             if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_SPACE || key == InputConstants.KEY_NUMPADENTER) {
-                holding = true;
+                // a fresh press only: a key still down (and repeating) from opening the panel never binds a sigil on its own
+                if (keyArmed) holding = true;
                 return true;
             }
             return true;
@@ -521,6 +526,7 @@ public final class SigilScreen extends Screen {
 
     @Override
     public boolean keyReleased(int key, int scan, int modifiers) {
+        if (confirm >= 0) keyArmed = true;
         if (confirm >= 0 && (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_SPACE || key == InputConstants.KEY_NUMPADENTER)) {
             holding = false;
             return true;
@@ -808,7 +814,6 @@ public final class SigilScreen extends Screen {
         float progress = Mth.clamp((hold + (holding ? partialTick : 0.0F)) / HOLD_TICKS, 0.0F, 1.0F);
         int filled = Math.round(BAR_W * progress);
         if (filled > 0) {
-            tint(g, ElementFx.colour(confirm), 1.0F);
             g.setColor(1.0F, 1.0F, 1.0F, a);
             g.blit(HOLD_BAR, x + BAR_X, y + BAR_Y, 0, 0, filled, BAR_H, BAR_W, BAR_H);
         }
@@ -958,6 +963,12 @@ public final class SigilScreen extends Screen {
                 takeOff(element);
                 return true;
             }
+            // AbstractWidget acts on no key of its own (only AbstractButton does): Enter or Space acts like a click
+            if (CommonInputs.selected(key) && isFocused()) {
+                clickSocket(element);
+                if (confirm >= 0) keyArmed = false;            // the key that opened the bind panel does not also start the hold
+                return true;
+            }
             return super.keyPressed(key, scan, modifiers);
         }
 
@@ -999,6 +1010,10 @@ public final class SigilScreen extends Screen {
         public boolean keyPressed(int key, int scan, int modifiers) {
             if ((key == InputConstants.KEY_DELETE || key == InputConstants.KEY_BACKSPACE) && isFocused()) {
                 takeOff(elementInSlot(row, slot));
+                return true;
+            }
+            if (CommonInputs.selected(key) && isFocused()) {
+                clickSlot(row, slot);
                 return true;
             }
             return super.keyPressed(key, scan, modifiers);
