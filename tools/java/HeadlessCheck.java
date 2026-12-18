@@ -46,7 +46,157 @@ public class HeadlessCheck {
         checkPendingPick();
         checkSpearPrice();
         checkScreenBackgrounds();
+        checkSpearFxMath();
+        checkSpearFxAssets();
         System.out.println("OK");
+    }
+
+    /**
+     * The FX engine's numbers (plan 2 W8, SpearFxMath): the tear frames of the rift and of the dash, a sheet's frame range, the
+     * quadratic curve's ends, the bolt's jitter, the ripple's size and strength, and the particle budget at each density.
+     */
+    private static void checkSpearFxMath() {
+        int open = me.lovkar.wakingworld.entity.ThrownTitanSpear.OPEN_TICKS, burst = me.lovkar.wakingworld.entity.ThrownTitanSpear.RIFT_TICKS;
+        int snap = me.lovkar.wakingworld.titanspear.SpearMotion.SNAP_TICK;
+        // the rift's tear: 0-2 across the opening, 3-5 looping while it holds, 6 and then 7 from the burst
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(0) == 0, "rift tear at rt 0 is not frame 0");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(open - 1) == 2, "rift tear at the last opening tick is not frame 2");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(open) == 3, "rift tear at OPEN_TICKS is not frame 3");
+        java.util.Set<Integer> held = new java.util.TreeSet<>();
+        for (int rt = open; rt < burst; rt++) {
+            int f = me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(rt);
+            fxExpect(f >= 3 && f <= 5, "rift tear at rt " + rt + " is frame " + f + ", outside the hold loop 3-5");
+            held.add(f);
+        }
+        fxExpect(held.size() == 3, "the rift tear's hold does not loop through 3-5: " + held);
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(burst) == 6, "rift tear at the burst is not frame 6");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(burst + 2) == 7, "rift tear two ticks after the burst is not frame 7");
+        // the dash's tear: opens over ticks 0-3, holds, snaps 6 at the snap and 7 two ticks later
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(0) == 0, "dash tear at t0 is not frame 0");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(3) == 3, "dash tear at t3 is not frame 3");
+        for (int t = 3; t < snap; t++) {
+            int f = me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(t);
+            fxExpect(f >= 3 && f <= 5, "dash tear at t" + t + " is frame " + f + ", outside the hold loop 3-5");
+        }
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(snap) == 6, "dash tear at the snap is not frame 6");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(snap + 2) == 7, "dash tear two ticks after the snap is not frame 7");
+        // a sheet's frame range
+        float[] first = me.lovkar.wakingworld.titanspear.SpearFxMath.frameU(0, 8), last = me.lovkar.wakingworld.titanspear.SpearFxMath.frameU(7, 8);
+        fxExpect(first[0] == 0.0F && first[1] == 0.125F, "frameU(0, 8) is " + java.util.Arrays.toString(first));
+        fxExpect(last[0] == 0.875F && last[1] == 1.0F, "frameU(7, 8) is " + java.util.Arrays.toString(last));
+        // the quadratic curve: its ends exactly, its middle the weighted mean
+        double a = 1.5, c = 9.0, b = -4.25;
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.quadratic(a, c, b, 0.0) == a, "quadratic at 0 is not its start");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.quadratic(a, c, b, 1.0) == b, "quadratic at 1 is not its end");
+        fxExpect(Math.abs(me.lovkar.wakingworld.titanspear.SpearFxMath.quadratic(a, c, b, 0.5) - (0.25 * a + 0.5 * c + 0.25 * b)) < 1.0E-12, "quadratic at 0.5 is off");
+        // the bolt: ends still, at most 0.25 out, one shape per 2 ticks, the same for the same seed, another for another seed
+        int segments = me.lovkar.wakingworld.titanspear.SpearFxMath.BOLT_SEGMENTS;
+        boolean differ = false;
+        for (long seed : new long[]{1L, 42L, -7L, 0x5EA4F0L}) {
+            for (int age = 0; age < 40; age++) {
+                for (int i = 0; i <= segments; i++) {
+                    double o = me.lovkar.wakingworld.titanspear.SpearFxMath.boltOffset(seed, age, i);
+                    if (i == 0 || i == segments) fxExpect(o == 0.0, "bolt end " + i + " moves (" + o + ")");
+                    fxExpect(Math.abs(o) <= 0.25, "bolt point " + i + " strays " + o);
+                    fxExpect(o == me.lovkar.wakingworld.titanspear.SpearFxMath.boltOffset(seed, age, i), "bolt offset is not the same for the same seed");
+                    if (age % 2 == 0) {
+                        fxExpect(o == me.lovkar.wakingworld.titanspear.SpearFxMath.boltOffset(seed, age + 1, i), "bolt shape changes within its 2 ticks");
+                    }
+                    if (o != me.lovkar.wakingworld.titanspear.SpearFxMath.boltOffset(seed + 1, age, i)) differ = true;
+                }
+            }
+        }
+        fxExpect(differ, "bolt offsets do not depend on the seed");
+        // the ripple: from nothing to 0.6 of the screen in 10 ticks, at most 0.012 strong, and nothing after
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.rippleRadius(0.0) == 0.0, "ripple radius at age 0 is not 0");
+        fxExpect(Math.abs(me.lovkar.wakingworld.titanspear.SpearFxMath.rippleRadius(10.0) - 0.6) < 1.0E-9, "ripple radius at age 10 is not 0.6");
+        for (double age = 0.0; age <= 20.0; age += 0.25) {
+            double amp = me.lovkar.wakingworld.titanspear.SpearFxMath.rippleAmp(age);
+            fxExpect(amp >= 0.0 && amp <= 0.012, "ripple strength " + amp + " at age " + age);
+            if (age >= me.lovkar.wakingworld.titanspear.SpearFxMath.RIPPLE_TICKS) fxExpect(amp == 0.0, "ripple still runs at age " + age);
+        }
+        // the budget at All, Decreased and Minimal
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.scaled(40, 1.0F) == 40, "budget at All is not 40");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.scaled(40, 0.5F) == 20, "budget at Decreased is not 20");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.scaled(40, 0.0F) == 0, "budget at Minimal is not 0");
+        System.out.println("spear fx math: rift tear 0-2/3-5/6-7, dash tear snaps at " + snap + ", frames, quadratic, bolt jitter, ripple, budgets OK");
+    }
+
+    /**
+     * The FX engine's assets (plan 2 W8), read from resources/ as the game would: the four particle definitions list sprites that
+     * exist (8, 4, 12 and 3), every smooth glow is the size of its pixel twin, the ripple shader names a vertex and a fragment
+     * program that exist and declares Sampler0 and every uniform the client sets, and every lang key /spearfx answers with is there.
+     */
+    private static void checkSpearFxAssets() {
+        java.nio.file.Path res = java.nio.file.Paths.get("resources", "assets", "wakingworld");
+        try {
+            String[][] particles = {{"void_mote", "8"}, {"spark", "4"}, {"flash", "12"}, {"shard", "3"}};
+            for (String[] p : particles) {
+                com.google.gson.JsonArray textures = fxJson(res.resolve("particles/" + p[0] + ".json")).getAsJsonArray("textures");
+                fxExpect(textures != null && textures.size() == Integer.parseInt(p[1]), "particles/" + p[0] + ".json lists " + (textures == null ? 0 : textures.size())
+                        + " sprites, not " + p[1]);
+                for (com.google.gson.JsonElement t : textures) {
+                    String[] id = t.getAsString().split(":", 2);
+                    java.nio.file.Path png = java.nio.file.Paths.get("resources", "assets", id[0], "textures", "particle", id[1] + ".png");
+                    fxExpect(java.nio.file.Files.isRegularFile(png), "particles/" + p[0] + ".json lists " + t.getAsString() + ", which has no " + png);
+                }
+            }
+            String[][] twins = {{"fx/spear/ribbon_void", "fx/spear/ribbon_void_smooth"}, {"fx/spear/glow_soft", "fx/spear/glow_soft_smooth"},
+                    {"particle/flash_0", "particle/flash_smooth_0"}, {"particle/flash_1", "particle/flash_smooth_1"}, {"particle/flash_2", "particle/flash_smooth_2"},
+                    {"particle/flash_3", "particle/flash_smooth_3"}, {"particle/flash_4", "particle/flash_smooth_4"}, {"particle/flash_5", "particle/flash_smooth_5"}};
+            for (String[] t : twins) {
+                int[] pixel = pngSize(res.resolve("textures/" + t[0] + ".png")), smooth = pngSize(res.resolve("textures/" + t[1] + ".png"));
+                fxExpect(java.util.Arrays.equals(pixel, smooth), t[1] + " is " + java.util.Arrays.toString(smooth) + ", its pixel twin " + java.util.Arrays.toString(pixel));
+            }
+            com.google.gson.JsonObject shader = fxJson(res.resolve("shaders/core/spear_ripple.json"));
+            for (String[] stage : new String[][]{{"vertex", ".vsh"}, {"fragment", ".fsh"}}) {
+                String[] id = shader.get(stage[0]).getAsString().split(":", 2);
+                fxExpect(id.length == 2, "spear_ripple.json's " + stage[0] + " has no namespace (vanilla would look for it in minecraft)");
+                java.nio.file.Path program = java.nio.file.Paths.get("resources", "assets", id[0], "shaders", "core", id[1] + stage[1]);
+                fxExpect(java.nio.file.Files.isRegularFile(program), "spear_ripple.json names " + program + ", which is not there");
+            }
+            java.util.Set<String> samplers = new java.util.HashSet<>(), uniforms = new java.util.HashSet<>();
+            for (com.google.gson.JsonElement e : shader.getAsJsonArray("samplers")) samplers.add(e.getAsJsonObject().get("name").getAsString());
+            for (com.google.gson.JsonElement e : shader.getAsJsonArray("uniforms")) uniforms.add(e.getAsJsonObject().get("name").getAsString());
+            fxExpect(samplers.contains("Sampler0"), "spear_ripple.json declares no Sampler0");
+            String fragment = java.nio.file.Files.readString(res.resolve("shaders/core/spear_ripple.fsh"));
+            for (String u : me.lovkar.wakingworld.titanspear.SpearFxMath.RIPPLE_UNIFORMS) {
+                fxExpect(uniforms.contains(u), "spear_ripple.json does not declare the uniform " + u + " the client sets");
+                fxExpect(java.util.regex.Pattern.compile("uniform\\s+\\w+\\s+" + u + "\\s*;").matcher(fragment).find(), "spear_ripple.fsh does not declare " + u);
+            }
+            com.google.gson.JsonObject lang = fxJson(res.resolve("lang/en_us.json"));
+            String command = java.nio.file.Files.readString(java.nio.file.Paths.get("src", "me", "lovkar", "wakingworld", "client", "fx", "SpearFxCommand.java"));
+            java.util.regex.Matcher keys = java.util.regex.Pattern.compile("\"(commands\\.wakingworld\\.spearfx\\.[a-z_]+)\"").matcher(command);
+            int found = 0;
+            while (keys.find()) {
+                found++;
+                fxExpect(lang.has(keys.group(1)), "en_us.json has no " + keys.group(1) + " (a /spearfx line)");
+            }
+            fxExpect(found >= 4, "SpearFxCommand answers with only " + found + " lang keys");
+            System.out.println("spear fx assets: 4 particle lists (8/4/12/3), " + twins.length + " smooth twins, ripple shader with "
+                    + uniforms.size() + " uniforms, " + found + " /spearfx lang lines OK");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("spear fx assets: " + e, e);
+        }
+    }
+
+    private static void fxExpect(boolean ok, String what) {
+        if (!ok) throw new IllegalStateException("spear fx: " + what);
+    }
+
+    private static com.google.gson.JsonObject fxJson(java.nio.file.Path file) throws java.io.IOException {
+        return com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(file)).getAsJsonObject();
+    }
+
+    /** A PNG's width and height from its IHDR chunk. */
+    private static int[] pngSize(java.nio.file.Path file) throws java.io.IOException {
+        byte[] head = new byte[24];
+        try (var in = java.nio.file.Files.newInputStream(file)) {
+            if (in.readNBytes(head, 0, 24) != 24) throw new IllegalStateException("spear fx: " + file + " is not a PNG");
+        }
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(head);
+        if (b.getLong(0) != 0x89504E470D0A1A0AL) throw new IllegalStateException("spear fx: " + file + " is not a PNG");
+        return new int[]{b.getInt(16), b.getInt(20)};
     }
 
     private static final String RENDER_DESC = "(Lnet/minecraft/client/gui/GuiGraphics;IIF)V";
