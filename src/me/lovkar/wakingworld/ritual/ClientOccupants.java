@@ -1,6 +1,8 @@
 package me.lovkar.wakingworld.ritual;
 
 import net.minecraft.core.GlobalPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -41,6 +43,15 @@ public final class ClientOccupants {
         INDEX.clear();
     }
 
+    /**
+     * This client changed level (a portal, a respawn in another dimension): the old level's chunks are dropped without their block entities
+     * being unloaded one by one, so every altar outside {@code dimension} is forgotten here - otherwise a player whose session ended meanwhile
+     * would stay hidden when this client meets him again.
+     */
+    public static void keepDimension(ResourceKey<Level> dimension) {
+        INDEX.values().removeIf(at -> !at.dimension().equals(dimension));
+    }
+
     /** The altar the player kneels at, or null. */
     public static GlobalPos altarOf(UUID player) {
         return player == null ? null : INDEX.get(player);
@@ -49,6 +60,12 @@ public final class ClientOccupants {
     /** Whether a loaded altar on this client names the player. */
     public static boolean kneels(UUID player) {
         return player != null && INDEX.containsKey(player);
+    }
+
+    /** Whether a loaded altar in {@code dimension} (the level the player is drawn in) names the player. */
+    public static boolean kneelsIn(UUID player, ResourceKey<Level> dimension) {
+        GlobalPos at = altarOf(player);
+        return at != null && at.dimension().equals(dimension);
     }
 
     /** How many players are known to kneel (test seam). */

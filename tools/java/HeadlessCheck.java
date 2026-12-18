@@ -2043,6 +2043,17 @@ public class HeadlessCheck {
             me.lovkar.wakingworld.ritual.ClientOccupants.update(b, p2);
             me.lovkar.wakingworld.ritual.SigilAltarBlockEntity.clearClientIndex();                               // a logout or a new world
             cliExpect(me.lovkar.wakingworld.ritual.ClientOccupants.size() == 0, "a logout left somebody in the index");
+            // a change of level drops the old level's chunks without unloading them one by one: an altar of another dimension is forgotten,
+            // and one that is not is never read for a player drawn in another dimension
+            net.minecraft.core.GlobalPos n = net.minecraft.core.GlobalPos.of(net.minecraft.world.level.Level.NETHER, new net.minecraft.core.BlockPos(10, 64, 10));
+            me.lovkar.wakingworld.ritual.ClientOccupants.update(a, p1);
+            me.lovkar.wakingworld.ritual.ClientOccupants.update(n, p2);
+            cliExpect(me.lovkar.wakingworld.ritual.ClientOccupants.kneelsIn(p1, net.minecraft.world.level.Level.OVERWORLD)
+                    && !me.lovkar.wakingworld.ritual.ClientOccupants.kneelsIn(p1, net.minecraft.world.level.Level.NETHER), "an altar is read for a player in another dimension");
+            me.lovkar.wakingworld.ritual.ClientOccupants.keepDimension(net.minecraft.world.level.Level.NETHER);   // this client went through a portal
+            cliExpect(!me.lovkar.wakingworld.ritual.ClientOccupants.kneels(p1) && me.lovkar.wakingworld.ritual.ClientOccupants.kneelsIn(p2, net.minecraft.world.level.Level.NETHER),
+                    "a change of level kept the old dimension's kneeler hidden, or forgot the new one's");
+            me.lovkar.wakingworld.ritual.SigilAltarBlockEntity.clearClientIndex();
             // the places that call them: the block entity forgets in setRemoved and onChunkUnloaded, the client clears on logout, the screen forgets on close
             String be = java.nio.file.Files.readString(src.resolve("ritual/SigilAltarBlockEntity.java")).replace("\r\n", "\n");
             cliExpect(java.util.regex.Pattern.compile("public void setRemoved\\(\\) \\{\\s*forget\\(\\);").matcher(be).find(), "setRemoved does not forget the altar on the client");
@@ -2052,7 +2063,8 @@ public class HeadlessCheck {
             String screen = java.nio.file.Files.readString(src.resolve("client/spear/SigilScreen.java"));
             cliExpect(screen.contains("SigilAltarBlockEntity.forgetClientOccupant(mc.player.getUUID())") && screen.contains("WakingNet.SIGIL_CLOSE"), "the screen does not forget the kneeling holder on SigilState(close)");
             String hands = java.nio.file.Files.readString(src.resolve("client/spear/SigilHands.java"));
-            cliExpect(hands.contains("ClientOccupants.kneels(") && !hands.contains("getGameTime") && !hands.toLowerCase().contains("timeout"), "the hand hiding reads something besides the altar's index, or has a timer");
+            cliExpect(hands.contains("ClientOccupants.kneelsIn(") && !hands.contains("getGameTime") && !hands.toLowerCase().contains("timeout"), "the hand hiding reads something besides the altar's index, or has a timer");
+            cliExpect(hands.contains("ClientOccupants.keepDimension("), "the hand hiding does not forget the altars of a level this client left");
             // 5. the ghost's timeline against the server's phase starts, and the tags of the elements in a seed
             float lift = me.lovkar.wakingworld.titanspear.sigil.SigilTimeline.GHOST_LIFT;
             int rise = me.lovkar.wakingworld.titanspear.sigil.SigilRite.RISE, draw = me.lovkar.wakingworld.titanspear.sigil.SigilRite.DRAW, commit = me.lovkar.wakingworld.titanspear.sigil.SigilRite.COMMIT,

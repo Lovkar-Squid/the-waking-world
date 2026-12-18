@@ -3,6 +3,7 @@ package me.lovkar.wakingworld.client.spear;
 import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.ritual.ClientOccupants;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -21,7 +22,8 @@ import net.neoforged.neoforge.common.NeoForge;
  * his hand for the length of his model's draw and put back at once). The ghost over the altar ({@link SigilAltarRenderer}) is the same spear
  * drawn laid down. The hiding is tied to the block entities' client index ({@link ClientOccupants}) and nothing else: it ends when the altar's
  * update packet says nobody kneels, when the altar is removed or its chunk unloads on this client, when the holder's screen is closed by the
- * server, on a logout. There is no timer, so an idle screen never shows the hand and the ghost together, and no state of its own that could stick.
+ * server, on a logout, and for altars of another dimension when this client changes level (the old level's chunks are dropped without being
+ * unloaded one by one). There is no timer, so an idle screen never shows the hand and the ghost together, and no state of its own that could stick.
  *
  * <p>The stack taken out for a draw is put back in the matching Post, and, should that never come (another listener cancelled the draw), on the
  * next draw, the next client tick and a logout: the player's inventory is never left short.</p>
@@ -31,6 +33,7 @@ public final class SigilHands {
     }
 
     private static Player held;
+    private static ClientLevel lastLevel;
     private static int heldSlot = -1;
     private static ItemStack heldStack = ItemStack.EMPTY;
 
@@ -44,7 +47,7 @@ public final class SigilHands {
 
     /** Whether this player's spear lies on an altar, as far as this client knows: a loaded altar names him and he holds a spear. */
     public static boolean hidden(Player player) {
-        return player != null && ClientOccupants.kneels(player.getUUID()) && player.getMainHandItem().getItem() instanceof TitanSpearItem;
+        return player != null && ClientOccupants.kneelsIn(player.getUUID(), player.level().dimension()) && player.getMainHandItem().getItem() instanceof TitanSpearItem;
     }
 
     private static void onHand(RenderHandEvent event) {
@@ -70,6 +73,11 @@ public final class SigilHands {
 
     private static void onTick(ClientTickEvent.Pre event) {
         restore();
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level != lastLevel) {
+            lastLevel = level;
+            if (level != null) ClientOccupants.keepDimension(level.dimension());
+        }
     }
 
     /** Puts back the stack taken out of a hand for a draw (nothing when none is out). */
