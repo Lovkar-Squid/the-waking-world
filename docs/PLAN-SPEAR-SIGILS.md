@@ -496,11 +496,11 @@ probe lines in W10 +0.1, the renderer and the hiding in W11 +0.1; the dropped sn
 round about 0.8 %, the figure Q2 (b) named. The shared meter read 32 % on 17 Dec (reset 23 Dec); caps count only this work's own use.
 **Cap** (Q15 answered): the owner set the spear lane's cap at **22 % of the week, own usage**, and it covers this addendum; no
 separate cap.
+**Measured before W10a (18 Dec 2026, own usage):** the sigil planning and altar review cost 0.90 % (0.50 + 0.40); round 2 W1-W9 with
+its planning cost about 12.9 % in workflows, about 15 % with orchestration, so about 10 % of the 25 % cap is left for W10a, W10 and W11.
 **Combined lane forecast** (own usage): round 2 forecast itself at about 16-17 % including its planning (PLAN-TITAN-SPEAR-2 12.2);
 this addendum adds 4.0-7.1 % plus its own planning and review rounds (about 1 %; the orchestrator writes its measured figure here
 before W10a). Together **about 21-25 %, midpoint about 23 %**: the midpoint is already over the 22 % cap and the 20 % ask threshold
-**Measured before W10a (18 Dec 2026, own usage):** the sigil planning and altar review cost 0.90 % (0.50 + 0.40); round 2 W1-W9 with
-its planning cost about 12.9 % in workflows, about 15 % with orchestration, so about 10 % of the 25 % cap is left for W10a, W10 and W11.
 before W10a starts, so waiting for a re-forecast after W10a is too late. Therefore:
 1. **Ask the owner now** (Q20, with Q18 in the same message): propose a lane cap of **25 %**.
 2. **Re-forecast before W10a** from the real W1-W7 meter movement (plan 12.2's factor), not after it.
