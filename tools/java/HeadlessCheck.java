@@ -2509,6 +2509,21 @@ public class HeadlessCheck {
                 && !me.lovkar.wakingworld.titanspear.SpearFx.spanReaches(new net.minecraft.world.phys.Vec3(-97, 64, 0), from, to, 96.0)
                 && !me.lovkar.wakingworld.titanspear.SpearFx.spanReaches(new net.minecraft.world.phys.Vec3(200, 64, 97), from, to, 96.0), "spanReaches: within 96 of either end, not beyond both");
         System.out.println("round 3: SpearFx over bit, kinds 15/16, list limit and spanReaches OK");
+
+        // the client's side (no game here, so its sources): the charge report goes out in the tick's Pre, with the use key up, so it reaches
+        // the server before the release packet that tick's key handling sends (plan 3.1); the wheel's wipe starts from the stack's span
+        try {
+            java.nio.file.Path cl = java.nio.file.Paths.get("src", "me", "lovkar", "wakingworld", "client");
+            String spearClient = java.nio.file.Files.readString(cl.resolve("TitanSpearClient.java"));
+            int at = spearClient.indexOf("void reportCharge(");
+            String body = at < 0 ? "" : spearClient.substring(at, spearClient.indexOf("\n    }", at));
+            r3Expect(spearClient.contains("addListener(TitanSpearClient::reportCharge)") && body.startsWith("void reportCharge(ClientTickEvent.Pre ")
+                    && body.contains("keyUse.isDown()") && body.contains("sendChargeReport(holder.getTicksUsingItem())"), "the charge report is not sent from ClientTickEvent.Pre with the use key up");
+            r3Expect(java.nio.file.Files.readString(cl.resolve("spear").resolve("SpearKeys.java")).contains(".spans(ability)"), "SpearKeys.cooldownTotal does not read the stack's span");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("round 3: client sources: " + e, e);
+        }
+        System.out.println("round 3: the charge report in the client tick's Pre, the wipe from the span OK");
     }
 
     /** R3b fills this. */
