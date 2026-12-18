@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="wwspearsigils"
+version="1.0.0"
+displayName="Waking World spear sigils test (W10)"
+description="Headless test: the sigil sessions at the Sigil Altar, the binding ritual and its breaks, the ledger and its mirror, the assignment rules, and the element riders and statuses of every ability."
+[[dependencies.wwspearsigils]]
+modId="wakingworld"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="SERVER"

@@ -34,6 +34,12 @@ public interface ClientHooks {
     }
 
     /**
+     * The sigil screen's state (sigil plan 5.6), to the holder alone: open, refresh or close. Does nothing until the screen is built (W11).
+     */
+    default void sigilState(me.lovkar.wakingworld.network.WakingNet.SigilState state) {
+    }
+
+    /**
      * The hand-over screen (plan 2 section 9.1 step 3): the giver asked to hand the spear in his hand to {@code target}; the server
      * suggests {@code suggested} Ink, and {@code inkAvailable} says whether there is Ink here at all. Real work: client/spear/HandoverScreen.
      */

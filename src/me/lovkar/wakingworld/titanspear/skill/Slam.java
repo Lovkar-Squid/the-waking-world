@@ -9,6 +9,8 @@ import me.lovkar.wakingworld.titanspear.SpearMotion;
 import me.lovkar.wakingworld.titanspear.SpearSkills;
 import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
+import me.lovkar.wakingworld.titanspear.sigil.ElementHooks;
+import me.lovkar.wakingworld.titanspear.sigil.ElementTable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -79,9 +81,14 @@ public final class Slam {
 
     /** Starts a slam on the server: the effect for everyone near and the timeline. The cooldown is the caller's. */
     public static Run start(ServerLevel level, ServerPlayer player) {
+        return start(level, player, ElementHooks.resolve(player, player.getMainHandItem(), Ability.SLAM));
+    }
+
+    /** {@link #start(ServerLevel, ServerPlayer)} for a use that has already read its elements ({@link ElementHooks#resolve}). */
+    public static Run start(ServerLevel level, ServerPlayer player, ElementHooks.Cast cast) {
         long now = TitanSpears.now(level.getServer());
-        Run run = new Run(player, level, now);
-        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.SLAM_START, player.getId(), player.position(), player.getLookAngle(), level.random.nextLong()));
+        Run run = new Run(player, level, now, cast);
+        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.SLAM_START, player.getId(), player.position(), player.getLookAngle(), level.random.nextLong()), cast.mask());
         SpearSkills.add(run);
         return run;
     }
@@ -93,9 +100,11 @@ public final class Slam {
         private int endTick = -1;
         private boolean impacted;
         private int hurtCount;
+        private final ElementHooks.Cast cast;
 
-        Run(ServerPlayer player, ServerLevel level, long t0) {
+        Run(ServerPlayer player, ServerLevel level, long t0, ElementHooks.Cast cast) {
             super(player, level, t0);
+            this.cast = cast;
             this.apexY = player.getY();
             this.landY = player.getY();
         }
@@ -103,6 +112,11 @@ public final class Slam {
         @Override
         public String name() {
             return "slam";
+        }
+
+        /** The elements this slam carries (test seam). */
+        public ElementHooks.Cast cast() {
+            return cast;
         }
 
         @Override
@@ -167,8 +181,6 @@ public final class Slam {
             player.resetFallDistance();
             level.playSound(null, at.x, at.y, at.z, WakingSounds.SPEAR_SLAM_IMPACT.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
             level.playSound(null, at.x, at.y, at.z, WakingSounds.SPEAR_BURST.get(), SoundSource.PLAYERS, 0.6F, 0.8F);
-            WakingNet.sendSpearFx(level, new SpearFx(SpearFx.SLAM_IMPACT, player.getId(), at, new Vec3(radius, bonus, apexY - landY),
-                    new int[0], new int[] {t}, level.random.nextLong()));
             DamageSource source = SpearSkills.source(level, SpearDamage.VOID_SLAM, player);
             AABB area = new AABB(at, at).inflate(radius + 0.5);
             for (LivingEntity e : SpearSkills.parentsIn(level, player, area)) {
@@ -179,8 +191,9 @@ public final class Slam {
                 if (d > radius) continue;
                 Vec3 centre = e.getBoundingBox().getCenter();
                 Vec3 before = e.getDeltaMovement();
-                float amount = SpearMotion.slamDamage(d, bonus) * SpearTargets.damageScale(e);
-                if (SpearSkills.hurt(e, source, amount)) {
+                float base = SpearMotion.slamDamage(d, bonus) * SpearTargets.damageScale(e);
+                boolean did = SpearSkills.hurt(e, source, ElementHooks.amount(cast, e, role, base));
+                if (did) {
                     hurtCount++;
                     e.setDeltaMovement(before);                                  // hurt() knocked it back its own way; the slam throws it outward, and the bosses are not moved
                     if (role != SpearTargets.Role.BURST_ONLY && e.isAlive()) {
@@ -195,7 +208,13 @@ public final class Slam {
                     }
                     SpearSkills.hitFx(level, centre, Ability.SLAM.accent());
                 }
+                ElementHooks.afterHit(cast, e, role, ElementTable.Site.SLAM, base, did, d);
             }
+            // Sea's band, the allies' Regeneration and Sand's Speed; then the one packet, now that every status the impact landed is known
+            ElementHooks.slamBand(cast, level, at, radius, SpearMotion.slamDamage(radius, bonus));
+            ElementHooks.finish(cast, level, at);
+            WakingNet.sendSpearFx(level, new SpearFx(SpearFx.SLAM_IMPACT, player.getId(), at, new Vec3(radius, bonus, apexY - landY),
+                    cast.ids(), cast.ticks(), level.random.nextLong()), cast.mask());
         }
     }
 }

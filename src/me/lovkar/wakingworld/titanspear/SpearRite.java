@@ -6,6 +6,7 @@ import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.compat.HubInk;
 import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.network.WakingNet;
+import me.lovkar.wakingworld.titanspear.sigil.SigilSessions;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -198,6 +199,11 @@ public final class SpearRite {
         return null;
     }
 
+    /** Whether this player is the giver or the receiver of an open offer (a sigil ritual may not begin then). */
+    public static boolean involves(UUID player) {
+        return offerFrom(player) != null || offerTo(player) != null;
+    }
+
     private static Offer offerTo(UUID receiver) {
         for (Offer o : OFFERS.values()) if (o.receiver.equals(receiver)) return o;
         return null;
@@ -226,7 +232,8 @@ public final class SpearRite {
             ItemEnchantments enchantments = stack.getEnchantments();
             for (var entry : enchantments.entrySet()) levels += entry.getIntValue();
         }
-        return SpearPrice.suggest(WakingConfig.spearPriceBase(), Integer.bitCount(copy.unlocked()), copy.n(), copy.cap(), copy.limited(), levels);
+        return SpearPrice.suggest(WakingConfig.spearPriceBase(), Integer.bitCount(copy.unlocked()), copy.n(), copy.cap(), copy.limited(), levels,
+                Integer.bitCount(copy.sigSocketed()), WakingConfig.sigilPriceStep());
     }
 
     // ---- the checks ----------------------------------------------------------------------------------------------
@@ -266,6 +273,8 @@ public final class SpearRite {
         if (channel) {
             if (giver.distanceToSqr(receiver) > RANGE * RANGE) return FAR;
             if (SpearSkills.any(giver.getUUID()) || giver.isUsingItem() && giver.getUseItem().is(WakingItems.TITAN_SPEAR.get())) return BROKEN;
+            // a sigil ritual at an altar is running for him: the spear is in the middle of being given the lands
+            if (SigilSessions.riteOf(giver.getUUID()) != null) return BROKEN;
         }
         return null;
     }
@@ -277,6 +286,7 @@ public final class SpearRite {
     private static String checkOffer(MinecraftServer server, ServerPlayer giver, ServerPlayer receiver, long now,
                                      TitanSpearLedger.Copy preferred, TitanSpearLedger.Copy[] copyOut) {
         if (!here(giver) || !here(receiver)) return ABSENT;
+        if (SigilSessions.riteOf(giver.getUUID()) != null) return BUSY;
         TitanSpearLedger.Copy mine = null;
         if (preferred != null) {
             mine = preferred;
@@ -445,7 +455,7 @@ public final class SpearRite {
         log(o, "accepted");
         ServerLevel level = giver.serverLevel();
         WakingNet.sendSpearFx(level, new SpearFx(SpearFx.RITE_START, giver.getId(), giver.position(), actor.position(), new int[]{actor.getId()},
-                new int[]{CHANNEL_TICKS}, level.random.nextLong()));
+                new int[]{CHANNEL_TICKS}, level.random.nextLong()), 0);
         level.playSound(null, giver.getX(), giver.getY(), giver.getZ(), WakingSounds.SPEAR_RITE.get(), SoundSource.PLAYERS, 0.8F, 1.0F);
         TitanSpears.note(STARTED);
         giver.displayClientMessage(Component.translatable(STARTED, o.receiverName).withStyle(ChatFormatting.LIGHT_PURPLE), true);
@@ -611,7 +621,7 @@ public final class SpearRite {
     private static void fxEnd(ServerPlayer giver, ServerPlayer receiver, boolean sealed) {
         if (giver == null || receiver == null) return;
         WakingNet.sendSpearFx(receiver.serverLevel(), new SpearFx(SpearFx.RITE_END, giver.getId(), receiver.position(), giver.position(),
-                new int[]{receiver.getId()}, new int[]{sealed ? 1 : 0}, receiver.level().random.nextLong()));
+                new int[]{receiver.getId()}, new int[]{sealed ? 1 : 0}, receiver.level().random.nextLong()), 0);
     }
 
     // ---- events ----------------------------------------------------------------------------------------------------

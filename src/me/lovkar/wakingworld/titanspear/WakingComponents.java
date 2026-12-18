@@ -1,6 +1,7 @@
 package me.lovkar.wakingworld.titanspear;
 
 import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.titanspear.sigil.SpearSigils;
 import com.mojang.serialization.Codec;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
@@ -42,6 +43,15 @@ public final class WakingComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<SpearPower>> TITAN_SPEAR_POWER =
             COMPONENTS.registerComponentType("titan_spear_power",
                     b -> b.persistent(SpearPower.CODEC).networkSynchronized(SpearPower.STREAM_CODEC));
+
+    /**
+     * The ledger's mirror of what the copy carries: the socketed elements and where each is assigned (sigil plan 6). Written only by
+     * {@code TitanSpears.refreshState} (and only on a change) and {@code makeStack}; missing reads {@link SpearSigils#NONE}, so a spear
+     * from before the sigils needs no migration. The server's own checks read the ledger, never this.
+     */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<SpearSigils>> TITAN_SPEAR_SIGILS =
+            COMPONENTS.registerComponentType("titan_spear_sigils",
+                    b -> b.persistent(SpearSigils.CODEC).networkSynchronized(SpearSigils.STREAM_CODEC));
 
     public static void register(IEventBus modBus) {
         COMPONENTS.register(modBus);

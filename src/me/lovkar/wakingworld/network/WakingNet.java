@@ -79,6 +79,63 @@ public final class WakingNet {
         }
     }
 
+    /** Client -> server: begin the binding ritual for element {@code element} (0-5) at the altar the player kneels at. The server checks everything. */
+    public record SigilBegin(int element) implements CustomPacketPayload {
+        public static final Type<SigilBegin> TYPE = new Type<>(id("sigil_begin"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SigilBegin> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, SigilBegin::element, SigilBegin::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Client -> server: put element {@code element} (0-5) on ability {@code ability} (-1: take it off); {@code bump} (-1 none) is the element a full ability gives up. */
+    public record SigilAssign(int element, int ability, int bump) implements CustomPacketPayload {
+        public static final Type<SigilAssign> TYPE = new Type<>(id("sigil_assign"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SigilAssign> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, SigilAssign::element, ByteBufCodecs.VAR_INT, SigilAssign::ability,
+                ByteBufCodecs.VAR_INT, SigilAssign::bump, SigilAssign::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Client -> server: the screen was closed (outside a ritual): the session ends. */
+    public record SigilCancel() implements CustomPacketPayload {
+        public static final Type<SigilCancel> TYPE = new Type<>(id("sigil_cancel"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SigilCancel> CODEC = StreamCodec.unit(new SigilCancel());
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Server -> client, to the holder alone (sigil plan 5.6): the screen's state. {@code mode} is {@link #SIGIL_OPEN}, {@link #SIGIL_REFRESH}
+     * or {@link #SIGIL_CLOSE} (OPEN shows the screen: at the open, after the settle, after a refused Begin and after a broken ritual whose
+     * session goes on; REFRESH updates a screen; CLOSE ends the session); {@code socketed} and {@code assign} are the ledger's (the {@code SpearSigils} bits), {@code unlocked} the
+     * ability mask, {@code calmLeft} the ticks before elements may be moved, {@code altar} the altar he kneels at.
+     */
+    public record SigilState(byte mode, int socketed, int assign, int unlocked, int calmLeft, BlockPos altar) implements CustomPacketPayload {
+        public static final Type<SigilState> TYPE = new Type<>(id("sigil_state"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SigilState> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BYTE, SigilState::mode, ByteBufCodecs.VAR_INT, SigilState::socketed, ByteBufCodecs.VAR_INT, SigilState::assign,
+                ByteBufCodecs.VAR_INT, SigilState::unlocked, ByteBufCodecs.VAR_INT, SigilState::calmLeft,
+                BlockPos.STREAM_CODEC, SigilState::altar, SigilState::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public static final byte SIGIL_OPEN = 0, SIGIL_REFRESH = 1, SIGIL_CLOSE = 2;
+
     /**
      * Server -> client: open the hand-over screen (plan 2 section 9.1 step 2). {@code suggested} is the game's price for this copy;
      * {@code inkAvailable} says whether Ink exists here (without it the price is 0). The receiver's balance is never in it.
@@ -371,6 +428,13 @@ public final class WakingNet {
         registrar.playToServer(Leave.TYPE, Leave.CODEC, WakingNet::handleLeave);
         registrar.playToServer(SetSpearAbility.TYPE, SetSpearAbility.CODEC,
                 (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.titanspear.TitanSpears.setAbility(sp, p.index()); });
+        registrar.playToServer(SigilBegin.TYPE, SigilBegin.CODEC,
+                (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.titanspear.sigil.SigilSessions.begin(sp, p.element()); });
+        registrar.playToServer(SigilAssign.TYPE, SigilAssign.CODEC,
+                (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.titanspear.sigil.SigilSessions.assign(sp, p.element(), p.ability(), p.bump()); });
+        registrar.playToServer(SigilCancel.TYPE, SigilCancel.CODEC,
+                (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.titanspear.sigil.SigilSessions.cancel(sp); });
+        registrar.playToClient(SigilState.TYPE, SigilState.CODEC, (p, ctx) -> WakingWorld.hooks.sigilState(p));
         registrar.playToClient(me.lovkar.wakingworld.titanspear.SpearFx.TYPE, me.lovkar.wakingworld.titanspear.SpearFx.CODEC,
                 (p, ctx) -> WakingWorld.hooks.spearFx(p));
         registrar.playToClient(HandoverOpen.TYPE, HandoverOpen.CODEC,
@@ -425,14 +489,37 @@ public final class WakingNet {
         PacketDistributor.sendToServer(new SetSpearAbility(index));
     }
 
-    /** Server: tells every player within 96 blocks of {@code fx.a()} to play a spear effect (plan 2 section 2.4). */
-    public static void sendSpearFx(net.minecraft.server.level.ServerLevel level, me.lovkar.wakingworld.titanspear.SpearFx fx) {
-        PacketDistributor.sendToPlayersNear(level, null, fx.a().x, fx.a().y, fx.a().z, 96.0, fx);
+    /** Test seam: when not null, every spear effect sent (tagged, as it goes out) is added here; the probes read it. Null in a real game. */
+    public static java.util.List<me.lovkar.wakingworld.titanspear.SpearFx> sentForTest;
+    /** Test seam: when not null, every {@link SigilState} sent to a player is added here (with who it went to). */
+    public static java.util.List<SigilStateSent> stateSentForTest;
+
+    /** A {@link SigilState} and the player it went to, for the probes. */
+    public record SigilStateSent(java.util.UUID to, SigilState state) {
     }
 
-    /** Server: one spear effect for one player only (the holder's own ABORT, plan 2 section 2.4). */
-    public static void sendSpearFxTo(net.minecraft.server.level.ServerPlayer player, me.lovkar.wakingworld.titanspear.SpearFx fx) {
-        PacketDistributor.sendToPlayer(player, fx);
+    /**
+     * Server: tells every player within 96 blocks of {@code fx.a()} to play a spear effect (plan 2 section 2.4). {@code mask} is the
+     * elements of the cast (0 for none): it goes into the top bits of the seed ({@link me.lovkar.wakingworld.titanspear.SpearFx#tag}), so
+     * every send says what element it is, and there is no send without one.
+     */
+    public static void sendSpearFx(net.minecraft.server.level.ServerLevel level, me.lovkar.wakingworld.titanspear.SpearFx fx, int mask) {
+        me.lovkar.wakingworld.titanspear.SpearFx tagged = fx.withSeed(me.lovkar.wakingworld.titanspear.SpearFx.tag(fx.seed(), mask));
+        if (sentForTest != null) sentForTest.add(tagged);
+        PacketDistributor.sendToPlayersNear(level, null, tagged.a().x, tagged.a().y, tagged.a().z, 96.0, tagged);
+    }
+
+    /** Server: one spear effect for one player only (the holder's own ABORT, plan 2 section 2.4), tagged like {@link #sendSpearFx}. */
+    public static void sendSpearFxTo(net.minecraft.server.level.ServerPlayer player, me.lovkar.wakingworld.titanspear.SpearFx fx, int mask) {
+        me.lovkar.wakingworld.titanspear.SpearFx tagged = fx.withSeed(me.lovkar.wakingworld.titanspear.SpearFx.tag(fx.seed(), mask));
+        if (sentForTest != null) sentForTest.add(tagged);
+        PacketDistributor.sendToPlayer(player, tagged);
+    }
+
+    /** Server: the sigil screen's state for the holder alone (sigil plan 5.6). */
+    public static void sendSigilState(net.minecraft.server.level.ServerPlayer player, SigilState state) {
+        if (stateSentForTest != null) stateSentForTest.add(new SigilStateSent(player.getUUID(), state));
+        PacketDistributor.sendToPlayer(player, state);
     }
 
     /** Client: my cosmetics changed on the service. */

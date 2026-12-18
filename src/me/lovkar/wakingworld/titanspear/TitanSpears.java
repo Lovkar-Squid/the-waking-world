@@ -10,6 +10,9 @@ import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.particle.WakingParticles;
+import me.lovkar.wakingworld.titanspear.sigil.Element;
+import me.lovkar.wakingworld.titanspear.sigil.SigilSessions;
+import me.lovkar.wakingworld.titanspear.sigil.SpearSigils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -469,7 +472,7 @@ public final class TitanSpears {
         Component abilities = names.isEmpty() ? Component.literal("-") : joined(names);
         startCeremony(player, CeremonyKind.AWAKEN, AWAKEN_TICKS, accent);
         ServerLevel level = player.serverLevel();
-        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.AWAKEN, player.getId(), player.position(), new Vec3(to, accent, gained), level.random.nextLong()));
+        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.AWAKEN, player.getId(), player.position(), new Vec3(to, accent, gained), level.random.nextLong()), 0);
         player.connection.send(new ClientboundSetTitlesAnimationPacket(10, 60, 20));
         player.connection.send(new ClientboundSetTitleTextPacket(Component.translatable("title.wakingworld.titan_spear.awaken", SpearRules.roman(to))
                 .withStyle(ChatFormatting.LIGHT_PURPLE)));
@@ -503,7 +506,7 @@ public final class TitanSpears {
         double x = holder.getX(), y = holder.getY(), z = holder.getZ();
         level.playSound(null, x, y, z, WakingSounds.SPEAR_CATCH.get(), SoundSource.PLAYERS, 0.9F, 1.0F);
         WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.ARRIVE, holder.getId(), holder.position(), source == null ? holder.position() : source,
-                level.random.nextLong()));
+                level.random.nextLong()), 0);
         level.sendParticles(ParticleTypes.REVERSE_PORTAL, x, y + 1.0, z, 30, 0.4, 0.6, 0.4, 0.05);
         level.sendParticles(WakingParticles.ring(CEREMONY_VIOLET, 1.0f), x, y + 0.1, z, 1, 0, 0, 0, 0);
     }
@@ -583,6 +586,9 @@ public final class TitanSpears {
         stack.set(WakingComponents.TITAN_SPEAR_MARK.get(), c.mark());
         stack.set(WakingComponents.TITAN_SPEAR_STATE.get(), stateOf(stack, server));
         stack.set(WakingComponents.TITAN_SPEAR_POWER.get(), powerOf(stack, server));
+        SpearSigils sigils = c.sigils();
+        if (!sigils.equals(SpearSigils.NONE)) stack.set(WakingComponents.TITAN_SPEAR_SIGILS.get(), sigils);
+        else stack.remove(WakingComponents.TITAN_SPEAR_SIGILS.get());
         return stack;
     }
 
@@ -596,6 +602,7 @@ public final class TitanSpears {
         plain.remove(WakingComponents.TITAN_SPEAR_MARK.get());
         plain.remove(WakingComponents.TITAN_SPEAR_STATE.get());
         plain.remove(WakingComponents.TITAN_SPEAR_POWER.get());
+        plain.remove(WakingComponents.TITAN_SPEAR_SIGILS.get());           // the ledger holds the sigils; a snapshot never does
         plain.setCount(1);
         Tag tag = plain.save(registries);
         return tag instanceof CompoundTag compound ? compound : null;
@@ -668,6 +675,56 @@ public final class TitanSpears {
         if (!power.equals(stack.get(WakingComponents.TITAN_SPEAR_POWER.get()))) {
             stack.set(WakingComponents.TITAN_SPEAR_POWER.get(), power);
         }
+        // the sigils' mirror (sigil plan 6): only written when it differs, and a stack with no copy behind it has none
+        SpearMark mark = stack.get(WakingComponents.TITAN_SPEAR_MARK.get());
+        TitanSpearLedger.Copy copy = mark == null ? null : TitanSpearLedger.get(server).copy(mark.limited(), mark.n());
+        SpearSigils sigils = copy == null ? SpearSigils.NONE : copy.sigils();
+        if (!sigils.equals(stack.getOrDefault(WakingComponents.TITAN_SPEAR_SIGILS.get(), SpearSigils.NONE))) {
+            if (sigils.equals(SpearSigils.NONE)) stack.remove(WakingComponents.TITAN_SPEAR_SIGILS.get());
+            else stack.set(WakingComponents.TITAN_SPEAR_SIGILS.get(), sigils);
+        }
+    }
+
+    // ---- the sigils (sigil plan 4, 5.6, 6) ----------------------------------------------------------------------
+
+    /**
+     * The only writer of a socket bit (sigil plan 5.5): element {@code el} is socketed on the copy for good, the binding goes into its log,
+     * and the ledger is saved at once. Called from the one commit tick of the ritual, which takes the sigil from the inventory right
+     * after. A failed write (an exception from the save) puts the bit and the log back and rethrows, so nothing is consumed on a failure.
+     */
+    public static void socketSigil(MinecraftServer server, TitanSpearLedger.Copy c, Element el, ServerPlayer holder) {
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        SpearSigils before = c.sigils();
+        ledger.setSigils(c, before.socket(el.ordinal()));
+        ledger.logSigil(c, now(server), el.ordinal(), holder == null ? null : holder.getUUID());
+        try {
+            saveNow(server);
+        } catch (RuntimeException e) {
+            ledger.setSigils(c, before);
+            ledger.unlogLastSigil(c);                                            // the log names no binding that did not happen
+            throw e;
+        }
+        WakingWorld.LOGGER.info("titan spear {} carries the sigil of {} now", c.label(), el.land());
+    }
+
+    /**
+     * The one entry point for moving an element: puts element {@code el} on ability {@code ability} (-1: off), with {@code bump} the
+     * element a full ability gives up. Only when the holder is calm (not busy, {@code sigilCalmTicks} since he was hurt or used an
+     * ability). Returns the lang key part of the refusal ({@code restless}, {@code not_socketed}, {@code locked}, {@code element_full}),
+     * or null when it was done; saved at once.
+     */
+    public static String assignSigil(ServerPlayer player, TitanSpearLedger.Copy c, int el, int ability, int bump) {
+        if (SigilSessions.calmLeft(player) > 0) return "restless";
+        SpearSigils.Result r = c.sigils().assign(el, ability, bump, c.unlocked());
+        if (!r.ok()) return r.refusal();
+        if (!r.value().equals(c.sigils())) setSigils(player.server, c, r.value());
+        return null;
+    }
+
+    /** Writes what a copy carries and saves at once, as {@link #setLevel} does. */
+    public static void setSigils(MinecraftServer server, TitanSpearLedger.Copy c, SpearSigils sigils) {
+        TitanSpearLedger.get(server).setSigils(c, sigils);
+        saveNow(server);
     }
 
     // ---- the ability frame (plan 2 section 2.1, 3) -------------------------------------------------------------

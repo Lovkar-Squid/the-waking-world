@@ -1,5 +1,6 @@
 package me.lovkar.wakingworld.titanspear;
 
+import me.lovkar.wakingworld.titanspear.sigil.SpearSigils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -94,6 +95,24 @@ public final class TitanSpearLedger extends SavedData {
     /** How many hand-overs a copy remembers. */
     public static final int TRANSFERS_KEPT = 16;
 
+    /** One sigil bound to a copy (sigil plan 6): when (game time), which element (0-5) and whose spear it was then. */
+    public record SigEntry(long time, int element, UUID holder) {
+        CompoundTag save() {
+            CompoundTag t = new CompoundTag();
+            t.putLong("Time", time);
+            t.putInt("El", element);
+            if (holder != null) t.putUUID("Holder", holder);
+            return t;
+        }
+
+        static SigEntry load(CompoundTag t) {
+            return new SigEntry(t.getLong("Time"), t.getInt("El"), t.hasUUID("Holder") ? t.getUUID("Holder") : null);
+        }
+    }
+
+    /** How many sigil bindings a copy remembers. */
+    public static final int SIG_LOG_KEPT = 16;
+
     /** One copy of the spear, as the ledger knows it. */
     public static final class Copy {
         private final boolean limited;
@@ -138,6 +157,11 @@ public final class TitanSpearLedger extends SavedData {
         private int level = 1;
         /** The unlock mask, one bit per {@link Ability}: the truth the server checks, whatever a stack says. */
         private int unlocked = Ability.maskForLevel(1);
+        /** The elements socketed for good (6 bits) and which ability each is on (18 bits): the truth, whatever a stack's mirror says. */
+        private int sigSocketed;
+        private int sigAssign;
+        /** The last {@link #SIG_LOG_KEPT} bindings, oldest first. */
+        private final List<SigEntry> sigLog = new ArrayList<>();
 
         Copy(boolean limited, int n, int cap, UUID owner, String ownerName, long claimedGameTime, long claimedDay, long token,
              State state, long deliverAfter, UUID holder, String holderName) {
@@ -303,10 +327,46 @@ public final class TitanSpearLedger extends SavedData {
             return unlocked;
         }
 
-        /** Sets the Awakening level (clamped 1-4) and its standard unlock mask. */
+        /** What the copy carries: the socketed elements and where each is assigned. */
+        public SpearSigils sigils() {
+            return new SpearSigils(sigSocketed, sigAssign);
+        }
+
+        /** The socketed mask (6 bits). */
+        public int sigSocketed() {
+            return sigSocketed;
+        }
+
+        /** The assignment (18 bits). */
+        public int sigAssign() {
+            return sigAssign;
+        }
+
+        /** The last bindings, oldest first. */
+        public List<SigEntry> sigLog() {
+            return Collections.unmodifiableList(sigLog);
+        }
+
+        void setSigils(SpearSigils s) {
+            this.sigSocketed = s.socketed();
+            this.sigAssign = s.assign();
+        }
+
+        void logSigil(SigEntry e) {
+            sigLog.add(e);
+            while (sigLog.size() > SIG_LOG_KEPT) sigLog.remove(0);
+        }
+
+        /** Drops assignments the unlock mask no longer allows (an operator lowered the level, or a file was corrupt). */
+        private void sanitizeSigils() {
+            setSigils(sigils().sanitize(unlocked));
+        }
+
+        /** Sets the Awakening level (clamped 1-4) and its standard unlock mask; assignments on abilities now locked are dropped. */
         void setLevel(int level) {
             this.level = Math.max(1, Math.min(Ability.MAX_LEVEL, level));
             this.unlocked = Ability.maskForLevel(this.level);
+            sanitizeSigils();
         }
 
         /** "I/5" or "VII". */
@@ -387,6 +447,9 @@ public final class TitanSpearLedger extends SavedData {
             m.put("lyingSince", lyingSince);
             m.put("transfers", List.copyOf(transfers));
             m.put("lastTransfer", lastTransfer);
+            m.put("sigSocketed", sigSocketed);
+            m.put("sigAssign", sigAssign);
+            m.put("sigLog", List.copyOf(sigLog));
             return m;
         }
 
@@ -430,6 +493,13 @@ public final class TitanSpearLedger extends SavedData {
                 t.put("Transfers", list);
             }
             if (lastTransfer != 0L) t.putLong("LastTransfer", lastTransfer);
+            if (sigSocketed != 0) t.putInt("SigMask", sigSocketed);
+            if (sigAssign != 0) t.putInt("SigAssign", sigAssign);
+            if (!sigLog.isEmpty()) {
+                ListTag list = new ListTag();
+                for (SigEntry x : sigLog) list.add(x.save());
+                t.put("SigLog", list);
+            }
             return t;
         }
 
@@ -473,6 +543,12 @@ public final class TitanSpearLedger extends SavedData {
             for (int i = 0; i < list.size(); i++) c.transfers.add(Transfer.load(list.getCompound(i)));
             while (c.transfers.size() > TRANSFERS_KEPT) c.transfers.remove(0);
             c.lastTransfer = t.getLong("LastTransfer");
+            // sigils (sigil plan 6): tolerant of a file without them (a ledger from before), then brought back to the rules
+            c.setSigils(new SpearSigils(t.getInt("SigMask"), t.getInt("SigAssign")));
+            ListTag sigs = t.getList("SigLog", Tag.TAG_COMPOUND);
+            for (int i = 0; i < sigs.size(); i++) c.sigLog.add(SigEntry.load(sigs.getCompound(i)));
+            while (c.sigLog.size() > SIG_LOG_KEPT) c.sigLog.remove(0);
+            c.sanitizeSigils();
             return c;
         }
     }
@@ -681,6 +757,24 @@ public final class TitanSpearLedger extends SavedData {
     /** An operator (or, later, a Titan win) sets a copy's Awakening level: its unlocks follow. Saved by the caller. */
     public void setLevel(Copy c, int level) {
         c.setLevel(level);
+        setDirty();
+    }
+
+    /** Writes what a copy carries (a socketed element, a move). Saved by the caller. */
+    public void setSigils(Copy c, SpearSigils sigils) {
+        c.setSigils(sigils.sanitize(c.unlocked));
+        setDirty();
+    }
+
+    /** Remembers one binding in the copy's log. Saved by the caller. */
+    public void logSigil(Copy c, long time, int element, UUID holder) {
+        c.logSigil(new SigEntry(time, element, holder));
+        setDirty();
+    }
+
+    /** Takes the last binding out of the copy's log again (a binding whose ledger write failed did not happen). */
+    public void unlogLastSigil(Copy c) {
+        if (!c.sigLog.isEmpty()) c.sigLog.remove(c.sigLog.size() - 1);
         setDirty();
     }
 

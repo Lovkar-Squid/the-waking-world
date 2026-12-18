@@ -53,6 +53,7 @@ public class HeadlessCheck {
         checkSpearPoses();
         checkSpearFeel();
         checkSigilAltar();
+        checkSigils();
         System.out.println("OK");
     }
 
@@ -1628,5 +1629,284 @@ public class HeadlessCheck {
 
     private static void altarExpect(boolean ok, String what) {
         if (!ok) throw new IllegalStateException("sigil altar: " + what);
+    }
+
+    // ---- the sigils and their elements (W10, sigil plan 2-7) ---------------------------------------------------------
+
+    private static void sigExpect(boolean ok, String what) {
+        if (!ok) throw new IllegalStateException("sigils: " + what);
+    }
+
+    /**
+     * The pure part of the sigils: the six elements, the rules of {@code SpearSigils} (10,000 seeded random sequences keep every invariant),
+     * the codecs, the rider caps of {@code ElementTable} (per element 40 % of H, the pair 60 %, a splash 40 %, Chill 2 a cast), the dual
+     * cooldown and the hold immunity arithmetic, the price's sigil term, the size of kinds 11-14 and of the element tag, the ritual's
+     * phase constants, and the data files (damage type, tags, advancement, lang).
+     */
+    private static void checkSigils() {
+        // the elements: the bit order is Rites.LANDS, the colours are Rites.color
+        int[] colours = {0xD8CFC0, 0xB8843C, 0xF2D27A, 0xA6E6FF, 0x62D8C8, 0x8CE664};
+        me.lovkar.wakingworld.titanspear.sigil.Element[] els = me.lovkar.wakingworld.titanspear.sigil.Element.values();
+        sigExpect(els.length == 6 && me.lovkar.wakingworld.titanspear.sigil.Element.COUNT == 6, "not six elements");
+        for (int i = 0; i < 6; i++) {
+            sigExpect(els[i].bit() == 1 << i && els[i].land().equals(me.lovkar.wakingworld.ritual.Rites.LANDS[i]), "element " + i + " is not land " + i);
+            sigExpect(els[i].color() == colours[i] && els[i].color() == me.lovkar.wakingworld.ritual.Rites.color(me.lovkar.wakingworld.ritual.Rites.LANDS[i]), "element " + i + " colour " + Integer.toHexString(els[i].color()));
+            sigExpect(me.lovkar.wakingworld.titanspear.sigil.Element.byIndex(i) == els[i], "byIndex " + i);
+        }
+        sigExpect(me.lovkar.wakingworld.titanspear.sigil.Element.byIndex(-1) == null && me.lovkar.wakingworld.titanspear.sigil.Element.byIndex(6) == null, "byIndex out of range");
+
+        // SpearSigils: the rules
+        me.lovkar.wakingworld.titanspear.sigil.SpearSigils none = me.lovkar.wakingworld.titanspear.sigil.SpearSigils.NONE;
+        int all = 0b11111;
+        var s6 = none;
+        for (int i = 0; i < 6; i++) s6 = s6.socket(i);
+        sigExpect(s6.socketed() == 0x3F && s6.count() == 6 && none.count() == 0 && none.socket(6).equals(none) && none.socket(-1).equals(none), "socket");
+        sigExpect(!none.assign(0, 0, -1, all).ok() && "not_socketed".equals(none.assign(0, 0, -1, all).refusal()), "an unsocketed element was assigned");
+        sigExpect("locked".equals(s6.assign(0, 3, -1, 0b00111).refusal()) && "locked".equals(s6.assign(0, 5, -1, all).refusal()) && "locked".equals(s6.assign(0, -2, -1, all).refusal()), "a locked ability took an element");
+        var a = s6.assign(0, 1, -1, all).value().assign(1, 1, -1, all).value();          // Stone and Earth on the Dash
+        sigExpect(a.maskOn(1) == 0b000011 && a.abilityOf(0) == 1 && a.abilityOf(1) == 1 && a.abilityOf(2) == -1, "two on one ability");
+        var third = a.assign(2, 1, -1, all);
+        sigExpect("element_full".equals(third.refusal()) && third.value().equals(a), "a third element on a full ability, no bump");
+        sigExpect("element_full".equals(a.assign(2, 1, 2, all).refusal()) && "element_full".equals(a.assign(2, 1, 7, all).refusal()), "a bump that is not on the ability");
+        // a swap: Sand (on the Rift) takes the Dash's place for Earth, which goes to the Rift
+        var withSand = a.assign(2, 0, -1, all).value();
+        var swapped = withSand.assign(2, 1, 1, all);
+        sigExpect(swapped.ok() && swapped.value().abilityOf(2) == 1 && swapped.value().abilityOf(1) == 0 && swapped.value().abilityOf(0) == 1
+                && swapped.value().maskOn(1) == 0b000101 && swapped.value().maskOn(0) == 0b000010, "a bump swap: " + swapped);
+        // a bump from an element that has no ability before goes to none
+        var toNone = a.assign(3, 1, 0, all);
+        sigExpect(toNone.ok() && toNone.value().abilityOf(0) == -1 && toNone.value().abilityOf(3) == 1 && toNone.value().maskOn(1) == 0b001010, "a bump with nowhere to go: " + toNone);
+        // a bump on an ability with room is ignored; the same ability again changes nothing; unassign
+        sigExpect(s6.assign(3, 2, 1, all).value().abilityOf(1) == -1 && s6.assign(3, 2, 1, all).value().abilityOf(3) == 2, "a needless bump was used");
+        sigExpect(a.assign(0, 1, -1, all).value().equals(a) && a.assign(0, -1, -1, all).value().abilityOf(0) == -1 && a.assign(5, -1, -1, all).ok(), "same ability, unassign");
+        // the old ability of a swapped element may be locked now: the bumped one goes to none
+        var lockedOld = s6.assign(0, 3, -1, all).value().assign(1, 1, -1, all).value().assign(2, 1, -1, all).value();
+        var viaLock = lockedOld.assign(0, 1, 1, 0b00111);
+        sigExpect(viaLock.ok() && viaLock.value().abilityOf(1) == -1 && viaLock.value().abilityOf(0) == 1, "a swap into a locked ability: " + viaLock);
+        // sanitize: no socket, locked, a third on one ability, a bad slot, extra bits
+        var junk = new me.lovkar.wakingworld.titanspear.sigil.SpearSigils(0b000111, (2) | (2 << 3) | (2 << 6) | (4 << 9) | (6 << 12) | (7 << 15));
+        var clean = junk.sanitize(0b00111);
+        sigExpect(clean.abilityOf(0) == 1 && clean.abilityOf(1) == 1 && clean.abilityOf(2) == -1 && clean.abilityOf(3) == -1 && clean.abilityOf(4) == -1 && clean.abilityOf(5) == -1
+                && clean.socketed() == 0b000111 && clean.valid(0b00111) && !junk.valid(0b00111), "sanitize: " + clean);
+        sigExpect(new me.lovkar.wakingworld.titanspear.sigil.SpearSigils(0xFFFF, -1).socketed() == 0x3F && new me.lovkar.wakingworld.titanspear.sigil.SpearSigils(0, -1).assign() == 0x3FFFF, "the masks are cut to their bits");
+
+        // 10,000 seeded random sequences keep every invariant
+        java.util.Random rnd = new java.util.Random(0x51611L);
+        for (int run = 0; run < 10000; run++) {
+            var v = none;
+            int unlocked = 1 << rnd.nextInt(2) | rnd.nextInt(32);
+            for (int step = 0; step < 24; step++) {
+                int op = rnd.nextInt(5);
+                var before = v;
+                if (op == 0) {
+                    v = v.socket(rnd.nextInt(6));
+                } else if (op == 1) {
+                    unlocked = rnd.nextInt(32);
+                    v = v.sanitize(unlocked);                                              // the operator lowered the level
+                } else {
+                    int el = rnd.nextInt(6), ab = rnd.nextInt(7) - 1, bump = rnd.nextInt(7) - 1;
+                    var r = v.assign(el, ab, bump, unlocked);
+                    if (!r.ok()) sigExpect(r.value().equals(before), "a refused assign changed the value");
+                    else sigExpect(ab == -1 ? r.value().abilityOf(el) == -1 : r.value().abilityOf(el) == ab, "assign did not put the element where asked");
+                    v = r.value();
+                }
+                sigExpect(v.valid(unlocked), "run " + run + " step " + step + ": invariants broken by " + op);
+                int seen = 0;
+                for (int ability = 0; ability < 5; ability++) {
+                    int on = v.maskOn(ability);
+                    sigExpect(Integer.bitCount(on) <= 2 && (on & ~v.socketed()) == 0 && (on == 0 || (unlocked & (1 << ability)) != 0) && (seen & on) == 0, "an ability breaks a rule: " + v);
+                    seen |= on;
+                }
+            }
+        }
+        // sanitize of arbitrary garbage always gives a valid value
+        for (int i = 0; i < 2000; i++) {
+            int unlocked = rnd.nextInt(32);
+            var g = new me.lovkar.wakingworld.titanspear.sigil.SpearSigils(rnd.nextInt(), rnd.nextInt()).sanitize(unlocked);
+            sigExpect(g.valid(unlocked) && g.sanitize(unlocked).equals(g), "sanitize is not idempotent or not valid");
+        }
+        // the codecs round trip (a disk copy, the wire)
+        for (int i = 0; i < 500; i++) {
+            var v = new me.lovkar.wakingworld.titanspear.sigil.SpearSigils(rnd.nextInt(64), rnd.nextInt(1 << 18));
+            var back = me.lovkar.wakingworld.titanspear.sigil.SpearSigils.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE,
+                    me.lovkar.wakingworld.titanspear.sigil.SpearSigils.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, v).getOrThrow()).getOrThrow();
+            sigExpect(back.equals(v), "the codec round trip");
+            io.netty.buffer.ByteBuf buf = io.netty.buffer.Unpooled.buffer();
+            me.lovkar.wakingworld.titanspear.sigil.SpearSigils.STREAM_CODEC.encode(buf, v);
+            sigExpect(me.lovkar.wakingworld.titanspear.sigil.SpearSigils.STREAM_CODEC.decode(buf).equals(v) && buf.readableBytes() == 0 && buf.capacity() > 0, "the stream codec round trip");
+        }
+
+        // the rider rule: per element at most 40 % of H, both together 60 %, a splash 40 %, Chill 2 a cast (one more when Soaked)
+        sigRiders(rnd);
+        // Strain is at most 30 % of a hit, Stone the most; Grove adds none; the Titan's is halved
+        float strainMax = 0F;
+        for (int e = 0; e < 6; e++) strainMax = Math.max(strainMax, me.lovkar.wakingworld.titanspear.sigil.ElementTable.strainShare(e));
+        sigExpect(Math.abs(strainMax - 0.30F) < 1.0E-6 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.strainShare(5) == 0F
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.strainShare(0) == 0.30F && me.lovkar.wakingworld.titanspear.sigil.ElementTable.strainShare(2) == 0.10F
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.TITAN_STRAIN == 0.5F && me.lovkar.wakingworld.titanspear.sigil.ElementTable.TITAN_GAP == 20, "Strain shares");
+        for (me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site site : me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site.values()) {
+            sigExpect(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashShare(site) <= me.lovkar.wakingworld.titanspear.sigil.ElementTable.SPLASH_CAP, "a splash is worth more than 40 % at " + site);
+            // the element power (config 0-3) never lifts a splash past 40 % of its source hit
+            for (double power = 0.0; power <= 3.0 + 1.0E-9; power += 0.25) {
+                float splash = me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashShare(site), 9F, power);
+                sigExpect(splash >= 0F && splash <= 0.40F * 9F + 1.0E-5F, "a splash at power " + power + " is worth " + splash + " of a 9 at " + site);
+            }
+        }
+        sigExpect(Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(0.40F, 9F, 1.0) - 3.6F) < 1.0E-5F
+                && Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(0.30F, 4F, 1.0) - 1.2F) < 1.0E-5F
+                && Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(0.30F, 4F, 3.0) - 1.6F) < 1.0E-5F
+                && Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(0.40F, 9F, 0.5) - 1.8F) < 1.0E-5F
+                && Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(me.lovkar.wakingworld.titanspear.sigil.ElementTable.SLAM_BAND_SHARE, 7F, 1.0) - 2.8F) < 1.0E-5F
+                && Math.abs(me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(me.lovkar.wakingworld.titanspear.sigil.ElementTable.SLAM_BAND_SHARE, 7F, 3.0) - 2.8F) < 1.0E-5F
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.splashAmount(0.40F, 9F, 0.0) == 0F, "the splash amount: 40 % of 9 = 3.6, 30 % of 4 = 1.2 (1.6 at power 3, the cap), half at power 0.5, the Slam band 2.8 of a 7 at any power above 1");
+        // the table's headline numbers (sigil plan 3)
+        sigExpect(me.lovkar.wakingworld.titanspear.sigil.ElementTable.rootSeconds(me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site.RIFT_HIT, 0) == 2.0
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.rootSeconds(me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site.SLAM, 2.0) == 2.5
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.rootSeconds(me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site.SLAM, 5.0) == 1.5
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.chillStacks(me.lovkar.wakingworld.titanspear.sigil.ElementTable.Site.CHAIN, 0) == 2
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.healCap(2) == 2.0F && me.lovkar.wakingworld.titanspear.sigil.ElementTable.healCap(4) == 4.0F
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.crackedSeconds(4) == 6.0 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.regenTicks(0) == 60
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.regenTicks(4) == 80 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.regenTicks(1) == 0, "the table's numbers");
+
+        // the dual cooldown: +2 s for two elements, nothing for none or one (Rift 10, Dash 8, Volley 9, Chain 10, Slam 14)
+        int[] seconds = {8, 6, 7, 8, 12};
+        int[] dual = {10, 8, 9, 10, 14};
+        for (me.lovkar.wakingworld.titanspear.Ability ab : me.lovkar.wakingworld.titanspear.Ability.values()) {
+            int base = seconds[ab.index()] * 20;
+            sigExpect(me.lovkar.wakingworld.titanspear.sigil.ElementTable.dualCooldownTicks(0b000011, base, 2) == dual[ab.index()] * 20
+                    && me.lovkar.wakingworld.titanspear.sigil.ElementTable.dualCooldownTicks(0b100000, base, 2) == base
+                    && me.lovkar.wakingworld.titanspear.sigil.ElementTable.dualCooldownTicks(0, base, 2) == base
+                    && me.lovkar.wakingworld.titanspear.sigil.ElementTable.dualCooldownTicks(0b101000, base, 0) == base, "dual cooldown of " + ab);
+        }
+        // the hold immunity and the soft rules against players
+        sigExpect(me.lovkar.wakingworld.titanspear.sigil.ElementTable.holdImmuneUntil(100, 80) == 180
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.pvpRootTicks(2.0, 0.5) == 20 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.pvpRootTicks(1.0, 0.5) == 10
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.pvpRootTicks(5.0, 1.0) == 20 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.pvpRootTicks(2.0, 0.0) == 0
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.PVP_FREEZE_TICKS == 15 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.FREEZE_TICKS == 30
+                && me.lovkar.wakingworld.titanspear.sigil.ElementTable.BLIND_TICKS == 10 && me.lovkar.wakingworld.titanspear.sigil.ElementTable.BLIND_GAP == 160, "hold immunity and PvP arithmetic");
+
+        // the price's sigil term: 1,280 -> 1,300 with three, 1,760 -> 1,750 with six; the round-2 prices hold
+        sigExpect(me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 5, 5, true, 0, 3, 0.20) == 1300 && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 5, 5, true, 0, 6, 0.20) == 1750
+                && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 5, 5, true, 0, 0, 0.20) == 800 && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 5, 5, true, 0, 6, 0.0) == 800
+                && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 5, 5, true, 0) == 800 && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 5, 1, 5, true, 10) == 3500
+                && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(100000, 5, 1, 5, true, 10, 6, 0.20) == 100000 && me.lovkar.wakingworld.titanspear.SpearPrice.suggest(800, 2, 5, 5, true, 0, 99, 1.0) == 5600,
+                "the sigil term of the price");
+
+        // the wire: kinds 11-14 under 100 bytes, and the element tag
+        int[] big = {1_000_000, 1_000_001, 1_000_002, 1_000_003, 1_000_004};
+        int[] longs = {2_000_000_000, 100, 100, 100, 100};
+        net.minecraft.world.phys.Vec3 far = new net.minecraft.world.phys.Vec3(-29_999_000.5, 319.5, 29_999_000.5);
+        for (byte kind : new byte[]{me.lovkar.wakingworld.titanspear.SpearFx.SOCKET_START, me.lovkar.wakingworld.titanspear.SpearFx.SOCKET_END,
+                me.lovkar.wakingworld.titanspear.SpearFx.ELEMENT_APPLY, me.lovkar.wakingworld.titanspear.SpearFx.SOCKET_ABORT}) {
+            var fx = new me.lovkar.wakingworld.titanspear.SpearFx(kind, 1_000_000, far, far, big, longs, me.lovkar.wakingworld.titanspear.SpearFx.tag(rnd.nextLong(), 63));
+            io.netty.buffer.ByteBuf buf = io.netty.buffer.Unpooled.buffer();
+            me.lovkar.wakingworld.titanspear.SpearFx.CODEC.encode(buf, fx);
+            sigExpect(buf.readableBytes() < 100, "kind " + kind + " is " + buf.readableBytes() + " bytes");
+            var back = me.lovkar.wakingworld.titanspear.SpearFx.CODEC.decode(buf);
+            sigExpect(back.kind() == kind && back.seed() == fx.seed() && java.util.Arrays.equals(back.ids(), big), "kind " + kind + " does not round trip");
+        }
+        sigExpect(me.lovkar.wakingworld.titanspear.SpearFx.SOCKET_START == 11 && me.lovkar.wakingworld.titanspear.SpearFx.SOCKET_END == 12
+                && me.lovkar.wakingworld.titanspear.SpearFx.ELEMENT_APPLY == 13 && me.lovkar.wakingworld.titanspear.SpearFx.SOCKET_ABORT == 14, "the kind numbers");
+        for (int i = 0; i < 2000; i++) {
+            long seed = rnd.nextLong();
+            sigExpect(me.lovkar.wakingworld.titanspear.SpearFx.elementsOf(me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, 0)) == 0
+                    && (me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, 0) & ((1L << 58) - 1)) == (seed & ((1L << 58) - 1))
+                    && me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, 0) >= 0L, "tag with mask 0");
+            int mask = rnd.nextInt(256);
+            long t = me.lovkar.wakingworld.titanspear.SpearFx.tag(seed, mask);
+            sigExpect(me.lovkar.wakingworld.titanspear.SpearFx.elementsOf(t) == (mask & 63) && (t & ((1L << 58) - 1)) == (seed & ((1L << 58) - 1)), "tag with a mask");
+        }
+
+        // the ritual: phase starts in order, the commit twenty ticks before the end, the commit is its own phase
+        sigExpect(0 < me.lovkar.wakingworld.titanspear.sigil.SigilRite.RISE && me.lovkar.wakingworld.titanspear.sigil.SigilRite.RISE < me.lovkar.wakingworld.titanspear.sigil.SigilRite.DRAW
+                && me.lovkar.wakingworld.titanspear.sigil.SigilRite.DRAW < me.lovkar.wakingworld.titanspear.sigil.SigilRite.COMMIT
+                && me.lovkar.wakingworld.titanspear.sigil.SigilRite.COMMIT < me.lovkar.wakingworld.titanspear.sigil.SigilRite.TICKS
+                && me.lovkar.wakingworld.titanspear.sigil.SigilRite.COMMIT == me.lovkar.wakingworld.titanspear.sigil.SigilRite.TICKS - 20
+                && me.lovkar.wakingworld.titanspear.sigil.SigilRite.TICKS == 100 && me.lovkar.wakingworld.titanspear.sigil.SigilRite.RISE == 12
+                && me.lovkar.wakingworld.titanspear.sigil.SigilRite.DRAW == 40 && me.lovkar.wakingworld.titanspear.sigil.SigilRite.COMMIT == 80, "the rite's constants");
+        int[] firstOf = new int[5];
+        java.util.Arrays.fill(firstOf, -1);
+        int lastOrdinal = 0;
+        for (int t = 0; t < me.lovkar.wakingworld.titanspear.sigil.SigilRite.TICKS; t++) {
+            int o = me.lovkar.wakingworld.titanspear.sigil.SigilRite.phaseAt(t).ordinal();
+            sigExpect(o >= lastOrdinal, "the phases go backwards at " + t);
+            lastOrdinal = o;
+            if (firstOf[o] < 0) firstOf[o] = t;
+        }
+        sigExpect(firstOf[0] == 0 && firstOf[1] == 12 && firstOf[2] == 40 && firstOf[3] == 80 && firstOf[4] == 81
+                && me.lovkar.wakingworld.titanspear.sigil.SigilRite.phaseAt(me.lovkar.wakingworld.titanspear.sigil.SigilRite.COMMIT) == me.lovkar.wakingworld.titanspear.sigil.SigilRite.Phase.BIND
+                && me.lovkar.wakingworld.titanspear.sigil.SigilRite.phaseAt(me.lovkar.wakingworld.titanspear.sigil.SigilRite.COMMIT - 1) == me.lovkar.wakingworld.titanspear.sigil.SigilRite.Phase.DRAW, "the phase starts " + java.util.Arrays.toString(firstOf));
+
+        sigilData();
+        System.out.println("sigils: elements, rules (10,000 random runs), codecs, rider caps, dual cooldown, price, wire kinds 11-14, tag, rite phases, data");
+    }
+
+    /** 10,000 seeded random casts against one target: the caps of sigil plan 2, rule 3, and the Chill rule. */
+    private static void sigRiders(java.util.Random rnd) {
+        for (int run = 0; run < 10000; run++) {
+            var tally = new me.lovkar.wakingworld.titanspear.sigil.ElementTable.Tally();
+            boolean soaked = rnd.nextBoolean();
+            int hits = 1 + rnd.nextInt(8);
+            for (int h = 0; h < hits; h++) {
+                float base = 0.5F + rnd.nextFloat() * 20F;
+                var plan = tally.plan(base);
+                var fold = new me.lovkar.wakingworld.titanspear.sigil.ElementTable.Fold();
+                fold.base = base;
+                for (int e = 0; e < 6; e++) if (rnd.nextInt(3) == 0) fold.rider[e] = plan.give(e, rnd.nextFloat() * 0.8F * base);
+                tally.commit(fold);
+                float pair = 0F;
+                for (int e = 0; e < 6; e++) {
+                    sigExpect(tally.paid[e] <= 0.40F * tally.h + 1.0E-3F, "an element paid more than 40 % of H");
+                    pair += tally.paid[e];
+                }
+                sigExpect(pair <= 0.60F * tally.h + 1.0E-3F && Math.abs(pair - tally.pairPaid) < 1.0E-3F, "the elements paid more than 60 % of H together");
+                int given = tally.giveChill(1 + rnd.nextInt(3), soaked);
+                sigExpect(given >= 0 && tally.chill <= (soaked ? 3 : 2), "more than 2 Chill stacks a cast (3 when Soaked)");
+            }
+        }
+        // the plan's own pair: Stone (30 %) and a Shatter (30 %) together are exactly the 60 % cap, then nothing more
+        var t = new me.lovkar.wakingworld.titanspear.sigil.ElementTable.Tally();
+        var p = t.plan(10F);
+        float stone = p.give(0, 3F), shatter = p.give(3, 3F), more = p.give(2, 3F);
+        sigExpect(Math.abs(stone - 3F) < 1.0E-5F && Math.abs(shatter - 3F) < 1.0E-5F && more < 1.0E-5F, "Stone + Ice at the pair cap: " + stone + " " + shatter + " " + more);
+        // one element alone is held at 40 %
+        var q = new me.lovkar.wakingworld.titanspear.sigil.ElementTable.Tally().plan(10F);
+        sigExpect(Math.abs(q.give(1, 9F) - 4F) < 1.0E-5F, "one element above 40 % of H");
+        // Ice alone never freezes in one cast; Sea (Soaked) is the one coupling
+        var c = new me.lovkar.wakingworld.titanspear.sigil.ElementTable.Tally();
+        sigExpect(c.giveChill(2, false) == 2 && c.giveChill(1, false) == 0 && c.chill == 2 && c.chillRoom(true) == 1 && c.giveChill(1, true) == 1 && c.chill == 3, "the Chill rule");
+    }
+
+    /** The data files of the sigils: the damage type, the two tags, the advancement and the lines of the lang file. */
+    private static void sigilData() {
+        java.nio.file.Path data = java.nio.file.Paths.get("resources", "data");
+        java.nio.file.Path assets = java.nio.file.Paths.get("resources", "assets", "wakingworld");
+        try {
+            com.google.gson.JsonObject type = fxJson(data.resolve("wakingworld/damage_type/spear_element.json"));
+            sigExpect("wakingworld.spear_element".equals(type.get("message_id").getAsString()), "the damage type's message id");
+            java.util.function.Function<String, java.util.List<String>> values = f -> {
+                try {
+                    java.util.List<String> out = new java.util.ArrayList<>();
+                    for (com.google.gson.JsonElement e : fxJson(data.resolve(f)).getAsJsonArray("values")) out.add(e.getAsString());
+                    return out;
+                } catch (java.io.IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            sigExpect(values.apply("minecraft/tags/damage_type/bypasses_cooldown.json").equals(java.util.List.of("wakingworld:void_shard")), "bypasses_cooldown is not exactly [void_shard]");
+            sigExpect(values.apply("minecraft/tags/damage_type/no_knockback.json").contains("wakingworld:spear_element")
+                    && !fxJson(data.resolve("minecraft/tags/damage_type/no_knockback.json")).get("replace").getAsBoolean(), "no_knockback does not hold spear_element, or replaces the vanilla tag");
+            com.google.gson.JsonObject adv = fxJson(data.resolve("wakingworld/advancement/titan_spear_sealed.json"));
+            sigExpect("wakingworld:titan_spear".equals(adv.get("parent").getAsString()) && !adv.getAsJsonObject("display").get("announce_to_chat").getAsBoolean()
+                    && "minecraft:impossible".equals(adv.getAsJsonObject("criteria").getAsJsonObject("sealed").get("trigger").getAsString()), "the sealed advancement");
+            com.google.gson.JsonObject lang = fxJson(assets.resolve("lang/en_us.json"));
+            String[] keys = {"hollow", "foreign", "unbound", "busy", "no_sigil", "already_socketed", "element_full", "not_socketed", "locked", "restless",
+                    "rite_active", "disabled", "too_far", "altar_busy", "altar_blocked", "altar_gone"};
+            for (String k : keys) sigExpect(lang.has("chat.wakingworld.titan_spear.sigil." + k), "no lang line for the refusal " + k);
+            for (String k : new String[]{"death.attack.wakingworld.spear_element", "death.attack.wakingworld.spear_element.item", "advancement.wakingworld.titan_spear_sealed.title",
+                    "advancement.wakingworld.titan_spear_sealed.description"}) sigExpect(lang.has(k), "no lang line " + k);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("sigils: " + e, e);
+        }
     }
 }

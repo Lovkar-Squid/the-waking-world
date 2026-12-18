@@ -10,6 +10,8 @@ import me.lovkar.wakingworld.titanspear.SpearMotion;
 import me.lovkar.wakingworld.titanspear.SpearSkills;
 import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
+import me.lovkar.wakingworld.titanspear.sigil.ElementHooks;
+import me.lovkar.wakingworld.titanspear.sigil.ElementTable;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -89,14 +91,25 @@ public final class Dash {
      * (the item writes it onto the stack in hand). Returns the running skill.
      */
     public static Run start(ServerLevel level, ServerPlayer player) {
+        return start(level, player, ElementHooks.resolve(player, player.getMainHandItem(), Ability.DASH));
+    }
+
+    /** {@link #start(ServerLevel, ServerPlayer)} for a use that has already read its elements ({@link ElementHooks#resolve}). */
+    public static Run start(ServerLevel level, ServerPlayer player, ElementHooks.Cast cast) {
         Plan plan = plan(level, player);
         lastPlan = plan;
         long now = TitanSpears.now(level.getServer());
-        Run run = new Run(player, level, now, plan);
+        Run run = new Run(player, level, now, plan, cast);
+        // a Sea splash must not take what the path will hit itself a moment later
+        cast.avoid(e -> {
+            double d = Double.MAX_VALUE;
+            for (AABB box : SpearSkills.hitBoxes(e)) d = Math.min(d, SpearMotion.segmentBoxDistance(plan.start(), plan.end(), box));
+            return d <= SpearMotion.DASH_HIT_RADIUS + 0.5;
+        });
         // t0: the zip at the holder, the tearing behind him at the start point; the effect for everybody near
         level.playSound(null, player.getX(), player.getY(), player.getZ(), WakingSounds.SPEAR_DASH.get(), SoundSource.PLAYERS, 1.0F, 0.95F + level.random.nextFloat() * 0.1F);
         level.playSound(null, plan.start().x, plan.start().y, plan.start().z, WakingSounds.SPEAR_DASH_RIFT.get(), SoundSource.PLAYERS, 0.9F, 1.0F);
-        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.DASH, player.getId(), plan.start(), plan.end(), level.random.nextLong()));
+        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.DASH, player.getId(), plan.start(), plan.end(), level.random.nextLong()), cast.mask());
         SpearSkills.add(run);
         return run;
     }
@@ -106,10 +119,17 @@ public final class Dash {
         private final Plan plan;
         private final Set<UUID> hit = new HashSet<>();
         private boolean snapped;
+        private final ElementHooks.Cast cast;
 
-        Run(ServerPlayer player, ServerLevel level, long t0, Plan plan) {
+        Run(ServerPlayer player, ServerLevel level, long t0, Plan plan, ElementHooks.Cast cast) {
             super(player, level, t0);
             this.plan = plan;
+            this.cast = cast;
+        }
+
+        /** The elements this dash carries (test seam). */
+        public ElementHooks.Cast cast() {
+            return cast;
         }
 
         public Plan plan() {
@@ -159,7 +179,9 @@ public final class Dash {
                 hit.add(e.getUUID());                                            // once, hurt or not: a blocked blow is still the plan passing it
                 Vec3 centre = e.getBoundingBox().getCenter();
                 Vec3 before = e.getDeltaMovement();
-                if (SpearSkills.hurt(e, source, SpearMotion.DASH_DAMAGE * SpearTargets.damageScale(e))) {
+                float base = SpearMotion.DASH_DAMAGE * SpearTargets.damageScale(e);
+                boolean did = SpearSkills.hurt(e, source, ElementHooks.amount(cast, e, role, base));
+                if (did) {
                     // the plan's shove replaces the knockback hurt() gave (as the R1 burst and the snap do); the bosses are only ever damaged
                     e.setDeltaMovement(before);
                     if (role != SpearTargets.Role.BURST_ONLY && e.isAlive()) {
@@ -168,6 +190,7 @@ public final class Dash {
                     }
                     SpearSkills.hitFx(level, centre, Ability.DASH.accent());
                 }
+                ElementHooks.afterHit(cast, e, role, ElementTable.Site.DASH_PATH, base, did, 0.0);
             }
         }
 
@@ -189,7 +212,9 @@ public final class Dash {
                 if (d > SpearMotion.SNAP_RADIUS) continue;
                 Vec3 centre = e.getBoundingBox().getCenter();
                 Vec3 before = e.getDeltaMovement();
-                if (SpearSkills.hurt(e, source, SpearMotion.SNAP_DAMAGE * SpearTargets.damageScale(e))) {
+                float base = SpearMotion.SNAP_DAMAGE * SpearTargets.damageScale(e);
+                boolean did = SpearSkills.hurt(e, source, ElementHooks.amount(cast, e, role, base));
+                if (did) {
                     e.setDeltaMovement(before);                                  // hurt() knocked it outwards; the rift pulls it in, and the bosses are not moved
                     if (role != SpearTargets.Role.BURST_ONLY && e.isAlive()) {
                         Vec3 in = at.subtract(centre);
@@ -197,7 +222,9 @@ public final class Dash {
                     }
                     SpearSkills.hitFx(level, centre, Ability.DASH.accent());
                 }
+                ElementHooks.afterHit(cast, e, role, ElementTable.Site.DASH_SNAP, base, did, 0.0);
             }
+            ElementHooks.finish(cast, level, at);
         }
     }
 }

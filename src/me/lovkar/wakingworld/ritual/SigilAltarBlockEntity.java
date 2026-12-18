@@ -1,5 +1,6 @@
 package me.lovkar.wakingworld.ritual;
 
+import me.lovkar.wakingworld.titanspear.sigil.SigilSessions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
@@ -127,11 +128,15 @@ public class SigilAltarBlockEntity extends BlockEntity {
     @Override
     public void setRemoved() {
         forget();
+        // a block entity removed from a server level (the block broken, the chunk unloading, a probe's removeBlockEntity): its session is over.
+        // SigilSessions.altarGone, not SigilAltars.removed: that one counts block removals only
+        if (level instanceof ServerLevel server) SigilSessions.altarGone(server, worldPosition, false);
         super.setRemoved();
     }
 
     /** NeoForge calls this when the chunk unloads (an extension method of BlockEntity, not in the vanilla jar the build compiles against). */
     public void onChunkUnloaded() {
         forget();
+        if (level instanceof ServerLevel server) SigilSessions.altarGone(server, worldPosition, false);
     }
 }

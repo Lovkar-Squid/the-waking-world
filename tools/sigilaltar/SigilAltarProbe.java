@@ -271,9 +271,12 @@ public class SigilAltarProbe {
             final ItemStack stack = stacks[i];
             final ItemStack before = stack.copy();
             SigilAltars.lastLineForTest = null;
+            a.setItemInHand(InteractionHand.MAIN_HAND, stack);          // the sessions read the main hand, as the game's own click has the stack in it
             final ItemInteractionResult direct = state.useItemOn(stack, level, a, InteractionHand.MAIN_HAND, hit());
             check("a non-sneaking click with " + labels[i] + " is consumed (the block's own answer)", direct.consumesAction() && direct != ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION, String.valueOf(direct));
-            check("... and the altar answers idle", "block.wakingworld.sigil_altar.idle".equals(SigilAltars.lastLineForTest), String.valueOf(SigilAltars.lastLineForTest));
+            // a spear opens a session (W10): this one is unmarked, so on the dedicated rig it is hollow and the answer is its refusal; the click is still consumed
+            final String want = i == 0 ? "chat.wakingworld.titan_spear.sigil.hollow" : "block.wakingworld.sigil_altar.idle";
+            check("... and the altar answers " + (i == 0 ? "hollow (an unmarked spear)" : "idle"), want.equals(SigilAltars.lastLineForTest), String.valueOf(SigilAltars.lastLineForTest));
             check("... and leaves " + labels[i] + " as it was (readyAt and every component)", ItemStack.matches(before, stack) && !a.isUsingItem(),
                     "using " + a.isUsingItem() + ", ready " + stack.get(WakingComponents.TITAN_SPEAR_READY.get()));
             // the server's whole path: the game mode asks the block first and a consumed click never reaches the item's use
