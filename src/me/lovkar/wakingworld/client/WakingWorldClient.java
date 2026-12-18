@@ -225,6 +225,9 @@ public final class WakingWorldClient {
         NeoForge.EVENT_BUS.addListener(LetterVoicePlayer::clientTick);
         NeoForge.EVENT_BUS.addListener(LandMap::clientTick);
         NeoForge.EVENT_BUS.addListener(LandMap::onLeave);
+        // a world left without unloading its chunks one by one leaves no stale kneeler in the Sigil Altar's client index
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) ->
+                me.lovkar.wakingworld.ritual.SigilAltarBlockEntity.clearClientIndex());
         NeoForge.EVENT_BUS.addListener(LandCard::clientTick);
         NeoForge.EVENT_BUS.addListener(LandCard::render);
         NeoForge.EVENT_BUS.addListener(RedSky::clientTick);          // the blood moon, not a perk
