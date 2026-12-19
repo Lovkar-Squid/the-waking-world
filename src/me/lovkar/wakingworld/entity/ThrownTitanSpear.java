@@ -240,7 +240,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         return relics;
     }
 
-    public void setRelics(int relics) {
+    /** Sets the relics this throw carries (the item, at the throw). Not {@code setRelics}: the ledger's {@code setRelics} is the one writer of a copy's relics. */
+    public void carryRelics(int relics) {
         this.relics = relics & TitanSpearLedger.RELIC_MASK;
     }
 

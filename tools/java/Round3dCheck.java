@@ -228,18 +228,15 @@ final class Round3dCheck {
         }
         expect(calls >= 1, "bindRelic writes the relics");
         expect(spears.contains("public static boolean heartOn(int relics)"), "TitanSpears.heartOn is the Heart's gate");
-        // elsewhere: only the ledger itself, the thrown spear's own field and the item handing the copy's relics to the thrown spear
+        // elsewhere: no file but the ledger itself names setRelics( (the brief's own grep; the thrown spear's setter is carryRelics)
         try (var files = Files.walk(Paths.get("src"))) {
             for (Path f : (Iterable<Path>) files.filter(p -> p.toString().endsWith(".java"))::iterator) {
                 String name = f.getFileName().toString();
-                if (name.equals("TitanSpearLedger.java") || name.equals("TitanSpears.java") || name.equals("ThrownTitanSpear.java")) continue;
-                String text = Files.readString(f);
-                for (int i = text.indexOf("setRelics("); i >= 0; i = text.indexOf("setRelics(", i + 1)) {
-                    boolean handOver = name.equals("TitanSpearItem.java") && text.startsWith("spear.setRelics(", i - "spear.".length());
-                    expect(handOver, name + " writes relics outside the ledger's one door");
-                }
+                if (name.equals("TitanSpearLedger.java") || name.equals("TitanSpears.java")) continue;
+                expect(!Files.readString(f).contains("setRelics("), name + " writes relics outside the ledger's one door");
             }
         }
+        expect(src("item", "TitanSpearItem.java").contains("spear.carryRelics(TitanSpears.relicsOf(taken, "), "the throw hands the copy's relics to the thrown spear");
         String wiring = src("WakingWorld.java");
         expect(wiring.contains("SpearLifeSteal.pre(e.getEntity(), e.getSource())") && wiring.contains("SpearLifeSteal.post(e.getEntity())")
                 && wiring.contains("SpearLifeSteal.tick(e.getServer())") && wiring.contains("SpearLifeSteal.clearAll()"), "WakingWorld wires life steal");

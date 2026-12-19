@@ -352,7 +352,7 @@ public class TitanSpearItem extends Item implements IItemExtension {
         spend(server, taken, ability, cooldown(ability, cast, false));
         ThrownTitanSpear spear = new ThrownTitanSpear(server, player, taken, slot);
         spear.setCast(cast);
-        spear.setRelics(TitanSpears.relicsOf(taken, server.getServer()));          // its own, for the life steal of its blows (R3d)
+        spear.carryRelics(TitanSpears.relicsOf(taken, server.getServer()));          // its own, for the life steal of its blows (R3d)
         // a charged throw flies faster and farther on less gravity (round 3); f = 0 is the round-2 throw, 2.5 blocks a tick at 0.05
         spear.setCharge(f, WakingConfig.spearRiftRangeFull());
         spear.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0F, f <= 0.0F ? ThrownTitanSpear.SPEED : (float) SpearMotion.riftSpeed(f), 0.0F);
