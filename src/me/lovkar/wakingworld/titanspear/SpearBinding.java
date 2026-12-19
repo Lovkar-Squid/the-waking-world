@@ -236,6 +236,9 @@ public final class SpearBinding {
                         e.blockPosition().toShortString(), now - live.lastTick);
                 if (holder != null && holder.isAlive() && !holder.hasDisconnected() && !holder.isRemoved()) TitanSpears.remint(server, c, stack);
                 else SpearGuard.parkInFlight(level, e, stack);
+            } else {
+                WakingWorld.LOGGER.info("a titan spear no longer bound in the ledger froze in the air at {} ({} ticks unseen): it is dropped",
+                        e.blockPosition().toShortString(), now - live.lastTick);
             }
             e.discard();
             recovered++;

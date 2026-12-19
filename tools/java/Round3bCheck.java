@@ -307,6 +307,10 @@ final class Round3bCheck {
         // the pose's beat lasts the dash and 6 ticks
         expect(SpearPoses.dashTicks(0) == 5 && SpearPoses.dashTicks(10) == 10 && SpearPoses.end(SpearPoses.Beat.DASH, 10, -1, -1, -1) == 16.0F
                 && SpearPoses.end(SpearPoses.Beat.DASH, 0, -1, -1, -1) == 11.0F, "the dash beat lasts dashTicks + 6");
+        // the dash's hit flash lasts the whole sweep and 2 ticks more: round 2's ticks 0-7 at the minimum charge, 0-12 at full
+        expect(me.lovkar.wakingworld.client.fx.effects.DashFx.hitWindow(SpearMotion.DASH_TICKS) == 7 && me.lovkar.wakingworld.client.fx.effects.DashFx.hitWindow(0) == 7
+                && me.lovkar.wakingworld.client.fx.effects.DashFx.hitWindow(SpearMotion.dashTicks(SpearMotion.dashRange(1.0F, 40.0), SpearMotion.dashSpeed(1.0F))) == 12,
+                "the dash's hit flash window is dashTicks + 2, at least 7");
         // the wheel's reach
         int[] dash = WheelMath.reach(Ability.DASH, 40.0, 64.0, 60.0, 150.0), chain = WheelMath.reach(Ability.CHAIN, 40.0, 64.0, 60.0, 150.0);
         int[] volley = WheelMath.reach(Ability.VOLLEY, 40.0, 64.0, 60.0, 150.0), rift = WheelMath.reach(Ability.RIFT, 40.0, 64.0, 60.0, 150.0);

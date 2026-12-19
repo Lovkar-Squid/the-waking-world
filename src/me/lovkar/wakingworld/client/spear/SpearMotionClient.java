@@ -151,7 +151,7 @@ public final class SpearMotionClient {
         tick = 0;
         fov = true;
         fovTick = 0;
-        SpearFxClient.dash(start, start.add(direction.scale(blocks)), me.getRandom().nextLong(), true, Math.max(0.0F, (float) ((speed - SpearMotion.DASH_SPEED) / (SpearMotion.DASH_SPEED_FULL - SpearMotion.DASH_SPEED))));
+        SpearFxClient.dash(start, start.add(direction.scale(blocks)), me.getRandom().nextLong(), true, Math.max(0.0F, (float) ((speed - SpearMotion.DASH_SPEED) / (SpearMotion.DASH_SPEED_FULL - SpearMotion.DASH_SPEED))), ticks);
     }
 
     /** The dash's ticks as the local player planned them (0 before any), for his arm's beat. */
