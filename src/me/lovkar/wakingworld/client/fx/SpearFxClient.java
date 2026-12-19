@@ -24,6 +24,7 @@ import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
@@ -102,6 +103,7 @@ public final class SpearFxClient {
             case SpearFx.ARRIVE -> add(new ArriveFx(fx), preview);
             case SpearFx.RITE_START -> rite(fx, preview);
             case SpearFx.RITE_END -> riteEnd(fx, preview);
+            case SpearFx.SOUL -> add(new SoulPlaceholder(fx), preview || isLocal(fx.entityId()));
             default -> {
                 // ABORT: the motion takes the prediction back (cancelDash / cancelSlam)
             }
@@ -242,6 +244,83 @@ public final class SpearFxClient {
     static RiftFx previewRift(long seed, Vec3 target, Vec3 from) {
         RiftFx fx = RiftFx.preview(seed, target, from);
         return add(fx, true) ? fx : null;
+    }
+
+    // ---- life steal (round 3 plan 3.8): a placeholder until the look chunk draws the souls -----------------------------------
+
+    /**
+     * {@code SOUL}: for each drawn victim one lilac mote (a kill's 1.4 times the size) flies from the victim (else the packet's {@code b}) to
+     * the holder's eyes (else {@code a}) over {@link #FLIGHT} ticks on a smoothstep with a 0.6-block arc, three fading motes behind it at the
+     * particle budget. A placeholder look, the heal lands when the motes arrive ({@code SpearLifeSteal.DELAY}).
+     */
+    private static final class SoulPlaceholder extends Fx {
+        private static final int FLIGHT = 12, TRAIL = 3;
+        private static final double ARC = 0.6, HALF = 0.15, KILL = 1.4;
+        private static final net.minecraft.resources.ResourceLocation GLOW = SpearRenderTypes.glow("fx/spear/glow_soft");
+
+        private final int holderId;
+        private final int[] kills;
+        private final Vec3[] from;
+        private Vec3 to;
+        private final int trail;
+
+        SoulPlaceholder(SpearFx fx) {
+            this.holderId = fx.entityId();
+            int n = Math.min(fx.ids().length, SpearFx.MAX_LIST);
+            this.kills = new int[n];
+            this.from = new Vec3[n];
+            for (int i = 0; i < n; i++) {
+                Entity victim = entity(fx.ids()[i]);
+                from[i] = victim != null ? victim.getBoundingBox().getCenter() : fx.b();
+                kills[i] = i < fx.ticks().length ? fx.ticks()[i] : 0;
+            }
+            this.to = fx.a();
+            this.trail = budget(TRAIL);
+        }
+
+        @Override
+        public boolean tick() {
+            Entity holder = entity(holderId);
+            if (holder != null) to = holder.getEyePosition().subtract(0.0, 0.3, 0.0);
+            age++;
+            return age <= FLIGHT + TRAIL;
+        }
+
+        private Vec3 at(int i, float t) {
+            float u = Mth.clamp(t / FLIGHT, 0.0F, 1.0F);
+            double s = u * u * (3.0 - 2.0 * u);
+            Vec3 p = from[i].add(to.subtract(from[i]).scale(s));
+            return p.add(0.0, ARC * Math.sin(Math.PI * s), 0.0);
+        }
+
+        @Override
+        public void render(FxRenderer.Draw draw) {
+            float t = age + draw.partialTick;
+            for (int i = 0; i < from.length; i++) {
+                double size = HALF * (kills[i] != 0 ? KILL : 1.0);
+                for (int j = 0; j <= trail; j++) {
+                    float tj = t - j * 1.2F;
+                    if (tj < 0.0F || tj > FLIGHT) continue;
+                    Vec3 p = at(i, tj);
+                    float alpha = (1.0F - j / (float) (trail + 1)) * (tj > FLIGHT - 2 ? (FLIGHT - tj) / 2.0F : 1.0F);
+                    draw.billboard(FxRenderer.ADDITIVE, GLOW, p.x, p.y, p.z, size * (1.0 - 0.2 * j), 0.0F, 0.0F, 0.0F, 1.0F, 1.0F, LILAC, alpha);
+                    // the head's white core: the brief's lilac and white
+                    if (j == 0) draw.billboard(FxRenderer.ADDITIVE, GLOW, p.x, p.y, p.z, size * 0.45, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F, WHITE, alpha);
+                }
+            }
+        }
+
+        @Override
+        public Vec3 centre() {
+            return to;
+        }
+
+        @Override
+        public double radius() {
+            double r = 2.0;
+            for (Vec3 f : from) r = Math.max(r, f.distanceTo(to) + 1.0);
+            return r;
+        }
     }
 
     // ---- the engine's rules ----------------------------------------------------------------------------------------

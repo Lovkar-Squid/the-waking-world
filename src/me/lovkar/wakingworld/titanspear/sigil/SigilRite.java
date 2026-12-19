@@ -1,10 +1,12 @@
 package me.lovkar.wakingworld.titanspear.sigil;
 
+import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import net.minecraft.world.phys.Vec3;
 
 /**
  * The binding ritual at the Sigil Altar (sigil plan 5.4): its length and its phases, as constants the server's commit and the client's
- * timeline both read, and the state of one running rite. It imports only vanilla classes; the sessions ({@link SigilSessions}) run it.
+ * timeline both read, and the state of one running rite. It imports only vanilla classes and the ledger's relic bits (compile-time
+ * constants); the sessions ({@link SigilSessions}) run it. Round 3 binds the two relics with the same rite (plan 3.7).
  *
  * <p>The length is the owner's 5 seconds and is not in the config. The sigil stays in the holder's inventory until {@link #COMMIT},
  * when the ledger write and the consuming happen in one tick; from then to {@link #TICKS} the rite is only settling.</p>
@@ -37,20 +39,44 @@ public final class SigilRite {
         return t == COMMIT ? Phase.BIND : Phase.SETTLE;
     }
 
-    /** One running rite: which element, where the holder stood at the Begin, and how many ticks it has run. */
+    /**
+     * What a rite can bind, as one index (round 3 plan 3.7): 0 to 5 the six elements in {@code Rites.LANDS} order, 6 the Void Sigil and
+     * 7 the Heart of the End, the same numbers the ledger's sigil log keeps.
+     */
+    public static final int OFFERINGS = 8;
+    /** The first relic offering: 6 the Void Sigil, 7 the Heart of the End. */
+    public static final int FIRST_RELIC = 6;
+
+    /** The ledger's relic bit of an offering: {@code RELIC_VOID} for 6, {@code RELIC_HEART} for 7, 0 for an element or anything else. */
+    public static int relicBit(int offering) {
+        return offering == FIRST_RELIC ? TitanSpearLedger.RELIC_VOID : offering == FIRST_RELIC + 1 ? TitanSpearLedger.RELIC_HEART : 0;
+    }
+
+    /** One running rite: what it binds (an element or a relic), where the holder stood at the Begin, and how many ticks it has run. */
     public static final class State {
-        private final int element;
+        private final int offering;
         private final Vec3 start;
         private int age;
         private boolean committed;
 
-        public State(int element, Vec3 start) {
-            this.element = element;
+        public State(int offering, Vec3 start) {
+            this.offering = offering;
             this.start = start;
         }
 
-        public int element() {
-            return element;
+        /** What it binds: 0 to 5 an element, 6 the Void Sigil, 7 the Heart of the End ({@link #OFFERINGS}). */
+        public int offering() {
+            return offering;
+        }
+
+        /** True for a relic's rite (the Void Sigil or the Heart), false for an element's. */
+        public boolean isRelic() {
+            return offering >= FIRST_RELIC;
+        }
+
+        /** The ledger's relic bit this rite binds; 0 for an element's rite. */
+        public int relicBit() {
+            return SigilRite.relicBit(offering);
         }
 
         public Vec3 start() {

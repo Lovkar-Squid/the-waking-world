@@ -83,13 +83,44 @@ public final class SpearSkills {
         return n;
     }
 
-    /** Drops everything running for this player. */
+    /** Drops everything running for this player, and the relics of his last cast. */
     public static void clear(UUID id) {
         RUNNING.remove(id);
+        RELIC_NOTES.remove(id);
     }
 
     public static void clearAll() {
         RUNNING.clear();
+        RELIC_NOTES.clear();
+    }
+
+    // ---- the relics of a holder's last cast (round 3 plan 3.7) ---------------------------------------------------------
+
+    /**
+     * Ticks the relics of a holder's last cast stay his after the note when nothing of his runs any more: a shard still flying or a splash
+     * that lands a moment after its skill ended. While any skill of his runs they stay without a limit.
+     */
+    public static final int RELIC_MEMORY = 60;
+    /** Per holder: the relics his last cast carried and the game time it was noted. */
+    private static final Map<UUID, long[]> RELIC_NOTES = new HashMap<>();
+
+    /**
+     * Notes the relics of the cast {@code holder} is making (every cast notes, 0 included, so a later cast with another spear replaces it).
+     * Life steal reads it back for the blows of his abilities, whose damage source names only him ({@link #relicsFor}).
+     */
+    public static void noteCast(ServerPlayer holder, int relics) {
+        RELIC_NOTES.put(holder.getUUID(), new long[]{relics, TitanSpears.now(holder.server)});
+    }
+
+    /**
+     * The relics of {@code holder}'s last cast while it can still be hurting something: while any skill of his runs, or up to
+     * {@link #RELIC_MEMORY} ticks after the note; else 0.
+     */
+    public static int relicsFor(ServerPlayer holder) {
+        long[] n = RELIC_NOTES.get(holder.getUUID());
+        if (n == null) return 0;
+        boolean live = any(holder.getUUID()) || TitanSpears.now(holder.server) - n[1] <= RELIC_MEMORY;
+        return live ? (int) n[0] : 0;
     }
 
     private static boolean gone(Skill s) {

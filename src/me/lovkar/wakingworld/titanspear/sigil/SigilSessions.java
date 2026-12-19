@@ -18,6 +18,7 @@ import me.lovkar.wakingworld.titanspear.skill.Slam;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -297,9 +298,22 @@ public final class SigilSessions {
      * spear, the switch, the altar, the distance) gets the {@code close} of {@link #end} instead; a dropped value answers nothing.
      */
     public static String begin(ServerPlayer p, int el) {
-        String why = tryBegin(p, el);
+        return answered(p, tryBegin(p, el));
+    }
+
+    /**
+     * {@code RelicBegin} (round 3 plan 3.7): the holder asks to bind relic {@code relic} (0 the Void Sigil, 1 the Heart of the End) with the
+     * same rite, the same guards and the same answers as {@link #begin}; a relic he does not carry is {@code no_relic}. Returns the refusal
+     * key, {@link #BAD}, or null (the rite started).
+     */
+    public static String beginRelic(ServerPlayer p, int relic) {
+        return answered(p, tryBeginRelic(p, relic));
+    }
+
+    /** A Begin's answer: a refusal that leaves the session as it was sends {@code SigilState(open)} again, so the screen comes back. */
+    private static String answered(ServerPlayer p, String why) {
         boolean stays = why != null && switch (why) {
-            case "busy", "already_socketed", "no_sigil", "restless", "altar_blocked", "rite_active" -> true;
+            case "busy", "already_socketed", "no_sigil", "no_relic", "restless", "altar_blocked", "rite_active" -> true;
             default -> false;
         };
         Session s = stays ? SESSIONS.get(p.getUUID()) : null;
@@ -310,6 +324,21 @@ public final class SigilSessions {
 
     private static String tryBegin(ServerPlayer p, int el) {
         if (el < 0 || el >= Element.COUNT) return BAD;
+        return tryOffer(p, el);
+    }
+
+    /** {@link #beginRelic} without the answer: the refusal key, {@link #BAD} for a relic outside 0..1, or null (the rite started). */
+    static String tryBeginRelic(ServerPlayer p, int relic) {
+        if (relic < 0 || relic > 1) return BAD;
+        return tryOffer(p, SigilRite.FIRST_RELIC + relic);
+    }
+
+    /**
+     * The Begin of either kind of rite: {@code offering} 0 to 5 an element's sigil, 6 or 7 a relic ({@link SigilRite#OFFERINGS}). The guards
+     * come in the same order for both; only what counts as bound and what is carried differ.
+     */
+    private static String tryOffer(ServerPlayer p, int offering) {
+        boolean relic = offering >= SigilRite.FIRST_RELIC;
         Gated g = gate(p, BEGIN);
         if (g.refusal() != null) return refused(p, g.refusal());
         MinecraftServer server = p.server;
@@ -319,19 +348,35 @@ public final class SigilSessions {
         if (s == null || level == null || s.token != copy.token() || altarProblem(level, s, true) != null) return refused(p, "altar_gone");
         if (p.distanceToSqr(Vec3.atCenterOf(s.altar)) > square(reach())) return refused(p, "too_far");
         if (s.rite != null || SpearRite.involves(p.getUUID())) return refused(p, "rite_active");
-        Element element = Element.byIndex(el);
-        if (copy.sigils().has(element)) return refused(p, "already_socketed");
-        if (findSigil(p, element) == null) return refused(p, "no_sigil");
+        if (relic) {
+            int r = offering - SigilRite.FIRST_RELIC;
+            if ((copy.relics() & SigilRite.relicBit(offering)) != 0) return refused(p, "already_socketed");
+            if (findRelic(p, r) == null) {
+                SigilAltars.say(p, "no_relic", relicName(r));
+                return "no_relic";
+            }
+        } else {
+            Element element = Element.byIndex(offering);
+            if (copy.sigils().has(element)) return refused(p, "already_socketed");
+            if (findSigil(p, element) == null) return refused(p, "no_sigil");
+        }
         if (!p.onGround() || calmLeft(p) > 0) return refused(p, "restless");
         if (blockedAbove(level, s.altar)) return refused(p, "altar_blocked");
         Long until = ABORT_UNTIL.get(p.getUUID());
         if (until != null && TitanSpears.now(server) < until) return refused(p, "rite_active");
-        s.rite = new SigilRite.State(el, p.position());
+        s.rite = new SigilRite.State(offering, p.position());
         Vec3 top = top(s.altar);
-        WakingNet.sendSpearFx(level, new SpearFx(SpearFx.SOCKET_START, p.getId(), top, p.position(), new int[]{el, copy.sigSocketed()},
-                new int[]{SigilRite.TICKS}, level.random.nextLong()), 1 << el);
+        // an element's rite carries its element in the mask (its colour on every client); a relic's carries none and says what it is in ids[0]
+        int[] ids = relic ? new int[]{offering, copy.sigSocketed(), copy.relics()} : new int[]{offering, copy.sigSocketed()};
+        WakingNet.sendSpearFx(level, new SpearFx(SpearFx.SOCKET_START, p.getId(), top, p.position(), ids,
+                new int[]{SigilRite.TICKS}, level.random.nextLong()), relic ? 0 : 1 << offering);
         sendState(p, WakingNet.SIGIL_REFRESH, copy, s.altar);
         return null;
+    }
+
+    /** A relic's name for a line (0 the Void Sigil, 1 the Heart of the End), the altar screen's own words. */
+    private static Component relicName(int relic) {
+        return Component.translatable(relic == 0 ? "gui.wakingworld.sigil_altar.relic.void" : "gui.wakingworld.sigil_altar.relic.heart");
     }
 
     /** The altar's top centre: where the ritual's effects are centred. */
@@ -355,6 +400,18 @@ public final class SigilSessions {
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack s = inv.getItem(i);
             if (!s.isEmpty() && s.is(sigil)) return s;
+        }
+        return null;
+    }
+
+    /** The first stack of relic {@code relic} (0 the Void Sigil, 1 the Heart of the End) in the inventory or the off-hand, as {@link #findSigil}. */
+    private static ItemStack findRelic(ServerPlayer p, int relic) {
+        Item item = relic == 0 ? WakingItems.VOID_SIGIL.get() : relic == 1 ? WakingItems.HEART_OF_THE_END.get() : null;
+        if (item == null) return null;
+        Inventory inv = p.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack s = inv.getItem(i);
+            if (!s.isEmpty() && s.is(item)) return s;
         }
         return null;
     }
@@ -451,9 +508,15 @@ public final class SigilSessions {
         ABORT_UNTIL.put(s.player, now + SigilRite.ABORT_GAP);
         if (level == null) return;
         ServerPlayer p = TitanSpears.playerOf(server, s.player);
-        int el = s.rite.element();
+        int offering = s.rite.offering();
+        if (s.rite.isRelic()) {
+            TitanSpearLedger.Copy c = p == null ? null : copyOf(p, s);
+            WakingNet.sendSpearFx(level, new SpearFx(SpearFx.SOCKET_ABORT, p == null ? -1 : p.getId(), top(s.altar), p == null ? top(s.altar) : p.position(),
+                    new int[]{offering, c == null ? 0 : c.sigSocketed(), c == null ? 0 : c.relics()}, new int[0], level.random.nextLong()), 0);
+            return;
+        }
         WakingNet.sendSpearFx(level, new SpearFx(SpearFx.SOCKET_ABORT, p == null ? -1 : p.getId(), top(s.altar), p == null ? top(s.altar) : p.position(),
-                new int[]{el}, new int[0], level.random.nextLong()), 1 << el);
+                new int[]{offering}, new int[0], level.random.nextLong()), 1 << offering);
     }
 
     /**
@@ -529,7 +592,8 @@ public final class SigilSessions {
         if (p.position().distanceTo(r.start()) > WakingConfig.sigilRiteMaxMove()) return true;
         if (!p.onGround() || Slam.inWater(level, p) || Slam.inLava(level, p)) return true;
         if (busy(p, hand)) return true;
-        Element el = Element.byIndex(r.element());
+        if (r.isRelic()) return findRelic(p, r.offering() - SigilRite.FIRST_RELIC) == null;
+        Element el = Element.byIndex(r.offering());
         return el == null || findSigil(p, el) == null;
     }
 
@@ -540,7 +604,11 @@ public final class SigilSessions {
     private static void commit(Session s, ServerPlayer p, ServerLevel level, TitanSpearLedger.Copy copy, ItemStack hand) {
         MinecraftServer server = p.server;
         SigilRite.State r = s.rite;
-        Element el = Element.byIndex(r.element());
+        if (r.isRelic()) {
+            commitRelic(s, p, level, copy, hand);
+            return;
+        }
+        Element el = Element.byIndex(r.offering());
         ItemStack sigil = el == null ? null : findSigil(p, el);
         if (sigil == null || copy.sigils().has(el) || blockedAbove(level, s.altar)) {
             abortRite(s, p, server);
@@ -563,6 +631,41 @@ public final class SigilSessions {
         TitanSpears.refreshState(hand, server);
         WakingNet.sendSpearFx(level, new SpearFx(SpearFx.SOCKET_END, p.getId(), top(s.altar), p.position(), new int[]{el.ordinal(), copy.sigSocketed()},
                 new int[0], level.random.nextLong()), 1 << el.ordinal());
+        sendState(p, WakingNet.SIGIL_REFRESH, copy, s.altar);
+        award(p);
+    }
+
+    /**
+     * A relic's commit (round 3 plan 3.7), in the same one tick and the same order as an element's: the relic found again, not bound yet and
+     * the altar clear (else an abort); the ledger written and saved ({@link TitanSpears#bindRelic}: a failed write consumes nothing); one
+     * relic taken and the players saved; then the effect (no element mask: {@code ids[0]} says which relic) and the screen state.
+     */
+    private static void commitRelic(Session s, ServerPlayer p, ServerLevel level, TitanSpearLedger.Copy copy, ItemStack hand) {
+        MinecraftServer server = p.server;
+        SigilRite.State r = s.rite;
+        int relic = r.offering() - SigilRite.FIRST_RELIC;
+        ItemStack item = findRelic(p, relic);
+        if (item == null || (copy.relics() & r.relicBit()) != 0 || blockedAbove(level, s.altar)) {
+            abortRite(s, p, server);
+            return;
+        }
+        try {
+            TitanSpears.bindRelic(server, copy, relic, p);
+        } catch (RuntimeException e) {
+            WakingWorld.LOGGER.error("relic {} could not be written to the ledger: nothing was consumed", relic, e);
+            abortRite(s, p, server);
+            return;
+        }
+        r.markCommitted();
+        item.shrink(1);
+        try {
+            server.getPlayerList().saveAll();
+        } catch (RuntimeException e) {
+            WakingWorld.LOGGER.error("the players could not be saved after a relic was bound", e);
+        }
+        TitanSpears.refreshState(hand, server);
+        WakingNet.sendSpearFx(level, new SpearFx(SpearFx.SOCKET_END, p.getId(), top(s.altar), p.position(),
+                new int[]{r.offering(), copy.sigSocketed(), copy.relics()}, new int[0], level.random.nextLong()), 0);
         sendState(p, WakingNet.SIGIL_REFRESH, copy, s.altar);
         award(p);
     }

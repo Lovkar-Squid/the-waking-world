@@ -2690,8 +2690,13 @@ public class HeadlessCheck {
     private static void round3c() {
     }
 
-    /** R3d fills this. */
+    /** R3d: the relics (case 13), in Round3dCheck. */
     private static void round3d() {
+        try {
+            Round3dCheck.run();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("round 3 (R3d): a file could not be read", e);
+        }
     }
 
     /** R3e fills this. */

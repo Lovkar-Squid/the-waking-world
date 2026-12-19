@@ -56,9 +56,21 @@ public final class ElementFx {
 
     // ---- the elements of a cast -------------------------------------------------------------------------------------
 
-    /** The colour of an element by index 0-5 (its land's {@code Rites.color}); white for anything else. */
+    /** The colour of an element by index 0-5 (its land's {@code Rites.color}), of a relic by its offering 6 or 7; white for anything else. */
     public static int colour(int element) {
+        if (element == VOID_RELIC) return VOID_RELIC_COLOUR;
+        if (element == HEART_RELIC) return HEART_RELIC_COLOUR;
         return element < 0 || element >= COUNT ? WHITE : Rites.color(Rites.LANDS[element]);
+    }
+
+    /** The two relics as offerings of the altar's rite (round 3 plan 3.7): 6 the Void Sigil, 7 the Heart of the End. */
+    public static final int VOID_RELIC = 6, HEART_RELIC = 7;
+    /** Their colours: the Void Sigil a deep violet, the Heart of the End a pale lilac drawn round a near-white core (draft look). */
+    public static final int VOID_RELIC_COLOUR = 0x7A3CFF, HEART_RELIC_COLOUR = 0xF0DCFF;
+
+    /** True for an offering whose effects carry a near-white core inside their colour: only the Heart of the End. */
+    public static boolean whiteCore(int offering) {
+        return offering == HEART_RELIC;
     }
 
     /** The element mask a spear effect carries (the top six bits of its seed; 0 for none). */

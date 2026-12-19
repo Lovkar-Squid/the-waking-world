@@ -79,6 +79,8 @@ public final class SigilAltars {
             case "altar_busy" -> Component.translatable("chat.wakingworld.titan_spear.sigil.altar_busy");
             case "altar_blocked" -> Component.translatable("chat.wakingworld.titan_spear.sigil.altar_blocked");
             case "altar_gone" -> Component.translatable("chat.wakingworld.titan_spear.sigil.altar_gone");
+            // a relic the holder does not carry (round 3 plan 3.7): args[0] is the relic's name
+            case "no_relic" -> Component.translatable("chat.wakingworld.sigil.no_relic", args);
             default -> Component.translatable("block.wakingworld.sigil_altar.idle");
         };
         lastLineForTest = switch (key) {
@@ -98,6 +100,7 @@ public final class SigilAltars {
             case "altar_busy" -> "chat.wakingworld.titan_spear.sigil.altar_busy";
             case "altar_blocked" -> "chat.wakingworld.titan_spear.sigil.altar_blocked";
             case "altar_gone" -> "chat.wakingworld.titan_spear.sigil.altar_gone";
+            case "no_relic" -> "chat.wakingworld.sigil.no_relic";
             default -> key;
         };
         player.displayClientMessage(line, true);

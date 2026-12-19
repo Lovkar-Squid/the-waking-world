@@ -256,6 +256,20 @@ public class WakingWorld {
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearSkills::onDeath);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearSkills::onFall);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearSkills::onServerStopped);
+        // the Heart of the End's life steal (round 3 plan 3.8): the last listeners of a blow measure the health it took
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST,
+                (net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Pre e) -> me.lovkar.wakingworld.titanspear.SpearLifeSteal.pre(e.getEntity(), e.getSource()));
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST,
+                (net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post e) -> me.lovkar.wakingworld.titanspear.SpearLifeSteal.post(e.getEntity()));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Post e) -> me.lovkar.wakingworld.titanspear.SpearLifeSteal.tick(e.getServer()));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent e) ->
+                me.lovkar.wakingworld.titanspear.SpearLifeSteal.forget(e.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent e) ->
+                me.lovkar.wakingworld.titanspear.SpearLifeSteal.forget(e.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDeathEvent e) -> {
+            if (e.getEntity() instanceof ServerPlayer p) me.lovkar.wakingworld.titanspear.SpearLifeSteal.forget(p.getUUID());
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent e) -> me.lovkar.wakingworld.titanspear.SpearLifeSteal.clearAll());
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearRite::onServerTick);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearRite::onLogout);
         NeoForge.EVENT_BUS.addListener(me.lovkar.wakingworld.titanspear.SpearRite::onServerStopped);
