@@ -180,6 +180,32 @@ public final class WakingSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_ELEMENT_SEA = sound("item.titan_spear.element_sea");
     public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_ELEMENT_GROVE = sound("item.titan_spear.element_grove");
 
+    // round 3 (tools/sfx/titan_spear.py --round3; sounds.json carries the base volume of each, the call sites the rest)
+    /** The charge hum: a seamless 2 s loop from the minimum charge, pitched 0.8 + 0.5 f. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CHARGE_HUM = sound("item.titan_spear.charge_hum");
+    /** The charge reaches a third and two thirds of full. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CHARGE_STAGE = sound("item.titan_spear.charge_stage");
+    /** The charge is full. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_CHARGE_FULL = sound("item.titan_spear.charge_full");
+    /** The overcharge hum: a seamless loop that replaces the charge hum after full (Void Sigil bound). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_OVERCHARGE_HUM = sound("item.titan_spear.overcharge_hum");
+    /** The overcharge is ready. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_OVERCHARGE_READY = sound("item.titan_spear.overcharge_ready");
+    /** An overcharged release. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_OVERCHARGE_RELEASE = sound("item.titan_spear.overcharge_release");
+    /** A soul torn from a kill (the Heart of the End's life steal). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SOUL_STEAL = sound("item.titan_spear.soul_steal");
+    /** A soul arrives in its holder's chest. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_SOUL_TAKE = sound("item.titan_spear.soul_take");
+    /** The Heart of the End binds to the spear at the altar. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_HEART_BIND = sound("item.titan_spear.heart_bind");
+    /** The Void Sigil binds to the spear at the altar. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_VOID_BIND = sound("item.titan_spear.void_bind");
+    /** A combo use starts. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_COMBO_CHIME = sound("item.titan_spear.combo_chime");
+    /** A move is cut short by the next ability. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SPEAR_COMBO_CUT = sound("item.titan_spear.combo_cut");
+
     /** The accent of an element by its index 0-5 (the {@code Element} ordinal), stone for anything else. */
     public static SoundEvent elementSound(int element) {
         return switch (element) {
