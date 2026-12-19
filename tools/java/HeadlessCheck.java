@@ -2755,10 +2755,8 @@ public class HeadlessCheck {
                     && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(cmin + 7, a, true, 60, 0.0) == me.lovkar.wakingworld.titanspear.SpearCharge.fraction(cmin + 7, a, true, 60),
                     "floor 0 is round 3's rule for " + a);
             for (int held : new int[] {0, 1, 2, 5, 12, 30, 52, 60, 200}) {
-                for (boolean combo : new boolean[] {false}) {
-                    r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fraction(held, a, combo, 60, 1.0) == me.lovkar.wakingworld.titanspear.SpearCharge.fraction(held, a, combo, 60),
-                            "outside a combo the floor changes nothing (" + a + ", held " + held + ")");
-                }
+                r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fraction(held, a, false, 60, 1.0) == me.lovkar.wakingworld.titanspear.SpearCharge.fraction(held, a, false, 60),
+                        "outside a combo the floor changes nothing (" + a + ", held " + held + ")");
             }
         }
         var rift = me.lovkar.wakingworld.titanspear.Ability.RIFT;

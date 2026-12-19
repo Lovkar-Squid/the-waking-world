@@ -81,6 +81,8 @@ public final class SpearWheelScreen extends Screen {
     private boolean released, finished;
     /** The target setting the player just asked for, until the stack's own component says the same (or {@code TARGETS_WAIT} ticks pass): shown at once. */
     private VolleyTargets pendingTargets;
+    /** The widest chip label in the current language, in GUI pixels; -1 until measured ({@link #chipTextWidth}). */
+    private int chipTextWidth = -1;
     private int pendingAge;
     private static final int TARGETS_WAIT = 20;
 
@@ -134,8 +136,18 @@ public final class SpearWheelScreen extends Screen {
         return Component.translatable("gui.wakingworld.spear_wheel.targets", Component.translatable("gui.wakingworld.spear_wheel.targets." + mode.key()));
     }
 
-    private int[] chipRect(ItemStack stack) {
-        return WheelMath.chip(width, height, font.width(chipLabel(shownTargets(stack))));
+    /** The widest of the four labels, measured once: the chip is sized to it for every mode, so it never changes width under the cursor. */
+    private int chipTextWidth() {
+        if (chipTextWidth < 0) {
+            int widest = 0;
+            for (VolleyTargets mode : VolleyTargets.values()) widest = Math.max(widest, font.width(chipLabel(mode)));
+            chipTextWidth = widest;
+        }
+        return chipTextWidth;
+    }
+
+    private int[] chipRect() {
+        return WheelMath.chip(width, height, chipTextWidth());
     }
 
     /** A click on the chip: the next mode, shown at once, sent to the server, which decides. The wheel stays open. */
@@ -211,7 +223,7 @@ public final class SpearWheelScreen extends Screen {
         if (button == 0) {
             // the chip first: sliceAt has no outer edge, so a click on the chip would otherwise pick the power in that direction
             ItemStack stack = held();
-            if (chipShown(stack) && WheelMath.chipHit(chipRect(stack), mouseX, mouseY)) {
+            if (chipShown(stack) && WheelMath.chipHit(chipRect(), mouseX, mouseY)) {
                 cycleTargets();
                 return true;
             }
@@ -270,7 +282,7 @@ public final class SpearWheelScreen extends Screen {
         Ability current = SpearKeys.displayed(stack);
 
         int before = hovered;
-        boolean onChip = chipShown(stack) && WheelMath.chipHit(chipRect(stack), mouseX, mouseY);
+        boolean onChip = chipShown(stack) && WheelMath.chipHit(chipRect(), mouseX, mouseY);
         hovered = onChip ? -1 : sliceAt(mouseX, mouseY);           // the chip is no slice: releasing V over it picks nothing
         if (hovered >= 0 && hovered != before) SpearKeys.play(WakingSounds.SPEAR_WHEEL_TICK.get(), 1.0F);
 
@@ -375,19 +387,29 @@ public final class SpearWheelScreen extends Screen {
         if (chipShown(stack)) drawChip(g, stack, onChip, open, mouseX, mouseY);
     }
 
-    /** The target chip above the ring: a dark pill with a rim in the Shard Volley's accent, which brightens under the cursor; lit text for a mode other than All. */
+    /**
+     * The target chip above the ring: a dark pill with a rim in the Shard Volley's accent and the label centred in it. For All the rim is
+     * dim and brightens under the cursor; a mode other than All lights the rim at full brightness and sets a small dot at either end, which
+     * stays whether or not the cursor is over it (the Volley's accent is the label's own colour, so the text itself cannot carry the cue).
+     */
     private void drawChip(GuiGraphics g, ItemStack stack, boolean over, float open, int mouseX, int mouseY) {
         VolleyTargets mode = shownTargets(stack);
-        int[] c = chipRect(stack);
+        int[] c = chipRect();
         int accent = Ability.VOLLEY.accent();
         g.fill(c[0], c[1], c[0] + c[2], c[1] + c[3], argb(0.72F * open, 0x0B0714));
-        int rim = argb((over ? 1.0F : 0.55F) * open, accent);
+        boolean set = mode != VolleyTargets.ALL;
+        int rim = argb((over || set ? 1.0F : 0.55F) * open, accent);
         g.fill(c[0], c[1], c[0] + c[2], c[1] + 1, rim);
         g.fill(c[0], c[1] + c[3] - 1, c[0] + c[2], c[1] + c[3], rim);
         g.fill(c[0], c[1], c[0] + 1, c[1] + c[3], rim);
         g.fill(c[0] + c[2] - 1, c[1], c[0] + c[2], c[1] + c[3], rim);
         Component label = chipLabel(mode);
-        g.drawString(font, label, c[0] + WheelMath.CHIP_PAD, c[1] + (c[3] - 8) / 2 + 1, withAlpha(open, mode == VolleyTargets.ALL ? TEXT : accent), true);
+        g.drawString(font, label, c[0] + (c[2] - font.width(label)) / 2, c[1] + (c[3] - 8) / 2 + 1, withAlpha(open, TEXT), true);
+        if (set) {
+            int dot = argb(open, 0xFFFFFF), dy = c[1] + c[3] / 2 - 1;
+            g.fill(c[0] + 3, dy, c[0] + 5, dy + 2, dot);
+            g.fill(c[0] + c[2] - 5, dy, c[0] + c[2] - 3, dy + 2, dot);
+        }
         if (over && open >= 1.0F) g.renderTooltip(font, Component.translatable("gui.wakingworld.spear_wheel.targets.tooltip"), mouseX, mouseY);
     }
 

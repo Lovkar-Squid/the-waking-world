@@ -81,7 +81,7 @@ public class SpearComboProbe {
     private static final Logger LOG = LoggerFactory.getLogger("wwspearcombo");
     private static final String TAG = "[spearcombo] ";
     private static final int SX = 400, SZ = 400, FLOOR = 149;
-    private static final int FORCE = 4;
+    private static final int FORCE = 5;
     private static final int STEP_LIMIT = 700;
 
     private interface Step {

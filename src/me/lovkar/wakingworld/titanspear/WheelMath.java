@@ -209,8 +209,9 @@ public final class WheelMath {
 
     /**
      * Where the target chip goes on a {@code width} x {@code height} screen: {@code {x, y, w, h}} in GUI pixels, centred above the ring (a
-     * hovered slice moves out 6 and the rim takes 2, so it stays clear of both) for a label {@code textWidth} wide. On a screen too short to
-     * have the room above, it keeps to the top margin, over the ring's edge rather than off the screen.
+     * hovered slice moves out 6 and the rim takes 2, so it stays clear of both) for text {@code textWidth} wide. The caller passes the widest
+     * of the four labels, not the shown one, so the chip keeps its size and place whichever mode is set (a quick second click lands on it). On a
+     * screen too short to have the room above, it keeps to the top margin, over the ring's edge rather than off the screen.
      */
     public static int[] chip(int width, int height, int textWidth) {
         int w = textWidth + 2 * CHIP_PAD;
