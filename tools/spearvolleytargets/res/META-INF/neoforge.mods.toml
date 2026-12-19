@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="wwspearvolleytargets"
+version="1.0.0"
+displayName="Waking World Titan's Void Spear test (the Shard Volley's target setting)"
+description="Headless test: does each target mode narrow the volley's picks as the table says, never beyond what the spear may hit, does the setting live on the spear stack and survive saves, the ledger's snapshot and a throw, does the server's handler path validate, and does a volley in flight keep the setting it started with?"
+[[dependencies.wwspearvolleytargets]]
+modId="wakingworld"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="SERVER"

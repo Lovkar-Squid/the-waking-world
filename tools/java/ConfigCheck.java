@@ -271,6 +271,7 @@ public final class ConfigCheck {
                 {"titan.spearLifeSteal", 0.10, 0.0, 0.5},
                 {"titan.spearLifeStealCap", 0.0, 0.0, 40.0},
                 {"titan.spearRelics", Boolean.TRUE, null, null},
+                {"titan.spearComboCharge", 1.0, 0.0, 1.0},                       // R3h: the combo follow-up's charge floor
         };
         for (Object[] k : keys) {
             String path = (String) k[0];
@@ -313,7 +314,7 @@ public final class ConfigCheck {
                 || WakingConfig.spearChainRangeFull() != 64.0 || WakingConfig.spearVolleysFull() != 4 || WakingConfig.spearVolleyRangeFull() != 60.0
                 || WakingConfig.spearRiftRangeFull() != 150.0 || WakingConfig.spearComboSeconds() != 1.5 || WakingConfig.spearOverchargeTicks() != 20
                 || WakingConfig.spearOverchargeCooldownScale() != 1.5 || WakingConfig.spearHeartCooldownCut() != 0.25 || WakingConfig.spearLifeSteal() != 0.10
-                || WakingConfig.spearLifeStealCap() != 0.0) {
+                || WakingConfig.spearLifeStealCap() != 0.0 || WakingConfig.spearComboCharge() != 1.0) {
             throw new AssertionError("a round 3 setting with no config loaded is not its default");
         }
         if (WakingConfig.spearRelics()) throw new AssertionError("spearRelics answered true with no config loaded");

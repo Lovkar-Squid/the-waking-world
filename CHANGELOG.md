@@ -22,7 +22,9 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   *Rift Throw* (8 s): the spear flies, a void rift pulls hostile mobs in for two and a half seconds and bursts
   (14 at the centre, half at the edge of 5 blocks), then the spear flies home. *Void Dash* (Awakening I, 6 s):
   a lunge along your look that hurts every hostile mob on the path and snaps a rift shut behind you.
-  *Shard Volley* (II, 7 s): shards after up to five mobs in front of you. *Void Chain* (III, 8 s): hooks a mob
+  *Shard Volley* (II, 7 s): shards after up to five mobs in front of you (a chip over the wheel sets whom they
+  aim at: all, monsters only, players only or everyone but players; the setting stays on the spear, and players are
+  only ever hit where `spearRiftHitsPlayers` is on). *Void Chain* (III, 8 s): hooks a mob
   and drags it to you, or a block and drags you. *Sky Slam* (IV, 12 s): a leap, a hang and a dive that lands
   in a shockwave (14 at your feet, 7 at the edge of 6 blocks). Each Titan the holder wins after the first wakes
   his spear one level instead of giving a new copy; the cap of five does not move.
@@ -32,7 +34,8 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   charging cancels it (nothing is thrown, no cooldown). A ring round the crosshair fills in the power's colour
   with a pip at a third, two thirds and full; markers show where the Dash ends, what the Chain will hook and
   where the Rift lands. The charge hums, chimes and rings.
-- **Combos.** For 1.5 seconds after a power, a different one fires at once, from the shortest charge, and may
+- **Combos.** For 1.5 seconds after a power, a different one fires at once, at full charge from a quick click
+  (`spearComboCharge`, 1 by default; 0 lets the hold decide, and an overcharge still needs the hold), and may
   cut a move short (the Slam's lift into a Dash). A small arc under the crosshair shows the window.
 - **The ability wheel, on V** (rebindable in Controls under The Waking World). Tap V for the next unlocked
   power, or hold it to open a wheel of five slices and let go on one; a left click chooses, Esc closes. Sneak and
@@ -69,7 +72,7 @@ the file's comments.
 `spearRiftHitsPlayers`, `spearDashCooldown`, `spearVolleyCooldown`, `spearChainCooldown`, `spearSlamCooldown`,
 `spearPvpScale`, `spearRecallDistance`, `spearPriceBase`, `spearTransferCooldown`; the charge and combo keys
 `spearFullChargeTicks`, `spearChargeMoveSpeed`, `spearDashRangeFull`, `spearChainRangeFull`, `spearVolleysFull`,
-`spearVolleyRangeFull`, `spearRiftRangeFull`, `spearComboSeconds`, `spearHitsAllMobs`, `spearSparesNamedMobs`;
+`spearVolleyRangeFull`, `spearRiftRangeFull`, `spearComboSeconds`, `spearComboCharge`, `spearHitsAllMobs`, `spearSparesNamedMobs`;
 the relic keys `spearRelics`, `spearOverchargeTicks`, `spearOverchargeCooldownScale`, `spearHeartCooldownCut`,
 `spearLifeSteal`, `spearLifeStealCap`; and the sigil keys `sigilsEnabled`, `sigilRiteMaxMove`, `sigilAltarReach`,
 `sigilCalmTicks`, `sigilPriceStep`, `spearElementPower`, `spearElementPvpControlScale`, `spearElementStrainScale`,

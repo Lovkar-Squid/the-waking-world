@@ -412,8 +412,8 @@ public class TitanSpearItem extends Item implements IItemExtension {
             if (movesHolder(ability)) SpearSkills.abort(player);
             return;
         }
-        // the charge fraction of the reconciled count (round 3): 0 at the ability's minimum, 1 at full charge
-        float f = SpearCharge.fraction(held.held(), ability, combo, WakingConfig.spearFullChargeTicks());
+        // the charge fraction of the reconciled count (round 3): 0 at the ability's minimum, 1 at full charge; a combo fires with at least spearComboCharge of it
+        float f = SpearCharge.fraction(held.held(), ability, combo, WakingConfig.spearFullChargeTicks(), WakingConfig.spearComboCharge());
         // the overcharge (R3e, plan 3.7): the Void Sigil bound and spearRelics on, held past full charge by spearOverchargeTicks, by the reconciled count;
         // it is at full scale (f = 1) by definition, and rides in every effect of the use and in the cooldown
         boolean over = SpearCharge.overcharged(held.held(), ability, combo, WakingConfig.spearFullChargeTicks(), WakingConfig.spearOverchargeTicks(),
@@ -496,7 +496,7 @@ public class TitanSpearItem extends Item implements IItemExtension {
     private void releaseVolley(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f, boolean over) {
         ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.VOLLEY).over(over);
         spend(server, inHand(player, hand, stack), Ability.VOLLEY, cast);
-        Volley.start(server, player, cast, f);
+        Volley.start(server, player, cast, f, TitanSpears.volleyTargetsOf(inHand(player, hand, stack)));
     }
 
     /** The chain flies at once; what the ray found decides the cooldown: the full one, or 2 seconds for a miss (plan 2.1). */
@@ -532,7 +532,7 @@ public class TitanSpearItem extends Item implements IItemExtension {
         long now = level.getGameTime();
         // the client decides the combo: by its own record of its last release, judged at the use's start (round 3 plan 3.3)
         boolean combo = main && WakingWorld.hooks.spearComboOpen(ability, now - held);
-        float f = SpearCharge.fraction(held, ability, combo, WakingConfig.spearFullChargeTicks());
+        float f = SpearCharge.fraction(held, ability, combo, WakingConfig.spearFullChargeTicks(), WakingConfig.spearComboCharge());
         if (f < 0.0F) return;
         if (refusal(level, player, stack, ability, combo) != null) return;
         switch (ability) {

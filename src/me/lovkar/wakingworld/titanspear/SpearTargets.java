@@ -104,6 +104,25 @@ public final class SpearTargets {
     }
 
     /**
+     * Whether {@code e} counts as a monster for the Shard Volley's target setting ({@link VolleyTargets#MONSTERS}): an {@link Enemy}, a boss
+     * ({@code role} is {@link Role#BURST_ONLY}), or a mob whose current target is {@code holder} (an angry wolf, golem or bee). A player is not.
+     */
+    public static boolean isMonster(LivingEntity e, Entity holder, Role role) {
+        if (e instanceof Player) return false;
+        return role == Role.BURST_ONLY || e instanceof Enemy || (holder != null && e instanceof Mob m && m.getTarget() == holder);
+    }
+
+    /**
+     * {@link #roleOf} narrowed by the Shard Volley's target setting: the mode only ever takes targets away, so it is {@link Role#NONE} wherever
+     * {@code roleOf} is, and wherever the mode does not let the entity through.
+     */
+    public static Role volleyRole(LivingEntity e, Entity holder, VolleyTargets mode) {
+        Role role = roleOf(e, holder);
+        if (role == Role.NONE || mode == VolleyTargets.ALL) return role;
+        return mode.allows(e instanceof Player, isMonster(e, holder, role)) ? role : Role.NONE;
+    }
+
+    /**
      * Whether {@code e} is a first-tier target of the multi-target abilities (the Volley, the overcharged Chain's group): an {@link Enemy},
      * a player, or a mob that is after {@code holder}. Everything else the spear may hit is second tier.
      */

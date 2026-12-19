@@ -6,6 +6,7 @@ import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.titanspear.Ability;
+import me.lovkar.wakingworld.titanspear.SpearCharge;
 import me.lovkar.wakingworld.titanspear.SpearChargeReports;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearReady;
@@ -16,6 +17,7 @@ import me.lovkar.wakingworld.titanspear.WakingComponents;
 import me.lovkar.wakingworld.titanspear.skill.Chain;
 import me.lovkar.wakingworld.titanspear.skill.Dash;
 import me.lovkar.wakingworld.titanspear.skill.Slam;
+import me.lovkar.wakingworld.titanspear.skill.Volley;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -66,7 +68,11 @@ import java.util.UUID;
  *       the fall protection holds until the landing and two ticks after it;</li>
  *   <li>a Slam, then a Chain that pulls a zombie, inside the lift: the slam is cut at the release tick, no SLAM_IMPACT, a CHAIN_THROW;</li>
  *   <li>a Chain's grapple, then a Dash: CHAIN_END at the cut tick, fall protection until the landing;</li>
- *   <li>a Dash, then a Volley mid-dash: nothing is cut.</li>
+ *   <li>a Dash, then a Volley mid-dash: nothing is cut;</li>
+ *   <li>R3h, a combo follow-up fires at full charge from a quick click ({@code spearComboCharge} 1): the Dash plans its 40 blocks, the Chain
+ *       throws at 64, the Volley fires four volleys, the Rift flies at its full speed; with the key at 0 (round 3's rule) each is the minimum;
+ *       outside a combo the key changes nothing; with the Void Sigil bound a combo from a quick click is not overcharged, and one held past full
+ *       plus the overcharge ticks is.</li>
  * </ol>
  * Prints CHECK lines, then RESULT, then stops the server.
  */
@@ -113,6 +119,7 @@ public class SpearComboProbe {
         add("a Slam, then a pulling Chain", this::slamThenChain);
         add("a Chain's grapple, then a Dash", this::grappleThenDash);
         add("a Dash, then a Volley", this::dashThenVolley);
+        add("R3h: a combo follow-up fires at full charge", this::comboCharge);
         NeoForge.EVENT_BUS.addListener(this::onTick);
     }
 
@@ -584,6 +591,168 @@ public class SpearComboProbe {
         return false;
     }
 
+    // ---- R3h: a combo follow-up fires at full charge -----------------------------------------------------------------------------
+
+    /**
+     * The trials of the scene, each a first use with no claim and then, 5 ticks later, a second ability with the combo claim and a quick hold:
+     * 0 Dash, 1 Chain, 2 Volley, 3 Rift at the default floor 1; 4 Dash and 5 Chain at floor 0 (round 3's rule); 6 a plain use at floor 1 (no
+     * combo, nothing changes); 7-9 a Dash with the Void Sigil bound, held 2, one tick short of the overcharge and exactly at it.
+     */
+    private static final Ability[] FIRST = {Ability.VOLLEY, Ability.VOLLEY, Ability.DASH, Ability.VOLLEY, Ability.VOLLEY, Ability.VOLLEY, null, Ability.VOLLEY, Ability.VOLLEY, Ability.VOLLEY};
+
+    private boolean comboCharge(final ServerLevel level) {
+        final UUID id = a.getUUID();
+        final int t = ph >> 1;
+        if (t >= FIRST.length) {
+            setVoid(false);
+            setComboCharge(1.0);
+            clean();
+            return true;
+        }
+        if ((ph & 1) == 0) {
+            clean();
+            wall(level, false);
+            setComboCharge(t == 4 || t == 5 ? 0.0 : 1.0);
+            setVoid(t >= 7);
+            WakingNet.sentForTest.clear();
+            t0 = now(level);
+            if (FIRST[t] != null) {
+                begin(level, FIRST[t], false);
+                end(level, 8);
+            }
+            ph++;
+            return false;
+        }
+        if (FIRST[t] != null && now(level) < t0 + 5) return false;
+        WakingNet.sentForTest.clear();
+        final int overHeld = firstOvercharged();
+        switch (t) {
+            case 0 -> {
+                Dash.lastPlan = null;
+                begin(level, Ability.DASH, true);
+                end(level, 2);
+                final Dash.Plan plan = Dash.lastPlan;
+                final SpearFx fx = lastFx(SpearFx.DASH);
+                final Dash.Run run = (Dash.Run) SpearSkills.running(id, "dash");
+                check("10 a combo Dash from a 2-tick click goes the full 40 blocks (spearComboCharge 1) and tells the clients f = 1",
+                        plan != null && plan.f() == 1.0F && Math.abs(plan.length() - 40.0) < 0.01 && fx != null && fx.ticks()[1] == 1000,
+                        "plan " + (plan == null ? "none" : plan.length() + " blocks, f " + plan.f()) + ", fx " + (fx == null ? "none" : fx.ticks()[1]));
+                check("10 a combo is no overcharge: that dash is the plain one, its cooldown the plain 120 ticks",
+                        run != null && !run.overcharged() && ready().readyAt(Ability.DASH) == now(level) + 120, "ready " + ready());
+            }
+            case 1 -> {
+                begin(level, Ability.CHAIN, true);
+                end(level, 2);
+                final SpearFx fx = lastFx(SpearFx.CHAIN_THROW);
+                check("10 a combo Chain from a 2-tick click throws at full charge: CHAIN_THROW says f = 1 and the hook is 64 blocks out",
+                        SpearSkills.running(id, "chain") != null && fx != null && fx.ticks().length > 1 && fx.ticks()[1] == 1000 && Math.abs(fx.b().distanceTo(fx.a()) - 64.0) < 1.5,
+                        "fx " + (fx == null ? "none" : fx.ticks()[1] + ", reach " + fx.b().distanceTo(fx.a())));
+            }
+            case 2 -> {
+                begin(level, Ability.VOLLEY, true);
+                end(level, 2);
+                final Volley.Run run = (Volley.Run) SpearSkills.running(id, "volley");
+                check("10 a combo Volley from a 2-tick click fires all four volleys", run != null && run.volleys() == 4, "volleys " + (run == null ? "none" : run.volleys()));
+            }
+            case 3 -> {
+                begin(level, Ability.RIFT, true);
+                end(level, 2);
+                final List<ThrownTitanSpear> spears = thrown(level);
+                final double speed = spears.isEmpty() ? 0.0 : spears.get(0).getDeltaMovement().length();
+                check("10 a combo Rift thrown from a 2-tick click flies at full charge's speed (4 blocks a tick, not 2.5)", spears.size() == 1 && speed > 3.9,
+                        "thrown " + spears.size() + ", speed " + speed);
+                for (ThrownTitanSpear sp : spears) {
+                    sp.setStack(ItemStack.EMPTY);                                      // so the leave handler counts no loss
+                    sp.discard();
+                }
+                stackA = TitanSpears.makeStack(level.getServer(), c1);
+                a.getInventory().setItem(3, stackA);
+            }
+            case 4 -> {
+                Dash.lastPlan = null;
+                begin(level, Ability.DASH, true);
+                end(level, 2);
+                final Dash.Plan plan = Dash.lastPlan;
+                check("10 with spearComboCharge 0 a combo Dash from a 2-tick click is the shortest one again (8 blocks, f = 0): round 3's rule",
+                        plan != null && plan.f() == 0.0F && Math.abs(plan.length() - 8.0) < 0.01, "plan " + (plan == null ? "none" : plan.length() + " blocks, f " + plan.f()));
+            }
+            case 5 -> {
+                begin(level, Ability.CHAIN, true);
+                end(level, 2);
+                final SpearFx fx = lastFx(SpearFx.CHAIN_THROW);
+                check("10 and with spearComboCharge 0 a combo Chain from a 2-tick click is the shortest one (f = 0, 20 blocks)",
+                        SpearSkills.running(id, "chain") != null && fx != null && fx.ticks()[1] == 0 && Math.abs(fx.b().distanceTo(fx.a()) - 20.0) < 1.5,
+                        "fx " + (fx == null ? "none" : fx.ticks()[1] + ", reach " + fx.b().distanceTo(fx.a())));
+            }
+            case 6 -> {
+                Dash.lastPlan = null;
+                begin(level, Ability.DASH, false);
+                end(level, 8);
+                final Dash.Plan plain = Dash.lastPlan;
+                check("10 outside a combo spearComboCharge changes nothing: a plain Dash from an 8-tick hold is short (f below 0.1, under 10 blocks)",
+                        plain != null && plain.f() < 0.1F && plain.length() < 10.0, "plan " + (plain == null ? "none" : plain.length() + " blocks, f " + plain.f()));
+            }
+            case 7, 8, 9 -> {
+                // a long hold really takes its ticks: the combo is judged at the use's start, which must lie inside the window
+                final int held = t == 7 ? 2 : t == 8 ? overHeld - 1 : overHeld;
+                if (!holding) {
+                    Dash.lastPlan = null;
+                    comboUse = begin(level, Ability.DASH, true);
+                    holding = true;
+                    t1 = now(level);
+                    return false;
+                }
+                if (now(level) < t1 + held) return false;
+                holding = false;
+                end(level, held);
+                final Dash.Run run = (Dash.Run) SpearSkills.running(id, "dash");
+                final boolean over = run != null && run.overcharged();
+                check("10 with the Void Sigil bound a combo Dash held " + held + " ticks is " + (t == 9 ? "overcharged (the full hold plus the overcharge ticks)" : "full charge, not overcharged"),
+                        run != null && over == (t == 9) && Dash.lastPlan != null && Dash.lastPlan.f() == 1.0F,
+                        "overcharged " + over + ", plan f " + (Dash.lastPlan == null ? "none" : Dash.lastPlan.f()) + ", use " + comboUse.getResult() + ", ready " + ready());
+            }
+            default -> {
+            }
+        }
+        ph++;
+        return false;
+    }
+
+    private boolean holding;
+    private InteractionResultHolder<ItemStack> comboUse;
+
+    /** The shortest hold at which a Dash in a combo is overcharged by the pure rule. */
+    private static int firstOvercharged() {
+        int held = SpearCharge.COMBO_MIN_CHARGE;
+        while (!SpearCharge.overcharged(held, Ability.DASH, true, WakingConfig.spearFullChargeTicks(), WakingConfig.spearOverchargeTicks(), true)) held++;
+        return held;
+    }
+
+    private SpearFx lastFx(final byte kind) {
+        SpearFx found = null;
+        for (SpearFx f : WakingNet.sentForTest) if (f.kind() == kind && f.entityId() == a.getId()) found = f;
+        return found;
+    }
+
+    /** Sets {@code spearComboCharge} at run time (the config spec's own value, as a command or a file edit would). */
+    private static void setComboCharge(final double v) {
+        try {
+            final java.lang.reflect.Field f = WakingConfig.class.getDeclaredField("SPEAR_COMBO_CHARGE");
+            f.setAccessible(true);
+            ((ModConfigSpec.DoubleValue) f.get(null)).set(v);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Binds or unbinds the Void Sigil on A's copy (the ledger is what the server reads) and on the stack in hand. */
+    private void setVoid(final boolean on) {
+        final MinecraftServer server = a.getServer();
+        TitanSpearLedger.get(server).setRelics(c1, on ? TitanSpearLedger.RELIC_VOID : 0);
+        if (on) stackA.set(WakingComponents.TITAN_SPEAR_RELICS.get(), TitanSpearLedger.RELIC_VOID);
+        else stackA.remove(WakingComponents.TITAN_SPEAR_RELICS.get());
+    }
+
     // ---- helpers -------------------------------------------------------------------------------------------------------------------
 
     /** The use as the network brings it: the client's intent first, then the use packet. A refused use is the item's result; nothing is released. */
@@ -705,7 +874,7 @@ public class SpearComboProbe {
     /** A stone floor with 14 blocks of air over it. */
     private static void platform(final ServerLevel level) {
         final BlockState air = Blocks.AIR.defaultBlockState(), stone = Blocks.STONE.defaultBlockState();
-        for (int x = SX - 14; x <= SX + 30; x++) {
+        for (int x = SX - 14; x <= SX + 80; x++) {
             for (int z = SZ - 12; z <= SZ + 12; z++) {
                 level.setBlock(new BlockPos(x, FLOOR, z), stone, 2);
                 for (int y = FLOOR + 1; y <= FLOOR + 14; y++) level.setBlock(new BlockPos(x, y, z), air, 2);
@@ -720,6 +889,7 @@ public class SpearComboProbe {
         TitanSpears.playersForTest.clear();
         WakingNet.sentForTest = null;
         setCombo(1.5);
+        setComboCharge(1.0);
         LOG.info(TAG + "RESULT spearcombo: {}", failures == 0 ? "PASS" : "FAIL");
         level.getServer().execute(() -> level.getServer().halt(false));
     }

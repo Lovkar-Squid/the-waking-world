@@ -10,10 +10,13 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
+import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearPower;
 import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
+import me.lovkar.wakingworld.titanspear.TitanSpears;
+import me.lovkar.wakingworld.titanspear.VolleyTargets;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
 import me.lovkar.wakingworld.titanspear.WheelMath;
 import net.minecraft.client.KeyMapping;
@@ -76,6 +79,10 @@ public final class SpearWheelScreen extends Screen {
     private int hovered = -1;
     private final float[] hoverPrev = new float[WheelMath.SLICES], hoverNow = new float[WheelMath.SLICES];
     private boolean released, finished;
+    /** The target setting the player just asked for, until the stack's own component says the same (or {@code TARGETS_WAIT} ticks pass): shown at once. */
+    private VolleyTargets pendingTargets;
+    private int pendingAge;
+    private static final int TARGETS_WAIT = 20;
 
     public SpearWheelScreen() {
         super(Component.translatable("gui.wakingworld.spear_wheel.title"));
@@ -113,6 +120,44 @@ public final class SpearWheelScreen extends Screen {
         return WheelMath.sliceAt(mouseX - centreX(), mouseY - centreY());
     }
 
+    /** Whom the Shard Volley aims at, as the wheel shows it: what the player just clicked, until the server's component catches up. */
+    private VolleyTargets shownTargets(ItemStack stack) {
+        return pendingTargets != null ? pendingTargets : TitanSpears.volleyTargetsOf(stack);
+    }
+
+    /** The target chip: shown with the Shard Volley unlocked on a spear that works. */
+    private boolean chipShown(ItemStack stack) {
+        return SpearKeys.working(stack) && TitanSpearItem.mirror(stack).has(Ability.VOLLEY);
+    }
+
+    private Component chipLabel(VolleyTargets mode) {
+        return Component.translatable("gui.wakingworld.spear_wheel.targets", Component.translatable("gui.wakingworld.spear_wheel.targets." + mode.key()));
+    }
+
+    private int[] chipRect(ItemStack stack) {
+        return WheelMath.chip(width, height, font.width(chipLabel(shownTargets(stack))));
+    }
+
+    /** A click on the chip: the next mode, shown at once, sent to the server, which decides. The wheel stays open. */
+    private void cycleTargets() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        ItemStack stack = held();
+        if (player == null || !SpearKeys.working(stack)) {
+            onClose();
+            return;
+        }
+        if (SpearKeys.foreign(player, stack)) {
+            SpearKeys.say(Component.translatable("chat.wakingworld.titan_spear.foreign"));
+            SpearKeys.play(WakingSounds.SPEAR_WHEEL_LOCKED.get(), 1.0F);
+            return;
+        }
+        VolleyTargets next = shownTargets(stack).next();
+        pendingTargets = next;
+        pendingAge = 0;
+        SpearKeys.play(WakingSounds.SPEAR_WHEEL_SELECT.get(), 1.0F);
+        WakingNet.setVolleyTargets(next.id());
+    }
+
     // ---- the tick and the key -----------------------------------------------------------------------------------
 
     @Override
@@ -130,6 +175,7 @@ public final class SpearWheelScreen extends Screen {
             hoverPrev[i] = hoverNow[i];
             hoverNow[i] += Mth.clamp((i == hovered ? 1.0F : 0.0F) - hoverNow[i], -0.34F, 0.34F);
         }
+        if (pendingTargets != null && (pendingTargets == TitanSpears.volleyTargetsOf(held()) || ++pendingAge > TARGETS_WAIT)) pendingTargets = null;
         if (!SpearKeys.physicallyDown()) release();
     }
 
@@ -163,6 +209,12 @@ public final class SpearWheelScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0) {
+            // the chip first: sliceAt has no outer edge, so a click on the chip would otherwise pick the power in that direction
+            ItemStack stack = held();
+            if (chipShown(stack) && WheelMath.chipHit(chipRect(stack), mouseX, mouseY)) {
+                cycleTargets();
+                return true;
+            }
             int slice = sliceAt(mouseX, mouseY);
             if (slice >= 0) choose(slice, false);
             return true;
@@ -218,7 +270,8 @@ public final class SpearWheelScreen extends Screen {
         Ability current = SpearKeys.displayed(stack);
 
         int before = hovered;
-        hovered = sliceAt(mouseX, mouseY);
+        boolean onChip = chipShown(stack) && WheelMath.chipHit(chipRect(stack), mouseX, mouseY);
+        hovered = onChip ? -1 : sliceAt(mouseX, mouseY);           // the chip is no slice: releasing V over it picks nothing
         if (hovered >= 0 && hovered != before) SpearKeys.play(WakingSounds.SPEAR_WHEEL_TICK.get(), 1.0F);
 
         float open = (float) WheelMath.openProgress(age + partialTick);
@@ -319,6 +372,23 @@ public final class SpearWheelScreen extends Screen {
         Ability shown = hovered >= 0 ? Ability.byIndex(hovered) : current;
         drawCentre(g, power, shown, open);
         drawFooter(g, stack, power, shown, open);
+        if (chipShown(stack)) drawChip(g, stack, onChip, open, mouseX, mouseY);
+    }
+
+    /** The target chip above the ring: a dark pill with a rim in the Shard Volley's accent, which brightens under the cursor; lit text for a mode other than All. */
+    private void drawChip(GuiGraphics g, ItemStack stack, boolean over, float open, int mouseX, int mouseY) {
+        VolleyTargets mode = shownTargets(stack);
+        int[] c = chipRect(stack);
+        int accent = Ability.VOLLEY.accent();
+        g.fill(c[0], c[1], c[0] + c[2], c[1] + c[3], argb(0.72F * open, 0x0B0714));
+        int rim = argb((over ? 1.0F : 0.55F) * open, accent);
+        g.fill(c[0], c[1], c[0] + c[2], c[1] + 1, rim);
+        g.fill(c[0], c[1] + c[3] - 1, c[0] + c[2], c[1] + c[3], rim);
+        g.fill(c[0], c[1], c[0] + 1, c[1] + c[3], rim);
+        g.fill(c[0] + c[2] - 1, c[1], c[0] + c[2], c[1] + c[3], rim);
+        Component label = chipLabel(mode);
+        g.drawString(font, label, c[0] + WheelMath.CHIP_PAD, c[1] + (c[3] - 8) / 2 + 1, withAlpha(open, mode == VolleyTargets.ALL ? TEXT : accent), true);
+        if (over && open >= 1.0F) g.renderTooltip(font, Component.translatable("gui.wakingworld.spear_wheel.targets.tooltip"), mouseX, mouseY);
     }
 
     /**
@@ -330,7 +400,7 @@ public final class SpearWheelScreen extends Screen {
     private void drawFooter(GuiGraphics g, ItemStack stack, SpearPower power, Ability a, float open) {
         int relics = stack.getOrDefault(WakingComponents.TITAN_SPEAR_RELICS.get(), 0);
         boolean voidBound = (relics & TitanSpearLedger.RELIC_VOID) != 0, heartBound = (relics & TitanSpearLedger.RELIC_HEART) != 0;
-        int[] at = WheelMath.footer(width, height, 2 + (voidBound ? 1 : 0) + (heartBound ? 1 : 0));
+        int[] at = WheelMath.footer(width, height, 3 + (voidBound ? 1 : 0) + (heartBound ? 1 : 0));
         int cx = at[0], y = at[1];
         float maxWidth = at[2];
         if (power.has(a)) {
@@ -342,6 +412,9 @@ public final class SpearWheelScreen extends Screen {
             }
             if (a == Ability.VOLLEY) {
                 fit(g, Component.translatable("gui.wakingworld.spear_wheel.volleys", WakingConfig.spearVolleysFull()), cx, y, TEXT, maxWidth, 0.8F, open);
+                y += WheelMath.FOOTER_LINE;
+                fit(g, Component.translatable("gui.wakingworld.spear_wheel.volley_targets",
+                        Component.translatable("gui.wakingworld.spear_wheel.targets." + shownTargets(stack).key())), cx, y, TEXT, maxWidth, 0.8F, open);
                 y += WheelMath.FOOTER_LINE;
             }
         }

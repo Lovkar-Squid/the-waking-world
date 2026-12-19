@@ -849,6 +849,45 @@ public final class TitanSpears {
         return SetResult.SET;
     }
 
+    // ---- the Shard Volley's target setting -----------------------------------------------------------------------------
+
+    /** Why {@link #setVolleyTargets} did or did not change the setting. */
+    public enum TargetsResult {
+        SET, BAD_MODE, NO_SPEAR, HOLLOW, FOREIGN
+    }
+
+    /** Whom the Shard Volley of this stack may aim at: its component, {@link VolleyTargets#ALL} when there is none or it is unknown. */
+    public static VolleyTargets volleyTargetsOf(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return VolleyTargets.ALL;
+        return VolleyTargets.ofStored(stack.get(WakingComponents.TITAN_SPEAR_VOLLEY_TARGETS.get()));
+    }
+
+    /**
+     * The server side of {@code SetVolleyTargets}: sets whom the Shard Volley aims at on the spear in the player's main hand. It needs a mode
+     * id in range and a working spear of this holder in the main hand (the checks {@link #setAbility} makes, bar the ones about picking a
+     * power: the setting is no ability use, so neither the lock nor a charge in progress holds it back; a volley already in the air keeps
+     * the setting it started with). The component is written to the very stack object in hand; {@link VolleyTargets#ALL} removes it, so a
+     * spear on the default has nothing extra. Anything refused leaves the stack as it was.
+     */
+    public static TargetsResult setVolleyTargets(ServerPlayer player, int mode) {
+        if (!VolleyTargets.valid(mode)) return TargetsResult.BAD_MODE;
+        ItemStack stack = player.getMainHandItem();
+        if (stack.isEmpty() || !stack.is(WakingItems.TITAN_SPEAR.get())) return TargetsResult.NO_SPEAR;
+        MinecraftServer server = player.server;
+        if (isHollow(stack, server)) {
+            player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.hollow"), true);
+            return TargetsResult.HOLLOW;
+        }
+        SpearPower power = powerOf(stack, server);
+        if (power.holder().isPresent() && !power.holder().get().equals(player.getUUID())) {
+            player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.foreign"), true);
+            return TargetsResult.FOREIGN;
+        }
+        if (mode == VolleyTargets.ALL.id()) stack.remove(WakingComponents.TITAN_SPEAR_VOLLEY_TARGETS.get());
+        else stack.set(WakingComponents.TITAN_SPEAR_VOLLEY_TARGETS.get(), mode);
+        return TargetsResult.SET;
+    }
+
     /** Drops what is remembered about a player's ability changes (they left); also used by probes. */
     public static void forgetSets(UUID id) {
         LAST_SET.remove(id);

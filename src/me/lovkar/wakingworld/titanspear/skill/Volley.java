@@ -10,6 +10,7 @@ import me.lovkar.wakingworld.titanspear.SpearMotion;
 import me.lovkar.wakingworld.titanspear.SpearSkills;
 import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
+import me.lovkar.wakingworld.titanspear.VolleyTargets;
 import me.lovkar.wakingworld.titanspear.sigil.ElementHooks;
 import me.lovkar.wakingworld.titanspear.sigil.ElementTable;
 import net.minecraft.server.level.ServerLevel;
@@ -67,7 +68,10 @@ public final class Volley {
     public record Plan(Vec3 tip, Vec3 look, List<UUID> targets, List<Shard> shards) {
     }
 
-    /** Starts a volley on the server: picks the targets, plans the shards, sends the effect and runs the timeline. */
+    /**
+     * Starts a volley on the server: picks the targets, plans the shards, sends the effect and runs the timeline. Whom it may aim at is the
+     * spear's target setting ({@link VolleyTargets}), read from the stack in the holder's main hand when the volley starts and kept for all of it.
+     */
     public static Run start(ServerLevel level, ServerPlayer player) {
         return start(level, player, ElementHooks.resolve(player, player.getMainHandItem(), Ability.VOLLEY));
     }
@@ -79,10 +83,17 @@ public final class Volley {
 
     /** {@link #start(ServerLevel, ServerPlayer, ElementHooks.Cast)} at the charge fraction {@code f}: the first volley is planned and sent now. */
     public static Run start(ServerLevel level, ServerPlayer player, ElementHooks.Cast cast, float f) {
+        return start(level, player, cast, f, TitanSpears.volleyTargetsOf(player.getMainHandItem()));
+    }
+
+    /** {@link #start(ServerLevel, ServerPlayer, ElementHooks.Cast, float)} with the target setting given (a test seam; the item reads it off the stack). */
+    public static Run start(ServerLevel level, ServerPlayer player, ElementHooks.Cast cast, float f, VolleyTargets mode) {
         int volleys = SpearMotion.volleys(f, WakingConfig.spearVolleysFull());
         double range = SpearMotion.volleyRange(f, WakingConfig.spearVolleyRangeFull());
         double speed = SpearMotion.shardSpeed(f);
-        Run run = new Run(player, level, TitanSpears.now(level.getServer()), cast, volleys, range, speed);
+        // a Sea splash off a shard keeps to the same setting: a No players volley never splashes a player, a Monsters one never a pig
+        if (mode != VolleyTargets.ALL) cast.avoid(e -> SpearTargets.volleyRole(e, player, mode) == SpearTargets.Role.NONE);
+        Run run = new Run(player, level, TitanSpears.now(level.getServer()), cast, volleys, range, speed, mode);
         run.launch(0);
         lastPlan = run.plans.get(0);
         SpearSkills.add(run);
@@ -100,20 +111,23 @@ public final class Volley {
      * {@link SpearMotion#LOS_CHECKS} candidates in that order get the line-of-sight test. {@code priority} counts the first targets that are
      * of tier 0 or 1: they take the shards first ({@link SpearMotion#assign(int, int, int)}).
      */
-    record Picked(List<LivingEntity> targets, int priority) {
+    public record Picked(List<LivingEntity> targets, int priority) {
     }
 
     static Picked pick(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look, double range) {
-        return pick(level, player, eye, look, range, false);
+        return pick(level, player, eye, look, range, false, VolleyTargets.ALL);
     }
 
-    /** {@link #pick(ServerLevel, ServerPlayer, Vec3, Vec3, double)}; {@code ring}: no cone and no crosshair tier (the overcharged volley). */
-    static Picked pick(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look, double range, boolean ring) {
+    /**
+     * {@link #pick(ServerLevel, ServerPlayer, Vec3, Vec3, double)}; {@code ring}: no cone and no crosshair tier (the overcharged volley);
+     * {@code mode}: the spear's target setting, which only takes candidates away from what {@code roleOf} allows.
+     */
+    public static Picked pick(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look, double range, boolean ring, VolleyTargets mode) {
         AABB area = new AABB(eye, eye).inflate(range);
         List<LivingEntity> cands = new ArrayList<>();
         List<Vec3> aims = new ArrayList<>();
         for (LivingEntity e : SpearSkills.parentsIn(level, player, area)) {
-            if (SpearTargets.roleOf(e, player) == SpearTargets.Role.NONE) continue;
+            if (SpearTargets.volleyRole(e, player, mode) == SpearTargets.Role.NONE) continue;
             Vec3 aim = SpearSkills.aimPoint(e, eye);
             Vec3 to = aim.subtract(eye);
             if (to.length() > range || (!ring && SpearMotion.angleDegrees(look, to) > SpearMotion.VOLLEY_CONE_DEGREES)) continue;
@@ -169,6 +183,8 @@ public final class Volley {
     /** The server's timeline of one charged volley: up to four volleys, each planned at its own start. */
     public static final class Run extends Skill {
         private final ElementHooks.Cast cast;
+        /** Whom this volley may aim at, read when it started: a change of the setting mid-flight does not touch a volley in the air. */
+        private final VolleyTargets mode;
         private final int volleys;
         private final double range, speed, liveRange;
         /** Every volley planned so far, in order; shard ticks in a plan are counted from the release. */
@@ -178,9 +194,10 @@ public final class Volley {
         private int lastTick;
         private int landed, fizzled, harmless;
 
-        Run(ServerPlayer player, ServerLevel level, long t0, ElementHooks.Cast cast, int volleys, double range, double speed) {
+        Run(ServerPlayer player, ServerLevel level, long t0, ElementHooks.Cast cast, int volleys, double range, double speed, VolleyTargets mode) {
             super(player, level, t0);
             this.cast = cast;
+            this.mode = mode;
             this.volleys = volleys;
             this.range = range;
             this.speed = speed;
@@ -196,7 +213,7 @@ public final class Volley {
             Vec3 eye = player.getEyePosition();
             Vec3 look = player.getLookAngle().normalize();
             Vec3 tip = tipOf(player, look);
-            Picked pickedNow = pick(level, player, eye, look, range, cast.over());
+            Picked pickedNow = pick(level, player, eye, look, range, cast.over(), mode);
             List<LivingEntity> targets = pickedNow.targets();
             // the crosshair's and what is after the holder take the shards first (up to three each), the rest get what is left
             int[] assign = SpearMotion.assign(SpearMotion.SHARDS, targets.size(), pickedNow.priority());
@@ -240,6 +257,11 @@ public final class Volley {
         /** The elements this volley carries (test seam). */
         public ElementHooks.Cast cast() {
             return cast;
+        }
+
+        /** The target setting this volley went by (test seam). */
+        public VolleyTargets mode() {
+            return mode;
         }
 
         /** The first volley's plan. */
@@ -310,7 +332,7 @@ public final class Volley {
             Entity found = level.getEntity(shard.target());
             if (!(found instanceof LivingEntity target) || !target.isAlive() || target.isRemoved() || target.level() != level
                     || SpearSkills.aimPoint(target, player.getEyePosition()).distanceTo(player.getEyePosition()) > liveRange
-                    || SpearTargets.roleOf(target, player) == SpearTargets.Role.NONE) {
+                    || SpearTargets.volleyRole(target, player, mode) == SpearTargets.Role.NONE) {
                 harmless++;
                 return;
             }
@@ -318,7 +340,7 @@ public final class Volley {
             Vec3 tip = tipFor(shard);
             Vec3 aim = SpearSkills.aimPoint(target, tip);
             Vec3 before = target.getDeltaMovement();
-            SpearTargets.Role role = SpearTargets.roleOf(target, player);
+            SpearTargets.Role role = SpearTargets.volleyRole(target, player, mode);
             float base = SpearMotion.SHARD_DAMAGE * SpearTargets.damageScale(target);
             boolean did = SpearSkills.hurtKeepingImmunity(target, source, ElementHooks.amount(cast, target, role, base));
             if (did) {
