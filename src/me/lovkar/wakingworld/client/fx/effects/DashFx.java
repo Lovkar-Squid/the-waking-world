@@ -59,9 +59,9 @@ public final class DashFx extends Fx {
     private final int hitWindow;
     private final Set<Integer> hit = new HashSet<>();
     private int spent;
-    private final double[] px = new double[SpearFxMath.BOLT_SEGMENTS + 1], py = new double[SpearFxMath.BOLT_SEGMENTS + 1],
-            pz = new double[SpearFxMath.BOLT_SEGMENTS + 1];
-    private final float[] pu = new float[SpearFxMath.BOLT_SEGMENTS + 1], pa = new float[SpearFxMath.BOLT_SEGMENTS + 1];
+    private final double[] px = new double[SpearFxMath.BOLT_SEGMENTS_MAX + 1], py = new double[SpearFxMath.BOLT_SEGMENTS_MAX + 1],
+            pz = new double[SpearFxMath.BOLT_SEGMENTS_MAX + 1];
+    private final float[] pu = new float[SpearFxMath.BOLT_SEGMENTS_MAX + 1], pa = new float[SpearFxMath.BOLT_SEGMENTS_MAX + 1];
     /** Two directions across the path, for the bolt's jitter. */
     private final Vec3 across1, across2;
 
@@ -116,7 +116,8 @@ public final class DashFx extends Fx {
             Vec3 a = start.add(0.0, LIFT, 0.0), b = end.add(0.0, LIFT, 0.0);
             SpearFxClient.particle(WakingParticles.flash(TEAL, 2.0F), a.x, a.y, a.z, 0.0, 0.0, 0.0);
             SpearFxClient.particle(WakingParticles.flash(TEAL, 2.0F), b.x, b.y, b.z, 0.0, 0.0, 0.0);
-            int n = Math.min(SpearFxClient.budget(SPARKS), SpearFxClient.budget(BUDGET));
+            // 16 sparks for a short dash, more along a charged one (a spark or two a block), up to the budget
+            int n = Math.min(SpearFxClient.budget(SPARKS * Math.max(1, Math.min(3, (int) Math.ceil(a.distanceTo(b) / 8.0)))), SpearFxClient.budget(BUDGET));
             for (int i = 0; i < n; i++) {
                 double u = (i + shape.nextDouble()) / n;
                 Vec3 at = a.lerp(b, u);
@@ -204,11 +205,11 @@ public final class DashFx extends Fx {
         float t = age + pt;
         if (t < FADE && !riftOnly) {
             float alpha = 1.0F - t / FADE;
-            int n = SpearFxMath.BOLT_SEGMENTS;
+            int n = SpearFxMath.boltSegments(start.distanceTo(end));
             long seed2 = seed ^ 0x5DEECE66DL;
             for (int i = 0; i <= n; i++) {
                 double u = i / (double) n;
-                double o1 = SpearFxMath.boltOffset(seed, age, i), o2 = SpearFxMath.boltOffset(seed2, age, i);
+                double o1 = SpearFxMath.boltOffset(seed, age, i, n), o2 = SpearFxMath.boltOffset(seed2, age, i, n);
                 px[i] = start.x + (end.x - start.x) * u + across1.x * o1 + across2.x * o2;
                 py[i] = start.y + LIFT + (end.y - start.y) * u + across1.y * o1 + across2.y * o2;
                 pz[i] = start.z + (end.z - start.z) * u + across1.z * o1 + across2.z * o2;

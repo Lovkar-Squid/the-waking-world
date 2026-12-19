@@ -65,20 +65,33 @@ Heart, five times), and the **Titan's Gate** opens on the arena's rim to carry y
 
 **The Titan's Void Spear.** The player who does the most damage to the Titan wins a spear of black
 obsidian with violet veins: 4.5 blocks of reach, a sweep that cuts the mobs beside the target, and five
-powers that wake with it. Hold right-click and let go to use the one you chose on the wheel (the grave
-accent key, or sneak and scroll): the **Rift Throw** flies, opens a rift that pulls monsters in and
-bursts, and comes home; the **Void Dash** tears you up to eight blocks ahead, through the mobs in your
-path (a wall stops it), and leaves four afterimages; the **Shard Volley** sends up to five shards after
-what you face; the **Void Chain** hooks a mob and drags it to you, or a block and drags you; the **Sky
-Slam** lifts you and drives you down in a shockwave that throws back everything near. A win upgrades
-the spear's Awakening (I to IV) and the next power wakes; every move has its own hand, arm and camera
-animation, its own sounds and effects (all of it can be dialled back in the client config), and the
-vein glows in the colour of the chosen power. On a dedicated server there are at most five, ever,
-numbered I/5 to V/5 and engraved with the winner's name,
-one per player; only its holder can pick up a dropped spear, one left behind comes back to him, and he
-can hand it over in a short ritual for Ink. It cannot burn, despawn or wear out. In singleplayer every
-win gives one. Client keys (`wakingworld-client.toml`, `[spear]`): `spearScreenEffects`,
-`spearScreenDistortion`, `spearSneakScroll`, `spearSmoothGlow`, `spearCustomPoses`, `spearElementHalos`.
+powers that wake with it. Hold right-click and let go to use the one you chose on the wheel (**V**: tap
+for the next power, hold for the wheel; or sneak and scroll): the **Rift Throw** flies, opens a rift that
+pulls monsters in and bursts, and comes home; the **Void Dash** tears you ahead through the mobs in your
+path (a wall stops it) and leaves four afterimages; the **Shard Volley** sends shards after what you
+face; the **Void Chain** hooks a mob and drags it to you, or a block and drags you; the **Sky Slam**
+lifts you and drives you down in a shockwave that throws back everything near.
+**Charge:** the longer you hold, the further each power reaches, up to a full charge at 3 seconds (the
+Dash 8 to 40 blocks, the Chain 20 to 64, the Volley one volley to four, the Rift Throw about 25 to 150
+blocks). A ring round the crosshair fills as you charge, markers show where the Dash ends, what the Chain
+hooks and where the Rift lands, you walk at half speed, and **V while charging cancels** the charge
+(nothing is thrown, no cooldown). **Combos:** for a second and a half after a power, a different one
+fires at once from the shortest charge and may cut a move short (the Slam's lift into a Dash); a small arc
+under the crosshair shows the window. **Relics**, bound to the spear for good at a Sigil Altar: the **Void
+Sigil** lets you hold past full charge for an overcharge, a stronger version of each power with a longer
+cooldown (the Dash leaves a rift, the Chain takes a group, the Volley fires a ring, a bigger Rift and
+Slam); the **Heart of the End** (give it to the spear instead of eating it) cuts every cooldown by a
+quarter and returns a tenth of the damage the spear does as health, as souls that fly to you. The spear
+hits every mob except your own and tamed pets, villagers and traders, colony people, the kingdom's
+people and players without PvP. A win upgrades the spear's Awakening (I to IV) and the next power wakes;
+every move has its own hand, arm and camera animation, its own sounds and effects (all of it can be
+dialled back in the client config), and the vein glows in the colour of the chosen power. On a dedicated
+server there are at most five, ever, numbered I/5 to V/5 and engraved with the winner's name, one per
+player; only its holder can pick up a dropped spear, one left behind comes back to him, and he can hand
+it over in a short ritual for Ink. It cannot burn, despawn or wear out. In singleplayer every win gives
+one. Client keys (`wakingworld-client.toml`, `[spear]`): `spearScreenEffects`, `spearScreenDistortion`,
+`spearSneakScroll`, `spearSmoothGlow`, `spearCustomPoses`, `spearElementHalos`, `spearChargeRing`,
+`spearChargeMarkers`.
 
 **The Hourglass of Restoration.** Craft it from a Heart and turn the whole battlefield back to how it
 was - every block, every tree, exactly.

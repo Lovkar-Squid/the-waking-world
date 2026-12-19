@@ -48,8 +48,9 @@ public final class SpearCamera {
     }
 
     /** The local player's own beat has begun. */
-    static void began(Beat beat) {
-        if (beat == Beat.DASH) ScreenFx.speedLines(DASH_LINES);
+    static void began(Beat beat, int variant) {
+        // a dash's lines last as long as it flies (10 ticks at full charge), never fewer than round 2's 6
+        if (beat == Beat.DASH) ScreenFx.speedLines(Math.max(DASH_LINES, variant));
     }
 
     /** The local player's slam landed at {@code at}: a white flash, the violet vignette, and the ripple. */
