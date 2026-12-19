@@ -364,8 +364,14 @@ public final class Chain {
                     return;
                 }
             }
-            if (plan.state() != State.PULL) group(t, target);                    // a reel: the extras are brought to the hook
-            if (plan.state() == State.PULL) end(t);                              // nothing to pull: a blocked or lethal hit
+            if (plan.state() != State.PULL) {
+                group(t, target);                                                // a reel: the extras are brought to the hook
+                return;
+            }
+            // nothing to pull (a blocked or lethal hit), but the hook landed: an overcharged chain's group is still brought in on the
+            // pull's timeline, and the chain is let go once it is in (extrasStep); with no group it is let go now
+            group(t, target);
+            if (extras.isEmpty()) end(t);
         }
 
         /** One tick of the pull: the mob's velocity towards the point before the holder, until it is near or the 12 ticks are used. */
@@ -525,6 +531,8 @@ public final class Chain {
                 e.hurtMarked = true;
                 x.pulled++;
             }
+            // a pull whose primary was not pulled (a blocked or lethal hit) held the chain only for its group: let go once the group is in
+            if (extras.isEmpty() && !pulling && plan.state() == State.PULL) end(t);
         }
 
         private void finishExtra(Extra x) {

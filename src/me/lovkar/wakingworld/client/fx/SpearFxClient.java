@@ -163,7 +163,7 @@ public final class SpearFxClient {
      */
     public static void ownOverRift(SpearFx fx) {
         if (ownDash != null) ownDash.dropTear();
-        add(DashFx.riftOnly(fx.a(), fx.seed(), SpearFx.elementsOf(fx.seed())), true);
+        add(DashFx.riftOnly(fx.a(), fx.seed(), SpearFx.elementsOf(fx.seed()), ownDash), true);
     }
 
     /** The server refused the local player's dash. */

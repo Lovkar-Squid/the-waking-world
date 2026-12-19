@@ -2923,6 +2923,7 @@ public class HeadlessCheck {
         r3Expect(me.lovkar.wakingworld.titanspear.SpearMotion.CHAIN_GROUP_MAX == 4 && me.lovkar.wakingworld.titanspear.SpearMotion.CHAIN_GROUP_RADIUS == 4.0, "12 the chain group's size and reach");
         // the example of plan section 2: Rift 8 s, overcharged, with the Heart = 160 x 1.5 x 0.75 = 180
         r3Expect(me.lovkar.wakingworld.titanspear.SpearCooldowns.ticks(160, true, 1.5, true, 0.25, false) == 180, "12 the cooldown example");
+        System.out.println("round 3 (R3e): RiftMath against the old inline rift, the overcharged rift, Dash rift, Slam, ring and water flag OK");
     }
 
     /** R3f fills this. */

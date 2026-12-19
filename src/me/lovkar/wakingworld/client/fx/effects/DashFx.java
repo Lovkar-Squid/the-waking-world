@@ -80,9 +80,15 @@ public final class DashFx extends Fx {
         this(start, end, seed, elements, dashTicks, SpearFx.isOver(seed), false);
     }
 
-    /** The holder's own overcharged dash from the server's packet: only the rift at {@code start} and its burst (his client drew the bolt at the release). */
-    public static DashFx riftOnly(Vec3 start, long seed, int elements) {
-        return new DashFx(start, start.add(0.0, 0.0, 1.0), seed, elements, SpearMotion.DASH_TICKS, true, true);
+    /**
+     * The holder's own overcharged dash from the server's packet: only the rift at {@code start} and its burst (his client drew the bolt at the
+     * release). {@code predicted} is his own dash's effect (or null): its tear has been opening since the release, so the rift goes on from
+     * there (at most {@link SpearMotion#DASH_RIFT_FROM} ticks in) instead of opening a second time.
+     */
+    public static DashFx riftOnly(Vec3 start, long seed, int elements, DashFx predicted) {
+        DashFx fx = new DashFx(start, start.add(0.0, 0.0, 1.0), seed, elements, SpearMotion.DASH_TICKS, true, true);
+        if (predicted != null) fx.age = Math.max(-1, Math.min(predicted.age, SpearMotion.DASH_RIFT_FROM) - 1);
+        return fx;
     }
 
     private DashFx(Vec3 start, Vec3 end, long seed, int elements, int dashTicks, boolean over, boolean riftOnly) {
@@ -124,7 +130,7 @@ public final class DashFx extends Fx {
             riftTick(shape);
             return age < SpearMotion.DASH_RIFT_BURST_TICK + RING_GROW + RING_FADE || (!riftOnly && age < FADE);
         }
-        if (age == SpearMotion.SNAP_TICK) {
+        if (age == SpearMotion.SNAP_TICK && !tearDropped) {                     // an overcharged dash has no snap: its rift (riftOnly) bursts at 40
             Vec3 a = start.add(0.0, TEAR_LIFT, 0.0);
             SpearFxClient.particle(WakingParticles.flash(TEAL, 3.0F), a.x, a.y, a.z, 0.0, 0.0, 0.0);
         }

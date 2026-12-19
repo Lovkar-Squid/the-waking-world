@@ -135,6 +135,7 @@ public final class SpearRelicsProbe {
         add("9b overcharged Dash", l -> dashScene(l, true));
         add("9c overcharged Chain", l -> chainScene(l, true, false));
         add("9c2 overcharged Chain on a heavy primary (a reel)", l -> chainScene(l, true, true));
+        add("9c3 overcharged Chain whose hit kills the primary", this::chainKilled);
         add("9d overcharged Chain, protection", this::chainProtection);
         add("9e overcharged Volley", l -> volleyScene(l, true));
         add("9f overcharged Slam", l -> slamScene(l, true));
@@ -1130,6 +1131,48 @@ public final class SpearRelicsProbe {
                             hurt(chainPrimary) && hurtMask.indexOf("1") < 0 && group == null && chainRun.groupHurt() == 0 && chainRun.groupMoved() == 0
                                     && extras.stream().allMatch(z -> extraAt.get(extras.indexOf(z)).distanceTo(z.position()) < 0.05), "hurt " + hurtMask);
                 }
+                clearScrap();
+                SpearSkills.clearAll();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    /** 9c3: the chain's own hit kills the primary; the hook landed, so the group is still hurt and brought to the holder on the pull's timeline. */
+    private boolean chainKilled(final ServerLevel level) {
+        final double hx = SX - 10.5, hz = SZ + 10.5, px = SX + 5.5;
+        switch (ph) {
+            case 0 -> {
+                bind(level, true);
+                clearScrap();
+                extras.clear();
+                extraAt.clear();
+                SpearSkills.clearAll();
+                WakingNet.sentForTest.clear();
+                stand(a, hx, hz);
+                chainPrimary = still(level, EntityType.ZOMBIE, px, hz, 2);                 // the chain's 4 kills it
+                for (double dz : new double[] {1.5, -2.0}) {
+                    final Zombie z = still(level, EntityType.ZOMBIE, px, hz + dz, 100);
+                    extras.add(z);
+                    extraAt.add(z.position());
+                }
+                fire(level, Ability.CHAIN);
+                chainRun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                check("9c3 an overcharged Chain finds a 2-health primary as a PULL", chainRun != null && chainRun.plan().state() == Chain.State.PULL
+                        && chainRun.plan().targetId() == chainPrimary.getId(), "plan " + (chainRun == null ? null : chainRun.plan()));
+                ph = 1;
+            }
+            case 1 -> {
+                if (tick - stepStart < 30) return false;
+                final boolean pulled = extras.get(0).getX() < extraAt.get(0).x - 2.0 && extras.get(1).getX() < extraAt.get(1).x - 2.0;
+                final SpearFx group = firstOf(SpearFx.CHAIN_GROUP);
+                check("9c3 the hit killed the primary, and the two zombies within 4 of the hook were still hurt (4 each), pulled to the holder and named in CHAIN_GROUP; the chain was let go after",
+                        !chainPrimary.isAlive() && extras.stream().allMatch(z -> Math.abs(lost(z) - 4.0) < 1.0E-3) && pulled && chainRun.groupMoved() == 2
+                                && group != null && group.ids().length == 2 && chainRun.endedAt() > chainRun.plan().hookTick() && firstOf(SpearFx.CHAIN_END) != null,
+                        "primary alive " + chainPrimary.isAlive() + ", at " + positions() + ", group moved " + chainRun.groupMoved() + ", ended " + chainRun.endedAt() + ", group " + group);
                 clearScrap();
                 SpearSkills.clearAll();
                 return true;
