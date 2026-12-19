@@ -244,6 +244,21 @@ final class Round3bCheck {
         // the cap of three to a target holds in every volley
         int[] one = SpearMotion.assign(5, 1), two = SpearMotion.assign(5, 2);
         expect(java.util.Arrays.equals(one, new int[] {0, 0, 0, -1, -1}) && java.util.Arrays.equals(two, new int[] {0, 1, 0, 1, 0}), "assign still caps three to a target");
+        // the priority targets (tiers 0 and 1) take the shards first: a zombie in front of four sheep takes three, two sheep one each
+        expect(java.util.Arrays.equals(SpearMotion.assign(5, 5, 1), new int[] {0, 0, 0, 1, 2}), "a zombie before four sheep takes the cap of three: "
+                + java.util.Arrays.toString(SpearMotion.assign(5, 5, 1)));
+        expect(java.util.Arrays.equals(SpearMotion.assign(5, 2, 1), new int[] {0, 0, 0, 1, 1}) && java.util.Arrays.equals(SpearMotion.assign(5, 4, 2), new int[] {0, 1, 0, 1, 0}),
+                "two priority targets take all five; one takes three and the rest go round");
+        for (int k = 0; k <= 5; k++) {
+            expect(java.util.Arrays.equals(SpearMotion.assign(5, k, 0), SpearMotion.assign(5, k)) && java.util.Arrays.equals(SpearMotion.assign(5, k, k), SpearMotion.assign(5, k)),
+                    "with no tier-2 target (or none of tiers 0-1) it is round 2's spread, k = " + k);
+            for (int p = 0; p <= k; p++) {
+                int[] got = SpearMotion.assign(5, k, p);
+                int[] per = new int[Math.max(1, k)];
+                for (int t : got) if (t >= 0) per[t]++;
+                for (int c : per) expect(c <= SpearMotion.MAX_PER_TARGET, "the cap of three holds with a priority, k = " + k + ", p = " + p);
+            }
+        }
         // the order: the crosshair first, then what is after the holder, then the rest; nearest first inside a tier
         int[] order = SpearMotion.volleyOrder(new int[] {2, 1, 0, 1, 2}, new double[] {1.0, 5.0, 9.0, 3.0, 0.5});
         expect(java.util.Arrays.equals(order, new int[] {2, 3, 1, 4, 0}), "volleyOrder: tier 0 before 1 before 2, nearer first within a tier: " + java.util.Arrays.toString(order));

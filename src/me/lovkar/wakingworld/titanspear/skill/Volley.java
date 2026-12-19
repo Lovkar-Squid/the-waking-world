@@ -43,7 +43,9 @@ import java.util.UUID;
  * which looks for its targets again from where the holder stands and looks <em>at that tick</em>; the range runs from 20 to
  * {@code spearVolleyRangeFull} (60) and the shards from 1.6 to 3.2 blocks a tick. A volley's candidates are ordered by tier (the entity
  * under the crosshair, then what is after the holder, then every other mob the spear may hit), then by distance, and only the first 24
- * get the line-of-sight test. No cap holds across volleys.</p>
+ * get the line-of-sight test. The targets of tiers 0 and 1 share the shards first (shard {@code s} to {@code s mod} their number, three at
+ * most to one) and only what they cannot take goes round the rest the same way ({@link SpearMotion#assign(int, int, int)}): a zombie in a
+ * herd of sheep takes three, two sheep one each. With no tier-2 target that is round 2's spread. No cap holds across volleys.</p>
  */
 public final class Volley {
     private Volley() {
@@ -93,9 +95,13 @@ public final class Volley {
     /**
      * The volley's targets: alive, hittable, within {@code range} and the cone of the look, in line of sight, in priority order (the
      * entity under the crosshair, then what is after the holder, then the rest; nearest first within a tier), at most five. Only the first
-     * {@link SpearMotion#LOS_CHECKS} candidates in that order get the line-of-sight test.
+     * {@link SpearMotion#LOS_CHECKS} candidates in that order get the line-of-sight test. {@code priority} counts the first targets that are
+     * of tier 0 or 1: they take the shards first ({@link SpearMotion#assign(int, int, int)}).
      */
-    static List<LivingEntity> pick(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look, double range) {
+    record Picked(List<LivingEntity> targets, int priority) {
+    }
+
+    static Picked pick(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look, double range) {
         AABB area = new AABB(eye, eye).inflate(range);
         List<LivingEntity> cands = new ArrayList<>();
         List<Vec3> aims = new ArrayList<>();
@@ -107,7 +113,7 @@ public final class Volley {
             cands.add(e);
             aims.add(aim);
         }
-        if (cands.isEmpty()) return cands;
+        if (cands.isEmpty()) return new Picked(cands, 0);
         int cross = crosshair(cands, eye, look, range);
         int[] tiers = new int[cands.size()];
         double[] distances = new double[cands.size()];
@@ -117,13 +123,15 @@ public final class Volley {
             distances[i] = eye.distanceToSqr(aims.get(i));
         }
         List<LivingEntity> out = new ArrayList<>();
-        int checked = 0;
+        int checked = 0, priority = 0;
         for (int i : SpearMotion.volleyOrder(tiers, distances)) {
             if (out.size() >= SpearMotion.SHARDS || checked >= SpearMotion.LOS_CHECKS) break;
             checked++;
-            if (clear(level, player, eye, aims.get(i))) out.add(cands.get(i));
+            if (!clear(level, player, eye, aims.get(i))) continue;
+            out.add(cands.get(i));
+            if (tiers[i] <= 1) priority++;
         }
-        return out;
+        return new Picked(out, priority);
     }
 
     /** The candidate the holder's look ray meets first within {@code range} (its boxes grown by the chain's pick radius), or -1. */
@@ -181,8 +189,12 @@ public final class Volley {
             Vec3 eye = player.getEyePosition();
             Vec3 look = player.getLookAngle().normalize();
             Vec3 tip = tipOf(player, look);
-            List<LivingEntity> targets = pick(level, player, eye, look, range);
-            int[] assign = SpearMotion.assign(SpearMotion.SHARDS, targets.size());
+            Picked pickedNow = pick(level, player, eye, look, range);
+            List<LivingEntity> targets = pickedNow.targets();
+            // the crosshair's and what is after the holder take the shards first (up to three each), the rest get what is left
+            int[] assign = SpearMotion.assign(SpearMotion.SHARDS, targets.size(), pickedNow.priority());
+            boolean[] shot = new boolean[targets.size()];
+            for (int s : assign) if (s >= 0) shot[s] = true;
             List<Shard> shards = new ArrayList<>();
             int[] ids = new int[SpearMotion.SHARDS];
             int[] ticks = new int[SpearMotion.SHARDS];
@@ -202,10 +214,12 @@ public final class Volley {
                     ticks[s] = hit;
                 }
             }
+            // the plan's targets are the ones a shard flies to (a sheep that was picked but got none is not one)
             List<UUID> picked = new ArrayList<>();
-            for (LivingEntity t : targets) {
-                picked.add(t.getUUID());
-                pickedIds.add(t.getId());
+            for (int i = 0; i < targets.size(); i++) {
+                if (!shot[i]) continue;
+                picked.add(targets.get(i).getUUID());
+                pickedIds.add(targets.get(i).getId());
             }
             cast.exclude(pickedIds);                                             // a Sea splash never takes a shard's own target
             Plan plan = new Plan(tip, look, picked, List.copyOf(shards));

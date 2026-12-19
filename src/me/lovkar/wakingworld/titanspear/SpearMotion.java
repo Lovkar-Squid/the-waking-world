@@ -522,6 +522,28 @@ public final class SpearMotion {
         return out;
     }
 
+    /**
+     * {@link #assign(int, int)} with a priority (round 3 plan 3.1, "the zombie before the sheep"): the first {@code priority} of the
+     * {@code targets} (tiers 0 and 1 of {@link #volleyOrder}: the crosshair's and what is after the holder) share the shards first, shard
+     * {@code s} -> {@code s mod priority}, at most {@link #MAX_PER_TARGET} to one; only the shards they cannot take go round the others in
+     * the same way. With no priority target, or only priority targets, it is {@link #assign(int, int)} itself (round 2's spread).
+     */
+    public static int[] assign(int shards, int targets, int priority) {
+        int p = Math.max(0, Math.min(priority, targets));
+        if (p == 0 || p == targets) return assign(shards, targets);
+        int[] out = assign(shards, p);
+        int rest = targets - p, k = 0;
+        int[] taken = new int[rest];
+        for (int s = 0; s < out.length; s++) {
+            if (out[s] >= 0) continue;
+            int t = k++ % rest;
+            if (taken[t] >= MAX_PER_TARGET) continue;
+            taken[t]++;
+            out[s] = p + t;
+        }
+        return out;
+    }
+
     // -- the Rift Throw
 
     /** The thrown spear's speed at charge {@code f}: 2.5 at f = 0, 4.0 at f = 1. */
