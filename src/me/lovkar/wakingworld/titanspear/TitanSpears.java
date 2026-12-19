@@ -11,6 +11,7 @@ import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.sigil.Element;
+import me.lovkar.wakingworld.titanspear.sigil.SigilRite;
 import me.lovkar.wakingworld.titanspear.sigil.SigilSessions;
 import me.lovkar.wakingworld.titanspear.sigil.SpearSigils;
 import net.minecraft.ChatFormatting;
@@ -618,7 +619,19 @@ public final class TitanSpears {
      * snapshot is taken here and then written by its IO worker, one save after another in order.
      */
     public static void saveNow(MinecraftServer server) {
+        if (failNextSave) {
+            failNextSave = false;
+            throw new IllegalStateException("test: save failed");
+        }
         server.overworld().getDataStorage().save();
+    }
+
+    /** Test seam (round 3 R3d): the next {@link #saveNow} throws once instead of saving, as a full disk would. */
+    private static boolean failNextSave;
+
+    /** Test seam: makes the next {@link #saveNow} fail once (the relic probe's failed write). */
+    public static void failNextSaveForTest() {
+        failNextSave = true;
     }
 
     // ---- hollow or not ---------------------------------------------------------------------------------
@@ -722,6 +735,36 @@ public final class TitanSpears {
             throw e;
         }
         WakingWorld.LOGGER.info("titan spear {} carries the sigil of {} now", c.label(), el.land());
+    }
+
+    /**
+     * The only writer of a relic bit (round 3 plan 3.7), the way {@link #socketSigil} writes a socket bit: relic {@code relic} (0 the Void
+     * Sigil, 1 the Heart of the End) is bound to the copy for good, the binding goes into its log (6 or 7) and the ledger is saved at once.
+     * Called from the one commit tick of the relic's rite, which takes the relic from the inventory right after. A failed write puts the
+     * bit and the log back and rethrows, so nothing is consumed on a failure.
+     */
+    public static void bindRelic(MinecraftServer server, TitanSpearLedger.Copy c, int relic, ServerPlayer holder) {
+        TitanSpearLedger ledger = TitanSpearLedger.get(server);
+        int before = c.relics();
+        int offering = SigilRite.FIRST_RELIC + relic;
+        ledger.setRelics(c, before | SigilRite.relicBit(offering));
+        ledger.logSigil(c, now(server), offering, holder == null ? null : holder.getUUID());
+        try {
+            saveNow(server);
+        } catch (RuntimeException e) {
+            ledger.setRelics(c, before);
+            ledger.unlogLastSigil(c);                                            // the log names no binding that did not happen
+            throw e;
+        }
+        WakingWorld.LOGGER.info("titan spear {} carries the {} now", c.label(), relic == 0 ? "Void Sigil" : "Heart of the End");
+    }
+
+    /**
+     * The one Heart gate (round 3 plan 3.7): true when {@code relics} has the Heart of the End and {@code spearRelics} is on. Its
+     * shorter cooldowns and its life steal both ask this; what is bound stays bound when the switch is off.
+     */
+    public static boolean heartOn(int relics) {
+        return WakingConfig.spearRelics() && (relics & TitanSpearLedger.RELIC_HEART) != 0;
     }
 
     /**

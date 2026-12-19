@@ -556,10 +556,10 @@ public final class WakingNet {
         if (player.isUsingItem() && player.getUseItem().getItem() instanceof me.lovkar.wakingworld.item.TitanSpearItem) player.stopUsingItem();
     }
 
-    /** Server: a relic binding asked for. Only checked (0-1) and logged until the relic chunk (R3d) fills it. */
+    /** Server: a relic binding asked for at the Sigil Altar (round 3 plan 3.7): 0 the Void Sigil, 1 the Heart of the End; anything else is dropped. */
     public static void relicBegin(ServerPlayer player, int relic) {
         if (relic < 0 || relic > 1) return;
-        WakingWorld.LOGGER.debug("relic {} binding asked by {} (not handled yet)", relic, player.getScoreboardName());
+        me.lovkar.wakingworld.titanspear.sigil.SigilSessions.beginRelic(player, relic);
     }
 
     /** Client: how many ticks I held the Titan spear I am about to release (plan 3 section 3.1). */
