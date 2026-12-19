@@ -97,6 +97,8 @@ public final class SpearFxClient {
             case SpearFx.VOLLEY -> add(new VolleyFx(fx), preview || isLocal(fx.entityId()));
             case SpearFx.CHAIN_THROW -> chain(fx, preview);
             case SpearFx.CHAIN_END -> chainEnd(fx);
+            // an overcharged chain's group: thinner chains from the main chain's head to each extra it pulled (round 3 plan 3.7)
+            case SpearFx.CHAIN_GROUP -> add(new ChainFx.Group(fx, CHAINS.get(fx.entityId())), preview || isLocal(fx.entityId()));
             case SpearFx.SLAM_START -> slam(fx.entityId(), fx.seed(), preview);
             case SpearFx.SLAM_IMPACT -> slamImpact(fx, preview);
             case SpearFx.AWAKEN -> add(new AwakenFx(fx), preview);
@@ -153,6 +155,15 @@ public final class SpearFxClient {
             Afterimages ghosts = new Afterimages(mc.player.getId(), start, end, f);
             if (add(ghosts, true)) ownGhosts = ghosts;
         }
+    }
+
+    /**
+     * The holder's own overcharged dash, from the server's packet (round 3 plan 3.7): his client drew the bolt at the release, so this plays only
+     * the rift at the start point, its 40 ticks and its burst; the predicted dash's own tear (which would snap at tick 20) gives way to it.
+     */
+    public static void ownOverRift(SpearFx fx) {
+        if (ownDash != null) ownDash.dropTear();
+        add(DashFx.riftOnly(fx.a(), fx.seed(), SpearFx.elementsOf(fx.seed()), ownDash), true);
     }
 
     /** The server refused the local player's dash. */

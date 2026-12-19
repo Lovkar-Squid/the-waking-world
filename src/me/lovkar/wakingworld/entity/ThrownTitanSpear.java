@@ -10,6 +10,7 @@ import me.lovkar.wakingworld.titanspear.SpearDamage;
 import me.lovkar.wakingworld.titanspear.SpearGuard;
 import me.lovkar.wakingworld.titanspear.SpearMark;
 import me.lovkar.wakingworld.titanspear.SpearMotion;
+import me.lovkar.wakingworld.titanspear.RiftMath;
 import me.lovkar.wakingworld.titanspear.SpearPower;
 import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.sigil.ElementHooks;
@@ -113,15 +114,30 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     /** The flight's tick limit at the minimum charge (round 3: a charged throw flies longer, see {@link #maxFlight()}). */
     public static final int MAX_FLIGHT = 30;
     public static final float HIT_DAMAGE = 9.0F;
-    /** Ticks from the impact to the burst. */
-    public static final int RIFT_TICKS = 50;
+    /** Ticks from the impact to the burst (the normal rift; see {@link #riftTicks(boolean)} for the overcharged one's 60). */
+    public static final int RIFT_TICKS = RiftMath.RIFT_TICKS;
     /** Ticks 0-5 are the opening; the pull runs from tick 6 to tick 49. */
     public static final int OPEN_TICKS = 6;
     public static final double HOVER = 1.5;
-    public static final double PULL_RADIUS = 7.0;
-    public static final double HOLD_RADIUS = 1.2;
-    public static final double BURST_RADIUS = 5.0;
-    public static final float BURST_DAMAGE = 14.0F;
+    public static final double PULL_RADIUS = RiftMath.PULL_RADIUS;
+    public static final double HOLD_RADIUS = RiftMath.HOLD_RADIUS;
+    public static final double BURST_RADIUS = RiftMath.BURST_RADIUS;
+    public static final float BURST_DAMAGE = RiftMath.BURST_DAMAGE;
+
+    /** Ticks from the impact to the burst of a rift that is overcharged (the Void Sigil, round 3 plan 3.7: 60) or not (50). */
+    public static int riftTicks(boolean over) {
+        return RiftMath.riftTicks(over);
+    }
+
+    /** The burst's radius: 5, or 8 overcharged. */
+    public static double burstRadius(boolean over) {
+        return RiftMath.burstRadius(over);
+    }
+
+    /** The pull's radius: 7, or 10 overcharged. */
+    public static double pullRadius(boolean over) {
+        return RiftMath.pullRadius(over);
+    }
     /** The spear rises {@link #HOVER} blocks during these ticks after the burst; the return starts after them. */
     public static final int RISE_TICKS = 4;
     public static final double CATCH_RADIUS = 1.5;
@@ -160,6 +176,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
     private static final EntityDataAccessor<Vector3f> DATA_CENTRE = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.VECTOR3);
     /** The flight's gravity (round 3: a charged throw falls less), synced so the client's own stepping between updates matches. */
     private static final EntityDataAccessor<Float> DATA_GRAVITY = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.FLOAT);
+    /** Whether this throw was overcharged (round 3 plan 3.7): its rift is the big one; the client times its effect by it. */
+    private static final EntityDataAccessor<Boolean> DATA_OVER = SynchedEntityData.defineId(ThrownTitanSpear.class, EntityDataSerializers.BOOLEAN);
 
     /** The server's own reference to the stack (the very object that was taken from the hand). */
     private ItemStack held = ItemStack.EMPTY;
@@ -255,6 +273,21 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         this.entityData.set(DATA_GRAVITY, (float) gravity);
     }
 
+    /** Marks the throw as overcharged (the item, at the throw): its rift pulls and bursts as the big one and lasts 60 ticks. */
+    public void setOver(boolean over) {
+        this.entityData.set(DATA_OVER, over);
+    }
+
+    /** Whether this throw is overcharged (synced: the client reads the same). */
+    public boolean over() {
+        return this.entityData.get(DATA_OVER);
+    }
+
+    /** The ticks this throw's rift runs before the burst: 50, or 60 overcharged. */
+    public int riftTicks() {
+        return riftTicks(over());
+    }
+
     /** The ticks this flight lasts before the rift opens in mid air. */
     public int maxFlight() {
         return maxFlight;
@@ -270,6 +303,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         if (cast == null && !castTried && this.getOwner() != null) {
             castTried = true;
             cast = ElementHooks.rebuild(this.getOwner(), Ability.RIFT, elements);
+            if (cast != null) cast.over(over());
         }
         return cast;
     }
@@ -367,6 +401,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         builder.define(DATA_RIFT_TICK, 0);
         builder.define(DATA_CENTRE, new Vector3f());
         builder.define(DATA_GRAVITY, (float) GRAVITY);
+        builder.define(DATA_OVER, false);
     }
 
     // ---- closed doors -----------------------------------------------------------------------------------------
@@ -572,19 +607,20 @@ public class ThrownTitanSpear extends ThrowableProjectile {
 
     private void tickRift(ServerLevel level) {
         int t = riftTick;
-        if (t >= RIFT_TICKS + RISE_TICKS) {
+        int burstAt = riftTicks();
+        if (t >= burstAt + RISE_TICKS) {
             startReturn(level);
             return;
         }
         Vec3 hover = centre.add(0, HOVER, 0);
         if (t < OPEN_TICKS) this.setPos(from.lerp(hover, (t + 1) / (double) OPEN_TICKS));
-        else if (t < RIFT_TICKS) this.setPos(hover);
-        else this.setPos(hover.add(0, HOVER * Math.min(1.0, (t - RIFT_TICKS + 1) / (double) RISE_TICKS), 0));
+        else if (t < burstAt) this.setPos(hover);
+        else this.setPos(hover.add(0, HOVER * Math.min(1.0, (t - burstAt + 1) / (double) RISE_TICKS), 0));
         this.setXRot(90.0F);
         Entity owner = this.getOwner();
-        if (t >= OPEN_TICKS && t < RIFT_TICKS) pull(level, owner);
-        if (t == RIFT_TICKS) burst(level, owner);
-        if (t == RIFT_TICKS + 3) {
+        if (t >= OPEN_TICKS && t < burstAt) pull(level, owner);
+        if (t == burstAt) burst(level, owner);
+        if (t == burstAt + 3) {
             level.sendParticles(WakingParticles.ring(0xE6D2FF, 2.0f), centre.x, centre.y, centre.z, 1, 0, 0, 0, 0);
         }
         setRiftTick(t + 1);
@@ -612,21 +648,23 @@ public class ThrownTitanSpear extends ThrowableProjectile {
      * hit but not hostile (animals, golems, neutral mobs): they are never pulled, only pushed by a burst that landed.
      */
     private void pull(ServerLevel level, Entity owner) {
-        AABB area = new AABB(centre, centre).inflate(PULL_RADIUS);
+        boolean over = over();
+        double radius = RiftMath.pullRadius(over), cap = RiftMath.pullCap(over);
+        AABB area = new AABB(centre, centre).inflate(radius);
         DamageSource source = riftSource(level, owner);
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area, x -> SpearTargets.pullableBeforeHurt(x, owner, source, refusedId))) {
             double d = distanceToBox(e.getBoundingBox(), centre);
-            if (d > PULL_RADIUS) continue;
+            if (d > radius) continue;
             Vec3 v = e.getDeltaMovement();
             if (d <= HOLD_RADIUS) {
                 v = v.scale(0.5);                                                // held
             } else {
                 double resist = Mth.clamp(e.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE), 0.0, 1.0);
-                double strength = (0.06 + 0.10 * (1.0 - d / PULL_RADIUS)) * (1.0 - resist) * (e instanceof Player ? 0.5 : 1.0);
+                double strength = RiftMath.pullStrength(d, radius, resist, e instanceof Player, cap);
                 Vec3 dir = centre.subtract(e.getBoundingBox().getCenter()).normalize();
                 v = v.add(dir.x * strength, Mth.clamp(dir.y * strength, -0.04, 0.04), dir.z * strength);
-                double horizontal = Math.sqrt(v.x * v.x + v.z * v.z);
-                if (horizontal > 0.6) v = new Vec3(v.x * 0.6 / horizontal, v.y, v.z * 0.6 / horizontal);
+                double scale = RiftMath.horizontalCap(v.x, v.z, cap);
+                if (scale < 1.0) v = new Vec3(v.x * scale, v.y, v.z * scale);
             }
             e.setDeltaMovement(v);
             e.hurtMarked = true;
@@ -639,13 +677,16 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         burstLog.clear();
         DamageSource source = riftSource(level, owner);
         ElementHooks.Cast element = cast();
-        AABB area = new AABB(centre, centre).inflate(BURST_RADIUS);
+        boolean over = over();
+        double radius = RiftMath.burstRadius(over);
+        float burstBase = RiftMath.burstBase(over);
+        AABB area = new AABB(centre, centre).inflate(radius);
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area)) {
             SpearTargets.Role role = SpearTargets.roleOf(e, owner);
             if (role == SpearTargets.Role.NONE) continue;
             double d = distanceToBox(e.getBoundingBox(), centre);
-            if (d > BURST_RADIUS) continue;
-            float base = (float) (BURST_DAMAGE * Math.max(0.5, 1.0 - 0.5 * d / BURST_RADIUS)) * SpearTargets.damageScale(e);
+            if (d > radius) continue;
+            float base = (float) RiftMath.burstDamage(d, burstBase, radius) * SpearTargets.damageScale(e);
             float damage = ElementHooks.amount(element, e, role, base);
             Vec3 before = e.getDeltaMovement();
             boolean did;
@@ -665,8 +706,8 @@ public class ThrownTitanSpear extends ThrowableProjectile {
                 }
                 out = out.normalize();
                 double resist = Mth.clamp(e.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE), 0.0, 1.0);
-                double horizontal = 1.3 * (0.6 + 0.4 * (1.0 - d / BURST_RADIUS)) * (1.0 - resist);
-                e.setDeltaMovement(out.x * horizontal, 0.45, out.z * horizontal);
+                double horizontal = RiftMath.burstPush(d, radius) * (1.0 - resist);
+                e.setDeltaMovement(out.x * horizontal, RiftMath.BURST_UP, out.z * horizontal);
                 e.hurtMarked = true;
             }
             burstLog.add(new BurstHit(e.getUUID(), e.getType(), d, damage, push));
@@ -982,6 +1023,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         if (relics != 0) tag.putInt("Relics", relics);
         tag.putDouble("Gravity", gravity);
         tag.putInt("MaxFlight", maxFlight);
+        if (over()) tag.putBoolean("Over", true);
         if (state() == State.LYING) {
             tag.putInt("PickupDelay", pickupDelay);
             tag.putInt("LyingAge", lyingAge);
@@ -1012,6 +1054,7 @@ public class ThrownTitanSpear extends ThrowableProjectile {
         gravity = tag.contains("Gravity") ? tag.getDouble("Gravity") : GRAVITY;   // a spear saved before round 3 flies as it did
         maxFlight = tag.contains("MaxFlight") ? tag.getInt("MaxFlight") : MAX_FLIGHT;
         this.entityData.set(DATA_GRAVITY, (float) gravity);
+        this.entityData.set(DATA_OVER, tag.getBoolean("Over"));                    // a spear saved before the overcharge is a normal one
         pickupDelay = tag.getInt("PickupDelay");
         lyingAge = tag.getInt("LyingAge");
         farTicks = tag.getInt("FarTicks");

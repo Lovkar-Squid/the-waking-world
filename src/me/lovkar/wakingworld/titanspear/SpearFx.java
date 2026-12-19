@@ -25,7 +25,8 @@ import net.minecraft.world.phys.Vec3;
  * <ul>
  *   <li>{@link #CHAIN_THROW}: {@code ticks[1] = round(1000 f)}, the charge fraction of the throw (R3b);</li>
  *   <li>{@link #DASH}: {@code ticks = {dashTicks, round(1000 f)}} (R3b);</li>
- *   <li>{@link #SLAM_IMPACT}: {@code ids[0] = water ? 1 : 0} (R3e);</li>
+ *   <li>{@link #SLAM_IMPACT}: {@code b} = (radius, bonus, apex - land) as in round 2 and {@code ids} stay the statuses the impact landed (the marks go
+ *   over them); whether it was a water slam is read from {@code b.x} and the over bit ({@code SpearMotion.slamWater}), not carried in a list (R3e);</li>
  *   <li>{@link #SOUL}: {@code a} = the holder, {@code ids} = up to 5 victims, {@code ticks} = 0 for a hit or 1 for a kill, one per id (R3d);</li>
  *   <li>{@link #CHAIN_GROUP}: {@code ids} = the extra targets of an overcharged chain, {@code ticks = {hookTick}} (R3e).</li>
  * </ul>

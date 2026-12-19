@@ -18,9 +18,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
@@ -46,6 +43,11 @@ import java.util.UUID;
  * get the line-of-sight test. The targets of tiers 0 and 1 share the shards first (shard {@code s} to {@code s mod} their number, three at
  * most to one) and only what they cannot take goes round the rest the same way ({@link SpearMotion#assign(int, int, int)}): a zombie in a
  * herd of sheep takes three, two sheep one each. With no tier-2 target that is round 2's spread. No cap holds across volleys.</p>
+ *
+ * <p>Overcharged (the Void Sigil, held past full charge; round 3 plan 3.7) the volley fires in a ring: the cone test is skipped, so a mob
+ * behind the holder is a target as well as one in front, in tiers 1 and 2 only (there is no crosshair tier), and the five shards leave
+ * {@link SpearMotion#VOLLEY_RING_STEP_DEGREES} degrees apart in yaw round the holder (the clients draw that) and then home on their targets.
+ * The volley count is the same (4 at full charge).</p>
  */
 public final class Volley {
     private Volley() {
@@ -102,6 +104,11 @@ public final class Volley {
     }
 
     static Picked pick(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look, double range) {
+        return pick(level, player, eye, look, range, false);
+    }
+
+    /** {@link #pick(ServerLevel, ServerPlayer, Vec3, Vec3, double)}; {@code ring}: no cone and no crosshair tier (the overcharged volley). */
+    static Picked pick(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look, double range, boolean ring) {
         AABB area = new AABB(eye, eye).inflate(range);
         List<LivingEntity> cands = new ArrayList<>();
         List<Vec3> aims = new ArrayList<>();
@@ -109,17 +116,17 @@ public final class Volley {
             if (SpearTargets.roleOf(e, player) == SpearTargets.Role.NONE) continue;
             Vec3 aim = SpearSkills.aimPoint(e, eye);
             Vec3 to = aim.subtract(eye);
-            if (to.length() > range || SpearMotion.angleDegrees(look, to) > SpearMotion.VOLLEY_CONE_DEGREES) continue;
+            if (to.length() > range || (!ring && SpearMotion.angleDegrees(look, to) > SpearMotion.VOLLEY_CONE_DEGREES)) continue;
             cands.add(e);
             aims.add(aim);
         }
         if (cands.isEmpty()) return new Picked(cands, 0);
-        int cross = crosshair(cands, eye, look, range);
+        int cross = ring ? -1 : crosshair(cands, eye, look, range);
         int[] tiers = new int[cands.size()];
         double[] distances = new double[cands.size()];
         for (int i = 0; i < tiers.length; i++) {
             LivingEntity e = cands.get(i);
-            tiers[i] = i == cross ? 0 : (e instanceof Enemy || e instanceof Player || (e instanceof Mob m && m.getTarget() == player)) ? 1 : 2;
+            tiers[i] = i == cross ? 0 : SpearTargets.firstTier(e, player) ? 1 : 2;
             distances[i] = eye.distanceToSqr(aims.get(i));
         }
         List<LivingEntity> out = new ArrayList<>();
@@ -189,7 +196,7 @@ public final class Volley {
             Vec3 eye = player.getEyePosition();
             Vec3 look = player.getLookAngle().normalize();
             Vec3 tip = tipOf(player, look);
-            Picked pickedNow = pick(level, player, eye, look, range);
+            Picked pickedNow = pick(level, player, eye, look, range, cast.over());
             List<LivingEntity> targets = pickedNow.targets();
             // the crosshair's and what is after the holder take the shards first (up to three each), the rest get what is left
             int[] assign = SpearMotion.assign(SpearMotion.SHARDS, targets.size(), pickedNow.priority());
@@ -227,7 +234,7 @@ public final class Volley {
             pending.addAll(plan.shards());
             for (Shard sh : plan.shards()) lastTick = Math.max(lastTick, sh.hitTick());
             Vec3 far = tip.add(look.scale(range));
-            WakingNet.sendSpearFxSpan(level, new SpearFx(SpearFx.VOLLEY, player.getId(), tip, far, ids, ticks, level.random.nextLong()), tip, far, cast.mask(), false);
+            WakingNet.sendSpearFxSpan(level, new SpearFx(SpearFx.VOLLEY, player.getId(), tip, far, ids, ticks, level.random.nextLong()), tip, far, cast.mask(), cast.over());
         }
 
         /** The elements this volley carries (test seam). */

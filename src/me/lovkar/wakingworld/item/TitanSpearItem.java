@@ -414,24 +414,30 @@ public class TitanSpearItem extends Item implements IItemExtension {
         }
         // the charge fraction of the reconciled count (round 3): 0 at the ability's minimum, 1 at full charge
         float f = SpearCharge.fraction(held.held(), ability, combo, WakingConfig.spearFullChargeTicks());
+        // the overcharge (R3e, plan 3.7): the Void Sigil bound and spearRelics on, held past full charge by spearOverchargeTicks, by the reconciled count;
+        // it is at full scale (f = 1) by definition, and rides in every effect of the use and in the cooldown
+        boolean over = SpearCharge.overcharged(held.held(), ability, combo, WakingConfig.spearFullChargeTicks(), WakingConfig.spearOverchargeTicks(),
+                TitanSpears.voidOn(TitanSpears.relicsOf(live, server.getServer())));
+        if (over) f = 1.0F;
         switch (ability) {
-            case DASH -> releaseDash(server, player, hand, stack, f, combo);
-            case VOLLEY -> releaseVolley(server, player, hand, stack, f);
-            case CHAIN -> releaseChain(server, player, hand, stack, f, combo);
-            case SLAM -> releaseSlam(server, player, hand, stack, combo);
-            default -> releaseThrow(server, player, hand, stack, ability, f);
+            case DASH -> releaseDash(server, player, hand, stack, f, combo, over);
+            case VOLLEY -> releaseVolley(server, player, hand, stack, f, over);
+            case CHAIN -> releaseChain(server, player, hand, stack, f, combo, over);
+            case SLAM -> releaseSlam(server, player, hand, stack, combo, over);
+            default -> releaseThrow(server, player, hand, stack, ability, f, over);
         }
     }
 
-    private void releaseThrow(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, Ability ability, float f) {
+    private void releaseThrow(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, Ability ability, float f, boolean over) {
         int slot = TitanSpears.slotOf(player, hand);
         ItemStack taken = TitanSpears.takeForThrow(player, hand, stack);
         if (taken == null) return;                                               // nothing is thrown: no use, so no session ends and no calm is lost
         // the elements are read from the very stack that is thrown (its token was rotated with the ledger's, so it is still bound)
-        ElementHooks.Cast cast = ElementHooks.resolve(player, taken, ability);
+        ElementHooks.Cast cast = ElementHooks.resolve(player, taken, ability).over(over);
         spend(server, taken, ability, cooldown(ability, cast, false));
         ThrownTitanSpear spear = new ThrownTitanSpear(server, player, taken, slot);
         spear.setCast(cast);
+        spear.setOver(over);                                                         // its rift is the big one (R3e): the burst, the pull and the ticks follow it
         spear.carryRelics(TitanSpears.relicsOf(taken, server.getServer()));          // its own, for the life steal of its blows (R3d)
         // a charged throw flies faster and farther on less gravity (round 3); f = 0 is the round-2 throw, 2.5 blocks a tick at 0.05
         spear.setCharge(f, WakingConfig.spearRiftRangeFull());
@@ -449,11 +455,11 @@ public class TitanSpearItem extends Item implements IItemExtension {
 
     /**
      * The cooldown of a use (round 3 plan section 2, {@link SpearCooldowns}): the config's, the dual surcharge for two elements, the
-     * Heart of the End's cut when it is bound and on ({@code cast.heart()}, plan 3.7), and a chain's miss at most 2 seconds. Overcharge
-     * (R3e) is not wired yet.
+     * Heart of the End's cut when it is bound and on ({@code cast.heart()}, plan 3.7), the overcharge's longer one ({@code cast.over()}), and a
+     * chain's miss at most 2 seconds.
      */
     private static int cooldown(Ability ability, ElementHooks.Cast cast, boolean miss) {
-        return SpearCooldowns.total(ability, cast.mask(), false, cast.heart(), miss);
+        return SpearCooldowns.total(ability, cast.mask(), cast.over(), cast.heart(), miss);
     }
 
     /** Writes the ability's cooldown and the global lock onto the stack that fired it. */
@@ -475,37 +481,37 @@ public class TitanSpearItem extends Item implements IItemExtension {
         if (combo) SpearSkills.cut(player, TitanSpears.now(server.getServer()));
     }
 
-    private void releaseDash(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f, boolean combo) {
+    private void releaseDash(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f, boolean combo, boolean over) {
         if (Dash.plan(server, player, f).length() < SpearMotion.MIN_DASH) {
             refuse(player, "chat.wakingworld.titan_spear.no_room");
             SpearSkills.abort(player);
             return;
         }
         cutForCombo(server, player, combo);
-        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.DASH);
+        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.DASH).over(over);
         spend(server, inHand(player, hand, stack), Ability.DASH, cast);
         Dash.start(server, player, cast, f);
     }
 
-    private void releaseVolley(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f) {
-        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.VOLLEY);
+    private void releaseVolley(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f, boolean over) {
+        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.VOLLEY).over(over);
         spend(server, inHand(player, hand, stack), Ability.VOLLEY, cast);
         Volley.start(server, player, cast, f);
     }
 
     /** The chain flies at once; what the ray found decides the cooldown: the full one, or 2 seconds for a miss (plan 2.1). */
-    private void releaseChain(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f, boolean combo) {
+    private void releaseChain(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f, boolean combo, boolean over) {
         cutForCombo(server, player, combo);
-        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.CHAIN);
+        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.CHAIN).over(over);
         Chain.Run run = Chain.start(server, player, cast, f);
         // a miss is never dearer than a hit, even with spearChainCooldown set below 2 seconds (SpearCooldowns takes the smaller)
         spend(server, inHand(player, hand, stack), Ability.CHAIN, cooldown(Ability.CHAIN, cast, run.state() == Chain.State.MISS));
     }
 
     /** The slam (the refusals, ground included, are in {@link #refusal}); the holder's own client does the leaping. */
-    private void releaseSlam(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, boolean combo) {
+    private void releaseSlam(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, boolean combo, boolean over) {
         cutForCombo(server, player, combo);
-        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.SLAM);
+        ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.SLAM).over(over);
         spend(server, inHand(player, hand, stack), Ability.SLAM, cast);
         Slam.start(server, player, cast);
     }

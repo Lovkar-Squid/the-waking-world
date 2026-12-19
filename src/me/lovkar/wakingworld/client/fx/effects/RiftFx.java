@@ -21,6 +21,10 @@ import net.minecraft.world.phys.Vec3;
  * on the first tick the client sees the rift tick at the burst or the spear on its way home, and only if it saw the rift
  * before - an 8-block flash, a ring growing to the burst's radius, motes and sparks, and a ripple through the picture for a
  * camera within 20 blocks. The ribbon draws at Minimal particles too; it fades out when the spear is gone.
+ *
+ * <p>An overcharged throw (the Void Sigil, round 3 plan 3.7) has the big rift: its timings and radii come from the spear's own synced
+ * overcharge flag ({@link ThrownTitanSpear#riftTicks}, {@link ThrownTitanSpear#burstRadius}, {@link ThrownTitanSpear#pullRadius}: the burst
+ * is at tick 60 on the client as on the server), and the swirl, the disc and the motes scale by {@code pull radius / 7}.</p>
  */
 public final class RiftFx extends Fx {
     private static final int TRAIL_TICKS = 12;
@@ -41,6 +45,8 @@ public final class RiftFx extends Fx {
     private int lost;
     private ThrownTitanSpear.State state = ThrownTitanSpear.State.FLYING;
     private int rt;
+    /** The throw is overcharged: its rift lasts 60 ticks, pulls from 10 blocks and bursts over 8. */
+    private boolean over;
     private Vec3 centre;
     private double x, y, z, xo, yo, zo, dx, dy = -1.0, dz;
     private boolean placed;
@@ -67,7 +73,13 @@ public final class RiftFx extends Fx {
             seed = spear.getUUID().getLeastSignificantBits();
         }
         elements = ElementFx.maskOn(spear.getStack(), 0);
+        over = spear.over();
         observe(spear.state(), spear.riftTick(), spear.centre(), spear.position());
+    }
+
+    /** The scale of the rift's swirl: the pull's radius over the normal rift's 7 (1 for a normal throw, 10/7 overcharged). */
+    private double scale() {
+        return ThrownTitanSpear.pullRadius(over) / ThrownTitanSpear.pullRadius(false);
     }
 
     /** The same from a script (the {@code /spearfx rift} preview, which has no entity). */
@@ -129,11 +141,12 @@ public final class RiftFx extends Fx {
         if (alive && moving() && (x != xo || y != yo || z != zo)) push(x - dx * TAIL, y - dy * TAIL, z - dz * TAIL);
         while (count > 0 && age - born[count - 1] > TRAIL_TICKS) count--;
         RandomSource rand = RandomSource.create(seed + age * 7919L);
-        if (alive && state == ThrownTitanSpear.State.RIFT && rt < ThrownTitanSpear.RIFT_TICKS && centre != null) {
+        int burstTick = ThrownTitanSpear.riftTicks(over);
+        if (alive && state == ThrownTitanSpear.State.RIFT && rt < burstTick && centre != null) {
             sawRift = true;
             arms(rand);
         }
-        boolean burstSeen = (state == ThrownTitanSpear.State.RIFT && rt >= ThrownTitanSpear.RIFT_TICKS) || state == ThrownTitanSpear.State.RETURNING;
+        boolean burstSeen = (state == ThrownTitanSpear.State.RIFT && rt >= burstTick) || state == ThrownTitanSpear.State.RETURNING;
         if (alive && !burstDone && sawRift && burstSeen && centre != null) {
             burstDone = true;
             burstAge = 0;
@@ -143,7 +156,7 @@ public final class RiftFx extends Fx {
             burstAge++;
         }
         boolean bursting = burstAge >= 0 && burstAge < BURST_TICKS;
-        boolean tearing = alive && state == ThrownTitanSpear.State.RIFT && SpearFxMath.riftTearFrame(rt) >= 0;
+        boolean tearing = alive && state == ThrownTitanSpear.State.RIFT && SpearFxMath.riftTearFrame(rt, burstTick) >= 0;
         if (alive && (moving() || tearing)) return true;
         if (lost > LOST_LIMIT) return false;
         return count > 0 || bursting || (alive && state == ThrownTitanSpear.State.RIFT);
@@ -168,9 +181,9 @@ public final class RiftFx extends Fx {
         int n = SpearFxClient.budget(ARM_MOTES);
         for (int k = 0; k < n; k++) {
             double a = (k % 3) * Math.PI * 2.0 / 3.0 + 0.35 * age + (rand.nextDouble() - 0.5) * 0.24;
-            double r = 6.5 + (rand.nextDouble() - 0.5);
+            double r = (6.5 + (rand.nextDouble() - 0.5)) * scale();
             double cos = Math.cos(a), sin = Math.sin(a);
-            double vx = -sin * 0.18 - cos * 0.12, vz = cos * 0.18 - sin * 0.12;
+            double vx = (-sin * 0.18 - cos * 0.12) * scale(), vz = (cos * 0.18 - sin * 0.12) * scale();
             SpearFxClient.particle(WakingParticles.voidMote(k % 2 == 0 ? WHITE : TITAN, 0.35F), c.x + cos * r, c.y + (rand.nextDouble() - 0.5) * 0.8, c.z + sin * r,
                     vx, (rand.nextDouble() - 0.5) * 0.02, vz);
         }
@@ -195,7 +208,7 @@ public final class RiftFx extends Fx {
             else SpearFxClient.particle(WakingParticles.spark(k % 3 == 0 ? LILAC : WHITE, 0.35F), core.x, core.y, core.z, vx * 1.3, vy * 1.3 + 0.1, vz * 1.3);
         }
         if (SpearFxClient.camera().distanceTo(core) <= RIPPLE_RANGE) ScreenFx.ripple(core);
-        ElementFx.burst(elements, burstAt, ThrownTitanSpear.BURST_RADIUS, seed);
+        ElementFx.burst(elements, burstAt, ThrownTitanSpear.burstRadius(over), seed);
     }
 
     @Override
@@ -203,7 +216,7 @@ public final class RiftFx extends Fx {
         float pt = draw.partialTick;
         ribbon(draw, pt);
         if (centre != null && state == ThrownTitanSpear.State.RIFT && lost == 0) {
-            int frame = SpearFxMath.riftTearFrame(rt);
+            int frame = SpearFxMath.riftTearFrame(rt, ThrownTitanSpear.riftTicks(over));
             if (frame >= 0) {
                 float[] u = SpearFxMath.frameU(frame, SpearFxMath.TEAR_FRAMES);
                 double ty0 = centre.y + TEAR_LIFT;
@@ -214,16 +227,16 @@ public final class RiftFx extends Fx {
                     ElementRim.tear(draw, elements, centre.x, ty0, centre.z, TEAR_HALF_WIDTH * 1.12, TEAR_HALF_HEIGHT * 1.04, u[0], u[1], ElementRim.ALPHA);
                 }
             }
-            if (rt < ThrownTitanSpear.RIFT_TICKS) {
+            if (rt < ThrownTitanSpear.riftTicks(over)) {
                 float[] u = SpearFxMath.frameU((rt / 4) % 4, 4);
                 double grow = Math.min(1.0, (rt + pt) / ThrownTitanSpear.OPEN_TICKS);
-                draw.flat(FxRenderer.ADDITIVE, RING, centre.x, centre.y + 0.05, centre.z, DISC_RADIUS * grow, Math.toRadians(4.0 * (age + pt)),
+                draw.flat(FxRenderer.ADDITIVE, RING, centre.x, centre.y + 0.05, centre.z, DISC_RADIUS * scale() * grow, Math.toRadians(4.0 * (age + pt)),
                         u[0], 0.0F, u[1], 1.0F, WHITE, 0.85F);
             }
         }
         if (burstAge >= 0 && burstAge < BURST_TICKS && burstAt != null) {
             float t = burstAge + pt;
-            double radius = ThrownTitanSpear.BURST_RADIUS * Math.min(1.0, t / RING_GROW);
+            double radius = ThrownTitanSpear.burstRadius(over) * Math.min(1.0, t / RING_GROW);
             float alpha = t < RING_GROW ? 1.0F : Math.max(0.0F, 1.0F - (t - RING_GROW) / RING_FADE);
             float[] u = SpearFxMath.frameU(Math.min(3, (int) (t / 3.0F)), 4);
             draw.flat(FxRenderer.DECAL, RING, burstAt.x, burstAt.y + 0.05, burstAt.z, radius, Math.toRadians(4.0 * (age + pt)), u[0], 0.0F, u[1], 1.0F, TITAN, alpha);

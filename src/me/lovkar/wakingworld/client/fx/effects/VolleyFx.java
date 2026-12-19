@@ -24,6 +24,10 @@ import net.minecraft.world.phys.Vec3;
  * the target is gone, a straight 16 blocks if it had none) - and arrives on its tick, drawn as a shard particle stretched along
  * its flight with a 10-tick lilac ribbon behind it. A landing is a 2-block flash and 4 sparks; a fizzle fades with 3 motes.
  * The shards draw at Minimal particles too; 20 particles at most.
+ *
+ * <p>An overcharged volley (the over bit of the packet's seed, round 3 plan 3.7) is a ring: the shards leave
+ * {@link SpearMotion#VOLLEY_RING_STEP_DEGREES} degrees apart in yaw round the holder (shard {@code s} at {@code 72 s}) and then curve to their
+ * targets, which may be anywhere round him.</p>
  */
 public final class VolleyFx extends Fx {
     private static final int TRAIL_TICKS = 10, HIT_SPARKS = 4, FIZZLE_MOTES = 3, FIZZLE_FADE = 4;
@@ -32,6 +36,8 @@ public final class VolleyFx extends Fx {
 
     private final Vec3 tip;
     private final long seed;
+    /** The ring volley of an overcharged use: the shards leave round the holder, not in a fan. */
+    private final boolean ring;
     /** The elements on the Volley (the top bits of the packet's seed): the rim of every trail; 0 draws exactly what round 2 drew. */
     private final int mask;
     private final Shard[] shards;
@@ -43,6 +49,7 @@ public final class VolleyFx extends Fx {
     public VolleyFx(SpearFx fx) {
         this.tip = fx.a();
         this.seed = fx.seed();
+        this.ring = SpearFx.isOver(fx.seed());
         this.mask = SpearFx.elementsOf(fx.seed());
         int n = Math.min(Math.min(fx.ids().length, fx.ticks().length), SpearMotion.SHARDS);
         this.shards = new Shard[n];
@@ -105,7 +112,7 @@ public final class VolleyFx extends Fx {
             this.targetId = targetId;
             this.leave = SpearMotion.waveTick(index);
             this.hitTick = Math.max(leave + 1, hitTick);
-            this.fan = SpearMotion.turnedAboutY(look, SpearMotion.fanDegrees(index)).normalize();
+            this.fan = SpearMotion.turnedAboutY(look, ring ? SpearMotion.ringDegrees(index) : SpearMotion.fanDegrees(index)).normalize();
         }
 
         /** One tick; false once it is over and its ribbon has faded. */

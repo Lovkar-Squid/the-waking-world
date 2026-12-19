@@ -201,7 +201,7 @@ public final class SpearFxCommand {
         if (fx == null) return;
         int flight = Math.max(1, (int) Math.ceil(from.distanceTo(target) / ThrownTitanSpear.SPEED));
         Vec3 hover = target.add(0.0, ThrownTitanSpear.HOVER, 0.0);
-        int riftEnd = ThrownTitanSpear.RIFT_TICKS + ThrownTitanSpear.RISE_TICKS;
+        int riftEnd = ThrownTitanSpear.riftTicks(false) + ThrownTitanSpear.RISE_TICKS;
         int[] t = {0};
         SCRIPTS.add(() -> {
             if (!SpearFxClient.live().contains(fx)) return false;

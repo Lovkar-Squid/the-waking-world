@@ -1,5 +1,6 @@
-"""The relic glyphs of the Sigil Altar's screen (round 3 plan 3.7, chunk R3d): the Void Sigil and the Heart of the End, each in three states,
-painted from code with numpy + Pillow (no randomness at all, so two runs are byte-identical).
+"""The relic textures of round 3 (plan 3.7, 3.12): the Sigil Altar's relic glyphs (chunk R3d: the Void Sigil and the Heart of the End, each in
+three states) and the overcharged Void Dash's small rift disc (chunk R3e), painted from code with numpy + Pillow (no randomness at all, so two
+runs are byte-identical).
 
     python -P tools/textures/relic_fx.py [--out DIR] [--no-write] [--shots DIR] [--date YYYY-MM-DD]
 
@@ -8,6 +9,10 @@ resources/assets/wakingworld/textures/ after asserting it, and always the review
 and the two relic sockets over the screen's own socket frames, tinted as the client tints them) and tools/out/relic_fx_stage.png (the
 altar screen's stage mocked from the textures with both relic sockets in place). --shots DIR also writes both there, with the date in
 their names. Edit this script, not the PNG (BUILDING.md); the glyphs stay `draft` until the owner's look review.
+
+rift_small (+ rift_small_smooth), 32x32 (R3e): the overcharged Void Dash's rift, a smaller twin of the Rift Throw's turning disc: three spiral arms
+round a dark hollow, a lit rim, additive, in the spear's own ramp. The client draws it flat at the dash's start point for the rift's 40 ticks
+(client/fx/effects/DashFx), turning, and picks the pixel or the smooth flavour by `spearSmoothGlow` like the other glows. Draft until the owner's look.
 
 relic_glyphs, 48x24: six 16x12 cells. Rows: the Void Sigil (top), the Heart of the End (bottom). Columns: empty (the outline only, dark, at 35 %
 alpha: the relic is not carried), filled (the whole glyph in the relic's 8-step ramp with its core: bound), carried (the outline lit, the inside
@@ -159,8 +164,30 @@ def relic_glyphs():
     return sheet
 
 
+# ------------------------------------------------------------------ the overcharged Dash's small rift (32x32, both glow flavours)
+RIFT_SIZE = 32
+
+
+def rift_small(mode):
+    """The small rift disc: a three-arm spiral round a dark hollow, a lit rim at r 13, fading to nothing at the edge so the quad's square never
+    shows. `mode` is the glow switch: "pixel" quantises colour and alpha to the spear's ramp, "smooth" does not (spear_fx.glow)."""
+    x, y = fx.grid(RIFT_SIZE, RIFT_SIZE)
+    dx, dy = x - RIFT_SIZE / 2.0, y - RIFT_SIZE / 2.0
+    r = np.hypot(dx, dy)
+    th = np.arctan2(dy, dx)
+    arms = (0.5 + 0.5 * np.cos(3.0 * th - 0.62 * r)) ** 2.0      # three arms, wound the way the Rift Throw's swirl turns
+    body = fx.smoothstep(15.6, 11.2, r)                            # 1 inside, 0 at the edge
+    hollow = fx.smoothstep(1.6, 4.8, r)                            # the dark middle the arms are drawn into
+    rim = np.exp(-(((r - 13.2) / 1.25) ** 2))
+    heat = np.clip(0.16 * body + 0.62 * arms * body * hollow + 0.58 * rim, 0.0, 1.0)
+    heat = np.where(r < 3.0, 0.12 * body, heat)                    # a faint ember in the hollow: it reads as a hole in the glow
+    a = np.clip(body * hollow * (0.30 + 0.70 * np.maximum(arms, rim)), 0.0, 1.0)
+    a = np.where(r > 15.4, 0.0, a)
+    return fx.glow(heat, a, mode, white_at=0.97)
+
+
 def build():
-    return {"gui/spear/relic_glyphs": relic_glyphs()}
+    return {"gui/spear/relic_glyphs": relic_glyphs(), "fx/spear/rift_small": rift_small("pixel"), "fx/spear/rift_small_smooth": rift_small("smooth")}
 
 
 # ------------------------------------------------------------------ checks
@@ -190,6 +217,7 @@ def check(out):
                 if tuple(px) not in ramp_set:
                     problems.append("%s/%s has a colour off its ramp: %s" % (relic, kind, px))
                     break
+    problems += check_rift(out)
     keys = list(cells)
     for i in range(len(keys)):
         for j in range(i + 1, len(keys)):
@@ -215,6 +243,42 @@ def check(out):
     slit = np.all(eye[..., :3] == np.array(VOID, dtype=np.uint8), axis=2) & (eye[..., 3] > 0)
     if slit[:, 7:9].sum() < 4:
         problems.append("the Void Sigil has no slit")
+    return problems
+
+
+def check_rift(out):
+    problems = []
+    pixel, smooth = out["fx/spear/rift_small"], out["fx/spear/rift_small_smooth"]
+    for name, im in (("rift_small", pixel), ("rift_small_smooth", smooth)):
+        if im.size != (RIFT_SIZE, RIFT_SIZE) or im.mode != "RGBA":
+            problems.append("%s is %s %s, not 32x32 RGBA" % (name, im.size, im.mode))
+            return problems
+        a = np.asarray(im)
+        if not (a[..., 3] > 0).any():
+            problems.append("%s is empty" % name)
+        if ((a[..., 3] == 0) & (a[..., :3].sum(axis=2) > 0)).any():
+            problems.append("%s has colour under clear pixels" % name)
+        border = np.concatenate([a[0, :, 3], a[-1, :, 3], a[:, 0, 3], a[:, -1, 3]])
+        if (border > 0).any():
+            problems.append("%s touches the edge of its quad" % name)
+    # the pixel flavour is on the spear's own palette and on its 8 alpha levels
+    a = np.asarray(pixel)
+    pal = {tuple(c) for c in fx.PAL}
+    for px in a[a[..., 3] > 0][:, :3].tolist():
+        if tuple(px) not in pal:
+            problems.append("rift_small has a colour off the palette: %s" % px)
+            break
+    if not set(np.unique(a[..., 3]).tolist()) <= set([0] + fx.A8):
+        problems.append("rift_small has alpha levels off the 8 steps: %s" % sorted(set(np.unique(a[..., 3]).tolist())))
+    if len(np.unique(np.asarray(smooth)[..., 3])) < 12:
+        problems.append("rift_small_smooth has too few alpha values to be smooth")
+    # the hollow: the middle of the disc is dimmer than the rim
+    lum = lambda im_: np.asarray(im_)[..., :3].astype(float).sum(axis=2) * (np.asarray(im_)[..., 3] / 255.0)
+    c = lum(pixel)
+    yy, xx = np.mgrid[0:RIFT_SIZE, 0:RIFT_SIZE]
+    rr = np.hypot(xx + 0.5 - 16.0, yy + 0.5 - 16.0)
+    if not c[rr < 3.0].mean() < c[(rr > 12.0) & (rr < 14.5)].mean() * 0.5:
+        problems.append("rift_small has no hollow: its middle is not dimmer than its rim")
     return problems
 
 
@@ -285,6 +349,26 @@ def review_sheet(out):
                 bg.paste(tile, (x, y0))
                 x += 104
             x += 20
+    return bg
+
+
+def rift_sheet(out):
+    """rift_small, pixel and smooth, at 1x and 8x, added over the void ground as the client draws it (additive)."""
+    k = 8
+    w, h = 2 * (RIFT_SIZE * k + 20) + 20, RIFT_SIZE * k + 70
+    bg = Image.new("RGB", (w, h), (11, 6, 18))
+    d = ImageDraw.Draw(bg)
+    d.text((10, 4), "rift_small 32x32, pixel (left) and smooth (right): 1x, then 8x added over the void as the client draws it", fill=(230, 212, 255))
+    x = 10
+    for name in ("fx/spear/rift_small", "fx/spear/rift_small_smooth"):
+        im = out[name]
+        tile = Image.new("RGB", (RIFT_SIZE, RIFT_SIZE), (11, 6, 18))
+        _add(tile, im, 0, 0)
+        bg.paste(tile, (x, 24))
+        big = Image.new("RGB", (RIFT_SIZE * k, RIFT_SIZE * k), (11, 6, 18))
+        _add(big, im.resize((RIFT_SIZE * k, RIFT_SIZE * k), Image.NEAREST), 0, 0)
+        bg.paste(big, (x, 60))
+        x += RIFT_SIZE * k + 20
     return bg
 
 
@@ -362,6 +446,8 @@ def main(argv):
     os.makedirs(PREVIEW, exist_ok=True)
     sheet = review_sheet(out)
     sheet.save(os.path.join(PREVIEW, "relic_fx_sheet.png"), optimize=True)
+    rift = rift_sheet(out)
+    rift.save(os.path.join(PREVIEW, "relic_fx_rift_small.png"), optimize=True)
     if not args.no_write:
         for name, im in out.items():
             path = os.path.join(args.out, name + ".png")
@@ -376,7 +462,8 @@ def main(argv):
         sheet.save(os.path.join(args.shots, "relic-glyphs%s.png" % stamp), optimize=True)
         if mock is not None:
             mock.save(os.path.join(args.shots, "relic-sockets-stage%s.png" % stamp), optimize=True)
-    print("ok: %d texture, sha256 %s; sheet tools/out/relic_fx_sheet.png%s"
+        rift.save(os.path.join(args.shots, "rift-small%s.png" % stamp), optimize=True)
+    print("ok: %d textures, sha256 %s; sheet tools/out/relic_fx_sheet.png%s"
           % (len(out), digest(out)[:12], "" if not args.no_write else " (not written)"))
     return 0
 

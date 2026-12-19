@@ -159,36 +159,13 @@ public final class ChainFx extends Fx {
         double length = start.distanceTo(head);
         if (length < 0.05 || fade <= 0.0F) return;
         float slack = t < hookTick || mode == 3 ? 1.0F : Math.max(0.0F, 1.0F - (t - hookTick) / SLACK_TICKS);
-        int n = Math.min(MAX_LINKS, Math.max(1, (int) Math.ceil(length / LINK)));
         Vec3 dir = head.subtract(start).normalize();
         // the sag lifts from the straight line by 0.08 of the length, twice as much in the middle
         Vec3 lift = new Vec3(0.0, -SAG * length * slack, 0.0);
         Vec3 side1 = dir.cross(new Vec3(0.0, 1.0, 0.0));
         if (side1.lengthSqr() < 1.0E-6) side1 = dir.cross(new Vec3(1.0, 0.0, 0.0));
         side1 = side1.normalize();
-        Vec3 side2 = dir.cross(side1).normalize();
-        double halfLink = length / n * 0.5;
-        if (draw.pass == FxRenderer.DARK || draw.pass == FxRenderer.ADDITIVE) {
-            boolean dark = draw.pass == FxRenderer.DARK;
-            if (!dark && draw.far) {
-                // the emissive edge is the second glow layer: far away only the dark links
-            } else {
-                for (int i = 0; i < n; i++) {
-                    double u0 = i / (double) n, u1 = (i + 1) / (double) n;
-                    Vec3 a = start.lerp(head, u0).add(lift.scale(4.0 * u0 * (1.0 - u0)));
-                    Vec3 b = start.lerp(head, u1).add(lift.scale(4.0 * u1 * (1.0 - u1)));
-                    Vec3 along = b.subtract(a);
-                    Vec3 d = along.lengthSqr() < 1.0E-9 ? dir : along.normalize();
-                    Vec3 s = (i & 1) == 0 ? side1 : side2;
-                    // a link follows the chain's own direction; its sides stay perpendicular to it
-                    Vec3 perp = s.subtract(d.scale(s.dot(d)));
-                    perp = perp.lengthSqr() < 1.0E-9 ? side1 : perp.normalize();
-                    Vec3 c = a.add(b).scale(0.5);
-                    quad(draw, dark ? FxRenderer.DARK : FxRenderer.ADDITIVE, dark ? LINK_TEX : LINK_EDGE, c, d, perp, halfLink * 1.15, LINK_HALF_WIDTH,
-                            WHITE, dark ? fade : 0.85F * fade);
-                }
-            }
-        }
+        links(draw, start, head, slack, fade, LINK_HALF_WIDTH);
         // the hook: a head 0.5 across, along the chain's last stretch, two crossed quads; the element's rim on it is the additive layer
         if (draw.pass == FxRenderer.DARK || (draw.pass == FxRenderer.ADDITIVE && mask != 0 && !draw.far)) {
             Vec3 end = start.lerp(head, Math.max(0.0, 1.0 - 0.5 / length)).add(lift.scale(4.0 * (1.0 - 0.5 / length) * (0.5 / length)));
@@ -213,6 +190,110 @@ public final class ChainFx extends Fx {
             draw.upright(FxRenderer.DARK, TEAR, head.x, head.y, head.z, 0.22, 0.45, u[0], 0.0F, u[1], 1.0F, WHITE, 1.0F);
             if (!draw.far) draw.upright(FxRenderer.ADDITIVE, TEAR, head.x, head.y, head.z, 0.25, 0.47, u[0], 0.0F, u[1], 1.0F, TEAL, 0.6F);
             if (!draw.far) ElementRim.tear(draw, mask, head.x, head.y, head.z, 0.25, 0.47, u[0], u[1], ElementRim.ALPHA);
+        }
+    }
+
+    /**
+     * The links of a chain between {@code start} and {@code head}: {@code slack} 1 sags by 0.08 of the length, 0 hangs straight; {@code fade} is
+     * the alpha; {@code width} the half width of a link (the chain's own {@link #LINK_HALF_WIDTH}, or a thinner one for a group's extras).
+     */
+    static void links(FxRenderer.Draw draw, Vec3 start, Vec3 head, float slack, float fade, double width) {
+        if (draw.pass != FxRenderer.DARK && draw.pass != FxRenderer.ADDITIVE) return;
+        boolean dark = draw.pass == FxRenderer.DARK;
+        if (!dark && draw.far) return;                                      // the emissive edge is the second glow layer: far away only the dark links
+        double length = start.distanceTo(head);
+        if (length < 0.05) return;
+        int n = Math.min(MAX_LINKS, Math.max(1, (int) Math.ceil(length / LINK)));
+        Vec3 dir = head.subtract(start).normalize();
+        Vec3 lift = new Vec3(0.0, -SAG * length * slack, 0.0);
+        Vec3 side1 = dir.cross(new Vec3(0.0, 1.0, 0.0));
+        if (side1.lengthSqr() < 1.0E-6) side1 = dir.cross(new Vec3(1.0, 0.0, 0.0));
+        side1 = side1.normalize();
+        Vec3 side2 = dir.cross(side1).normalize();
+        double halfLink = length / n * 0.5;
+        for (int i = 0; i < n; i++) {
+            double u0 = i / (double) n, u1 = (i + 1) / (double) n;
+            Vec3 a = start.lerp(head, u0).add(lift.scale(4.0 * u0 * (1.0 - u0)));
+            Vec3 b = start.lerp(head, u1).add(lift.scale(4.0 * u1 * (1.0 - u1)));
+            Vec3 along = b.subtract(a);
+            Vec3 d = along.lengthSqr() < 1.0E-9 ? dir : along.normalize();
+            Vec3 s = (i & 1) == 0 ? side1 : side2;
+            // a link follows the chain's own direction; its sides stay perpendicular to it
+            Vec3 perp = s.subtract(d.scale(s.dot(d)));
+            perp = perp.lengthSqr() < 1.0E-9 ? side1 : perp.normalize();
+            Vec3 c = a.add(b).scale(0.5);
+            quad(draw, dark ? FxRenderer.DARK : FxRenderer.ADDITIVE, dark ? LINK_TEX : LINK_EDGE, c, d, perp, halfLink * 1.15, width,
+                    WHITE, dark ? fade : 0.85F * fade);
+        }
+    }
+
+    /** Where the chain's head is now (the hook's point once it has landed), for the group's thinner chains to start from. */
+    Vec3 headAt(float pt) {
+        return head(pt, start(pt));
+    }
+
+    boolean isReleased() {
+        return released;
+    }
+
+    /**
+     * An overcharged chain's group (round 3 plan 3.7, CHAIN_GROUP: {@code ids} the extra targets the server pulled, {@code ticks[0]} the hook
+     * tick): a thinner chain (60 % of the width) from the main chain's head to each extra, drawn while the main chain holds, and let go with it.
+     * It lasts {@link #LIFE} ticks at most, and 2 ticks to fade.
+     */
+    public static final class Group extends Fx {
+        private static final int LIFE = 40;
+        private static final double THIN = 0.6;
+        private final int holderId;
+        private final int[] ids;
+        private final Vec3 hook;
+        private ChainFx main;
+        private int fading = -1;
+
+        public Group(SpearFx fx, ChainFx main) {
+            this.holderId = fx.entityId();
+            this.ids = fx.ids().clone();
+            this.hook = fx.a();
+            this.main = main;
+            this.age = -1;
+        }
+
+        public int holderId() {
+            return holderId;
+        }
+
+        @Override
+        public boolean tick() {
+            age++;
+            if (fading < 0 && (age >= LIFE || (main != null && main.isReleased()))) fading = 0;
+            if (fading >= 0) return ++fading <= FADE;
+            return true;
+        }
+
+        @Override
+        public void render(FxRenderer.Draw draw) {
+            if (age < 0) return;
+            float pt = draw.partialTick;
+            Vec3 from = main != null ? main.headAt(pt) : hook;
+            float fade = fading >= 0 ? Math.max(0.0F, 1.0F - (fading + pt) / FADE) : 1.0F;
+            if (fade <= 0.0F) return;
+            float slack = Math.max(0.0F, 1.0F - (age + pt) / SLACK_TICKS);
+            for (int id : ids) {
+                Entity found = entity(id);
+                if (!(found instanceof LivingEntity living) || found.isRemoved()) continue;
+                Vec3 shift = found.getPosition(pt).subtract(found.position());
+                links(draw, from, SpearSkills.aimPoint(living, from).add(shift), slack, fade, LINK_HALF_WIDTH * THIN);
+            }
+        }
+
+        @Override
+        public Vec3 centre() {
+            return hook;
+        }
+
+        @Override
+        public double radius() {
+            return SpearMotion.CHAIN_GROUP_RADIUS * 3.0 + 4.0;
         }
     }
 

@@ -172,6 +172,11 @@ public final class SpearMotion {
         return shard % 2 == 0 ? -FAN_DEGREES : FAN_DEGREES;
     }
 
+    /** The angle shard {@code s} of an overcharged (ring) volley leaves at, degrees about the vertical: {@code 72 s}, five shards round the holder. */
+    public static double ringDegrees(int shard) {
+        return VOLLEY_RING_STEP_DEGREES * shard;
+    }
+
     /** The angle between two vectors in degrees (180 when either has no length). */
     public static double angleDegrees(Vec3 a, Vec3 b) {
         double la = a.length(), lb = b.length();
@@ -312,6 +317,59 @@ public final class SpearMotion {
     /** The push away from the impact at box distance {@code d}: {@code 1.1 x (1 - 0.5 x d/6)}. */
     public static double slamKnockback(double d) {
         return SLAM_KNOCKBACK * (1.0 - 0.5 * Mth.clamp(d, 0.0, SLAM_REACH) / SLAM_REACH);
+    }
+
+    // ---- Round 3, R3e: the Void Sigil's overcharge (plan 3 section 2 "Overcharge numbers", 3.7) ---------------------------------
+    //
+    // Only at full charge (f = 1), past it by spearOverchargeTicks, with the Void Sigil bound: the numbers below are the stronger versions.
+
+    /** The overcharged Slam: radius 9 on land and 4.5 in water, {@code 18 - 9 d/9} plus the fall bonus, the knockback x1.2. */
+    public static final double SLAM_RADIUS_OVER = 9.0, SLAM_WATER_RADIUS_OVER = 4.5, SLAM_REACH_OVER = 9.0, SLAM_KNOCKBACK_OVER_SCALE = 1.2;
+    public static final float SLAM_DAMAGE_OVER = 18.0F, SLAM_DAMAGE_DROP_OVER = 9.0F;
+
+    /** The overcharged Dash has no snap: a small rift stays at the start point, pulling from tick 4 to 39 and bursting at tick 40. */
+    public static final int DASH_RIFT_FROM = 4, DASH_RIFT_BURST_TICK = 40;
+    public static final double DASH_RIFT_PULL_RADIUS = 6.0, DASH_RIFT_BLAST_RADIUS = 4.5;
+    public static final float DASH_RIFT_BURST_DAMAGE = 12.0F;
+
+    /** The overcharged Chain takes up to this many more targets within {@link #CHAIN_GROUP_RADIUS} blocks of the hook. */
+    public static final int CHAIN_GROUP_MAX = 4;
+    public static final double CHAIN_GROUP_RADIUS = 4.0;
+
+    /** The overcharged Volley fires in a ring: this many shards, {@code 360 / 5} = 72 degrees apart in yaw round the holder. */
+    public static final double VOLLEY_RING_STEP_DEGREES = 72.0;
+
+    /** The impact radius: 6 blocks, 3 in water; overcharged 9 and 4.5. */
+    public static double slamRadius(boolean water, boolean over) {
+        return over ? (water ? SLAM_WATER_RADIUS_OVER : SLAM_RADIUS_OVER) : slamRadius(water);
+    }
+
+    /** The overcharged damage at box distance {@code d}: {@code 18 - 9 x d/9} plus the fall bonus. */
+    public static float slamDamageOver(double d, int bonus) {
+        return (float) (SLAM_DAMAGE_OVER - SLAM_DAMAGE_DROP_OVER * Mth.clamp(d, 0.0, SLAM_REACH_OVER) / SLAM_REACH_OVER) + bonus;
+    }
+
+    /** The damage of a slam at box distance {@code d}: the normal curve or the overcharged one. */
+    public static float slamDamage(double d, int bonus, boolean over) {
+        return over ? slamDamageOver(d, bonus) : slamDamage(d, bonus);
+    }
+
+    /** The push away from an overcharged impact at box distance {@code d}: the normal one over the 9-block reach, x1.2. */
+    public static double slamKnockbackOver(double d) {
+        return SLAM_KNOCKBACK_OVER_SCALE * SLAM_KNOCKBACK * (1.0 - 0.5 * Mth.clamp(d, 0.0, SLAM_REACH_OVER) / SLAM_REACH_OVER);
+    }
+
+    public static double slamKnockback(double d, boolean over) {
+        return over ? slamKnockbackOver(d) : slamKnockback(d);
+    }
+
+    /**
+     * Whether a SLAM_IMPACT of radius {@code radius} was a slam in water. A normal one: a radius under 4.5 (the old rule: 3 in water, 6 on land).
+     * An overcharged one: exactly the overcharged water radius, 4.5, which that rule would take for land and draw fissures for (9 is land). The
+     * impact's own radius and its overcharge bit say it; the packet's lists carry the statuses and have no room for a flag.
+     */
+    public static boolean slamWater(double radius, boolean over) {
+        return over ? Math.abs(radius - SLAM_WATER_RADIUS_OVER) < 0.01 : radius < 4.5;
     }
 
     // ---- Round 3: the charge scales the abilities (plan 3 sections 2 and 3.1) ------------------------------------------------
