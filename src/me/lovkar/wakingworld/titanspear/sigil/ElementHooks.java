@@ -62,6 +62,8 @@ public final class ElementHooks {
         private final int mask;
         /** The relics of the copy it was cast with (round 3 plan 3.7): bit 0 the Void Sigil, bit 1 the Heart of the End. */
         private final int relics;
+        /** Whether this use is overcharged (round 3 plan 3.7: the Void Sigil bound, held past full charge): set once by the item at the release. */
+        private boolean over;
         private final boolean enabled;
         private final double power;
         private final double strainScale;
@@ -103,6 +105,17 @@ public final class ElementHooks {
         /** Whether the Heart of the End works for this use: bound to the copy and {@code spearRelics} on (its shorter cooldown). */
         public boolean heart() {
             return TitanSpears.heartOn(relics);
+        }
+
+        /** Whether this use is overcharged: it rides in the tag of every effect the use sends ({@code WakingNet.sendSpearFx*}'s {@code over}). */
+        public boolean over() {
+            return over;
+        }
+
+        /** Marks this use as overcharged (or not); the item's release is the only caller, before the ability starts. Returns this. */
+        public Cast over(boolean over) {
+            this.over = over;
+            return this;
         }
 
         public ServerPlayer holder() {
@@ -496,7 +509,7 @@ public final class ElementHooks {
         if (cast.anyHit && cast.has(Element.GROVE) && regen > 0) regenAllies(cast, level, at, regen);
         if (cast.ability.index() <= 2 && cast.statusCount() > 0) {
             WakingNet.sendSpearFx(level, new SpearFx(SpearFx.ELEMENT_APPLY, holder.getId(), at, holder.position(), cast.ids(), cast.ticks(),
-                    level.random.nextLong()), cast.mask);
+                    level.random.nextLong()), cast.mask, cast.over);
         }
     }
 

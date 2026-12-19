@@ -31,6 +31,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -55,6 +56,12 @@ import java.util.UUID;
  * <p>Round 3 (plan 3 section 3.1): the charge fraction {@code f} scales it. The ray is 20 to {@code spearChainRangeFull} (64) blocks, the
  * head 2.5 to 4.0 blocks a tick, the pull's speed cap 1.1 to 2.0 for 12 to 34 ticks, the grapple 1.2 to 2.0 blocks a tick for 24 to 36 ticks.
  * The ray is clipped in 16-block segments and ends at the first segment whose end is not entity-ticking, so it never loads a chunk.</p>
+ *
+ * <p>Overcharged (the Void Sigil, held past full charge; round 3 plan 3.7): after the primary hook lands, up to four more targets within 4
+ * blocks of the hook point, with a clear line to it (tier 1 - an {@code Enemy}, a mob after the holder, a player - before tier 2, nearest
+ * first within a tier) are hurt with the chain's own damage, each through the element hooks at site {@code CHAIN}. Only an extra whose hurt
+ * landed, whose role is PULL and that still lives is moved: to the holder on the same pull timeline for a PULL primary, to the hook point for
+ * a REEL or a GRAPPLE (so the holder arrives in the group). One {@code CHAIN_GROUP} effect names the moved ones.</p>
  */
 public final class Chain {
     private Chain() {
@@ -177,9 +184,28 @@ public final class Chain {
         // for everyone within 96 blocks of the holder or of the hook: a 64-block chain is seen from its far end too; ticks[1] is the charge x 1000 (the holder's client predicts by it)
         WakingNet.sendSpearFxSpan(level, new SpearFx(SpearFx.CHAIN_THROW, player.getId(), tip, plan.hook(),
                 new int[] {plan.state().ordinal(), plan.targetId(), plan.boxIndex()}, new int[] {plan.hookTick(), Math.round(1000.0F * plan.f())},
-                level.random.nextLong()), tip, plan.hook(), cast.mask(), false);
+                level.random.nextLong()), tip, plan.hook(), cast.mask(), cast.over());
         SpearSkills.add(run);
         return run;
+    }
+
+    /** True when no block lies between {@code from} and {@code to} (the line the chain's hold on a block and its group look along). */
+    static boolean clearLine(ServerLevel level, ServerPlayer player, Vec3 from, Vec3 to) {
+        return level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).getType() == HitResult.Type.MISS;
+    }
+
+    /** An extra target of an overcharged chain that is being moved: where it was, how long it has been pulled, and where to (null: the holder). */
+    private static final class Extra {
+        final LivingEntity e;
+        final Vec3 from;
+        final Vec3 to;
+        int pulled;
+
+        Extra(LivingEntity e, Vec3 from, Vec3 to) {
+            this.e = e;
+            this.from = from;
+            this.to = to;
+        }
     }
 
     /** The server's timeline of one chain. */
@@ -194,6 +220,10 @@ public final class Chain {
         private final ElementHooks.Cast cast;
         private final int pullTicks, grappleTicks;
         private final double pullCap;
+        /** The overcharged chain's extra targets that were hurt and are being moved (round 3 plan 3.7). */
+        private final List<Extra> extras = new ArrayList<>();
+        /** How many extras the group hurt (landed or not), and how many it moved (test seam). */
+        private int groupHurt;
 
         Run(ServerPlayer player, ServerLevel level, long t0, Plan plan, ElementHooks.Cast cast) {
             super(player, level, t0);
@@ -217,6 +247,16 @@ public final class Chain {
 
         public State state() {
             return plan.state();
+        }
+
+        /** The extras the overcharged chain is moving now (test seam). */
+        public int groupMoved() {
+            return extras.size();
+        }
+
+        /** The extras of the overcharged chain whose hurt landed (test seam). */
+        public int groupHurt() {
+            return groupHurt;
         }
 
         /** The tick the state ended (the hook was let go), or -1 while it runs (test seam). */
@@ -260,6 +300,7 @@ public final class Chain {
 
         @Override
         protected void at(int t) {
+            if (!extras.isEmpty() && t > plan.hookTick()) extrasStep(t);
             if (endTick >= 0) return;
             int th = plan.hookTick();
             switch (plan.state()) {
@@ -289,7 +330,10 @@ public final class Chain {
             Vec3 h = plan.hook();
             level.playSound(null, h.x, h.y, h.z, WakingSounds.SPEAR_CHAIN_HOOK.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
             level.playSound(null, player.getX(), player.getEyeY(), player.getZ(), WakingSounds.SPEAR_CHAIN_PULL.get(), SoundSource.PLAYERS, 0.8F, 1.0F);
-            if (plan.target() == null) return;                                   // a grapple: nothing to hurt
+            if (plan.target() == null) {                                         // a grapple: nothing to hurt, but an overcharged chain's group is round the hook
+                group(t, null);
+                return;
+            }
             Entity found = level.getEntity(plan.target());
             if (!(found instanceof LivingEntity target) || !target.isAlive() || target.isRemoved() || target.level() != level) {
                 if (plan.state() == State.PULL) end(t);
@@ -315,10 +359,12 @@ public final class Chain {
                     pulling = true;
                     pullTarget = target;
                     pullStart = target.position();
+                    group(t, target);                                            // an overcharged chain's extras, on the same pull
                     pullStep(t);
                     return;
                 }
             }
+            if (plan.state() != State.PULL) group(t, target);                    // a reel: the extras are brought to the hook
             if (plan.state() == State.PULL) end(t);                              // nothing to pull: a blocked or lethal hit
         }
 
@@ -387,17 +433,120 @@ public final class Chain {
         private boolean lineClear(Vec3 eye) {
             Vec3 to = plan.hook();
             Vec3 near = to.subtract(to.subtract(eye).normalize().scale(0.05));
-            return level.clip(new ClipContext(eye, near, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).getType() == HitResult.Type.MISS;
+            return clearLine(level, player, eye, near);
+        }
+
+        // ---- the overcharged chain's group (round 3 plan 3.7) ------------------------------------------------------------
+
+        /**
+         * The hook has landed on {@code primary} (null: on a block). An overcharged chain picks up to four more targets within 4 blocks of the
+         * hook with a clear line to it (tier 1 before tier 2, nearest first within a tier), hurts each with {@code VOID_CHAIN} damage through the
+         * element hooks, and moves those the hurt landed on, whose role is PULL and that still live: to the holder for a PULL primary, to the
+         * hook point otherwise. A target that took no damage (a protection, a cancelled hit) is never moved. One CHAIN_GROUP names the moved.
+         */
+        private void group(int t, LivingEntity primary) {
+            if (!cast.over()) return;
+            Vec3 hook = plan.hook();
+            Vec3 start = hook.subtract(plan.dir().scale(0.05));                  // the hook sits on a face or inside a box: look from just in front of it
+            AABB area = new AABB(hook, hook).inflate(SpearMotion.CHAIN_GROUP_RADIUS + 0.5);
+            List<LivingEntity> cands = new ArrayList<>();
+            List<Double> dists = new ArrayList<>();
+            for (LivingEntity e : SpearSkills.parentsIn(level, player, area)) {
+                if (e == primary || SpearTargets.roleOf(e, player) == SpearTargets.Role.NONE) continue;
+                double d = Double.MAX_VALUE;
+                for (AABB box : SpearSkills.hitBoxes(e)) d = Math.min(d, SpearMotion.distanceToBox(box, hook));
+                if (d > SpearMotion.CHAIN_GROUP_RADIUS || !clearLine(level, player, start, SpearSkills.aimPoint(e, start))) continue;
+                cands.add(e);
+                dists.add(d);
+            }
+            if (cands.isEmpty()) return;
+            int[] tiers = new int[cands.size()];
+            double[] distances = new double[cands.size()];
+            for (int i = 0; i < tiers.length; i++) {
+                tiers[i] = SpearTargets.firstTier(cands.get(i), player) ? 1 : 2;
+                distances[i] = dists.get(i);
+            }
+            boolean toHolder = plan.state() == State.PULL;
+            if (!toHolder) cast.deferControl(true);                              // an extra is rooted only once it has been brought in
+            DamageSource source = SpearSkills.source(level, SpearDamage.VOID_CHAIN, player);
+            List<Integer> moved = new ArrayList<>();
+            int picked = 0;
+            for (int i : SpearMotion.volleyOrder(tiers, distances)) {
+                if (picked >= SpearMotion.CHAIN_GROUP_MAX) break;
+                picked++;
+                LivingEntity e = cands.get(i);
+                SpearTargets.Role role = SpearTargets.roleOf(e, player);
+                Vec3 centre = e.getBoundingBox().getCenter();
+                Vec3 before = e.getDeltaMovement();
+                float base = SpearMotion.CHAIN_DAMAGE * SpearTargets.damageScale(e);
+                boolean did = SpearSkills.hurt(e, source, ElementHooks.amount(cast, e, role, base));
+                ElementHooks.afterHit(cast, e, role, ElementTable.Site.CHAIN, base, did, 0.0);
+                if (!did) continue;
+                groupHurt++;
+                SpearSkills.hitFx(level, centre, Ability.CHAIN.accent());
+                e.setDeltaMovement(before);
+                if (role == SpearTargets.Role.PULL && e.isAlive()) {
+                    extras.add(new Extra(e, e.position(), toHolder ? null : hook));
+                    moved.add(e.getId());
+                }
+            }
+            if (!toHolder) cast.deferControl(false);
+            if (moved.isEmpty()) return;
+            int[] ids = new int[moved.size()];
+            for (int i = 0; i < ids.length; i++) ids[i] = moved.get(i);
+            WakingNet.sendSpearFxSpan(level, new SpearFx(SpearFx.CHAIN_GROUP, player.getId(), hook, player.getEyePosition(), ids, new int[] {t},
+                    level.random.nextLong()), hook, player.getEyePosition(), cast.mask(), cast.over());
+        }
+
+        /** One tick of the extras' pull: the same speed cap and timeline as the primary's pull, until each is near, has used its ticks, or the chain ended. */
+        private void extrasStep(int t) {
+            int th = plan.hookTick();
+            for (Extra x : List.copyOf(extras)) {
+                LivingEntity e = x.e;
+                if (!e.isAlive() || e.isRemoved() || e.level() != level) {
+                    extras.remove(x);
+                    continue;
+                }
+                boolean isPlayer = e instanceof Player;
+                Vec3 point = x.to == null ? SpearMotion.pullPoint(player.position(), e.position()) : x.to;
+                boolean done = x.pulled >= pullTicks || t - th >= pullTicks || e.position().distanceTo(point) <= SpearMotion.PULL_DONE
+                        || (isPlayer && e.position().distanceTo(x.from) >= SpearMotion.PLAYER_PULL_MAX);
+                if (done) {
+                    finishExtra(x);
+                    extras.remove(x);
+                    continue;
+                }
+                double resist = Mth.clamp(e.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE), 0.0, 1.0);
+                Vec3 v = SpearMotion.pullVelocity(e.position(), point, resist, pullCap);
+                if (isPlayer) v = v.scale(SpearMotion.PLAYER_PULL_SCALE);
+                e.setDeltaMovement(v);
+                e.hurtMarked = true;
+                x.pulled++;
+            }
+        }
+
+        private void finishExtra(Extra x) {
+            LivingEntity e = x.e;
+            if (!e.isAlive()) return;
+            boolean rooted = ElementHooks.applyControl(cast, e, SpearTargets.Role.PULL, ElementTable.Site.CHAIN, 0.0);
+            if (!rooted) e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, SpearMotion.PULL_SLOW_TICKS, 1));
+        }
+
+        /** The chain is let go: every extra still on it gets its control and slowness now. */
+        private void finishExtras() {
+            for (Extra x : extras) finishExtra(x);
+            extras.clear();
         }
 
         /** The state is over: the chain is let go, and the fall protection runs 40 ticks more. */
         private void end(int t) {
             if (endTick >= 0) return;
             endTick = t;
+            finishExtras();
             Vec3 at = player.getEyePosition();
             level.playSound(null, at.x, at.y, at.z, WakingSounds.SPEAR_CHAIN_RELEASE.get(), SoundSource.PLAYERS, 0.9F, 1.0F);
             ElementHooks.finish(cast, level, at);
-            WakingNet.sendSpearFx(level, new SpearFx(SpearFx.CHAIN_END, player.getId(), at, plan.hook(), cast.ids(), cast.ticks(), level.random.nextLong()), cast.mask());
+            WakingNet.sendSpearFx(level, new SpearFx(SpearFx.CHAIN_END, player.getId(), at, plan.hook(), cast.ids(), cast.ticks(), level.random.nextLong()), cast.mask(), cast.over());
         }
     }
 }

@@ -770,6 +770,14 @@ public final class TitanSpears {
     }
 
     /**
+     * The one Void Sigil gate (round 3 plan 3.7): true when {@code relics} has the Void Sigil and {@code spearRelics} is on. The overcharge
+     * asks this at the release; what is bound stays bound when the switch is off.
+     */
+    public static boolean voidOn(int relics) {
+        return WakingConfig.spearRelics() && (relics & TitanSpearLedger.RELIC_VOID) != 0;
+    }
+
+    /**
      * The one entry point for moving an element: puts element {@code el} on ability {@code ability} (-1: off), with {@code bump} the
      * element a full ability gives up. Only when the holder is calm (not busy, {@code sigilCalmTicks} since he was hurt or used an
      * ability). Returns the lang key part of the refusal ({@code restless}, {@code not_socketed}, {@code locked}, {@code element_full}),

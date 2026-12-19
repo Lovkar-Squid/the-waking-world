@@ -264,7 +264,7 @@ final class Round3dCheck {
         expect(!steal.contains("net.neoforged"), "SpearLifeSteal imports no NeoForge type (WakingWorld wires its events)");
         expect(steal.contains("TitanSpears.heartOn("), "life steal asks the one Heart gate");
         String item = src("item", "TitanSpearItem.java");
-        expect(item.contains("SpearCooldowns.total(ability, cast.mask(), false, cast.heart(), miss)"), "the item's cooldown passes cast.heart()");
+        expect(item.contains("SpearCooldowns.total(ability, cast.mask(), cast.over(), cast.heart(), miss)"), "the item's cooldown passes cast.over() (R3e) and cast.heart()");
         String altars = src("ritual", "SigilAltars.java");
         expect(altars.contains("case \"no_relic\" -> Component.translatable(\"chat.wakingworld.sigil.no_relic\", args)")
                 && altars.contains("case \"no_relic\" -> \"chat.wakingworld.sigil.no_relic\""), "the altar says no_relic with chat.wakingworld.sigil.no_relic");

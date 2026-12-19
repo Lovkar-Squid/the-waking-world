@@ -103,6 +103,9 @@ public final class TitanSpearClient {
                 if (!own) {
                     me.lovkar.wakingworld.client.fx.SpearFxClient.play(fx, false);
                     SpearAnim.start(fx.entityId(), Beat.DASH, fx.ticks().length > 0 ? fx.ticks()[0] : 0);
+                } else if (SpearFx.isOver(fx.seed())) {
+                    // he predicted the dash at the release; an overcharged one also leaves a rift at its start, which only the server's packet knows of
+                    me.lovkar.wakingworld.client.fx.SpearFxClient.ownOverRift(fx);
                 }
             }
             case SpearFx.SLAM_START -> {
@@ -466,7 +469,7 @@ public final class TitanSpearClient {
             mc.getSoundManager().play(fx.loop);
         }
         // the hum covers the pull (from tick 6) and is gone before the burst
-        if (state == ThrownTitanSpear.State.RIFT && !fx.humStarted && rt >= ThrownTitanSpear.OPEN_TICKS && rt < ThrownTitanSpear.RIFT_TICKS - HUM_FADE) {
+        if (state == ThrownTitanSpear.State.RIFT && !fx.humStarted && rt >= ThrownTitanSpear.OPEN_TICKS && rt < spear.riftTicks() - HUM_FADE) {
             fx.humStarted = true;
             fx.hum = new RiftHum(spear);
             mc.getSoundManager().play(fx.hum);
@@ -576,7 +579,7 @@ public final class TitanSpearClient {
                 return;
             }
             follow(spear.centre());
-            boolean leaving = spear.state() != ThrownTitanSpear.State.RIFT || spear.riftTick() >= ThrownTitanSpear.RIFT_TICKS - HUM_FADE;
+            boolean leaving = spear.state() != ThrownTitanSpear.State.RIFT || spear.riftTick() >= spear.riftTicks() - HUM_FADE;
             if (leaving && fade < 0) fade = 0;
             if (fade >= 0) {
                 fade++;

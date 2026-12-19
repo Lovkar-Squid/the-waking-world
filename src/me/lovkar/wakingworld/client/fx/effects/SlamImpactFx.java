@@ -7,6 +7,7 @@ import me.lovkar.wakingworld.client.spear.ElementRim;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearFxMath;
+import me.lovkar.wakingworld.titanspear.SpearMotion;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -59,7 +60,8 @@ public final class SlamImpactFx extends Fx {
         this.bonus = (int) Math.round(fx.b().y);
         this.seed = fx.seed();
         this.mask = SpearFx.elementsOf(fx.seed());
-        this.water = radius < 4.5;
+        // an overcharged impact is 9 on land and 4.5 in water: the plain "under 4.5" rule would draw land fissures for that water slam
+        this.water = SpearMotion.slamWater(radius, SpearFx.isOver(fx.seed()));
         this.dirX = new double[MAX_FISSURES];
         this.dirZ = new double[MAX_FISSURES];
         this.len = new double[MAX_FISSURES];
@@ -82,7 +84,7 @@ public final class SlamImpactFx extends Fx {
             double a = (i + (shape.nextDouble() - 0.5) * 0.6) * Math.PI * 2.0 / n;
             dirX[i] = Math.cos(a);
             dirZ[i] = Math.sin(a);
-            len[i] = MIN_LEN + shape.nextDouble() * (MAX_LEN - MIN_LEN);
+            len[i] = (MIN_LEN + shape.nextDouble() * (MAX_LEN - MIN_LEN)) * (radius > SpearMotion.SLAM_RADIUS ? radius / SpearMotion.SLAM_RADIUS : 1.0);   // an overcharged slam (9) cracks half as far again
             variant[i] = shape.nextInt(4);
             int s = slices(len[i]);
             for (int j = 0; j <= s; j++) {

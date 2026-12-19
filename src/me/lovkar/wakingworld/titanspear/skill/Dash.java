@@ -5,6 +5,7 @@ import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.Ability;
+import me.lovkar.wakingworld.titanspear.RiftMath;
 import me.lovkar.wakingworld.titanspear.SpearDamage;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearMotion;
@@ -20,7 +21,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
@@ -41,6 +44,11 @@ import java.util.UUID;
  * speed from 1.6 to 4.0 blocks a tick and the ticks to {@code ceil(range / speed)}; the plan also stops at the first step that is not
  * loaded (on the server: not entity-ticking). The fall protection lasts until the holder has landed (a dash that climbed lands long after
  * its motion ended), and the run stays until then.</p>
+ *
+ * <p>Overcharged (the Void Sigil, held past full charge; round 3 plan 3.7): the same 40 blocks, but no snap. A small rift stays at the start
+ * point instead: from tick 4 to 39 it pulls the targets within 6 blocks that {@link SpearTargets#pullableBeforeHurt} accepts towards it
+ * ({@link RiftMath#pullStrength}, cap 0.6), and at tick 40 it bursts in radius 4.5 for {@link RiftMath#burstDamage} of 12 (12 at the centre,
+ * 6 at the edge), pushing only what the burst hurt.</p>
  */
 public final class Dash {
     private Dash() {
@@ -138,7 +146,7 @@ public final class Dash {
         level.playSound(null, player.getX(), player.getY(), player.getZ(), WakingSounds.SPEAR_DASH.get(), SoundSource.PLAYERS, 1.0F, 0.95F + level.random.nextFloat() * 0.1F);
         level.playSound(null, plan.start().x, plan.start().y, plan.start().z, WakingSounds.SPEAR_DASH_RIFT.get(), SoundSource.PLAYERS, 0.9F, 1.0F);
         WakingNet.sendSpearFxSpan(level, new SpearFx(SpearFx.DASH, player.getId(), plan.start(), plan.end(), new int[0],
-                new int[] {plan.ticks(), Math.round(1000.0F * plan.f())}, level.random.nextLong()), plan.start(), plan.end(), cast.mask(), false);
+                new int[] {plan.ticks(), Math.round(1000.0F * plan.f())}, level.random.nextLong()), plan.start(), plan.end(), cast.mask(), cast.over());
         SpearSkills.add(run);
         return run;
     }
@@ -147,8 +155,11 @@ public final class Dash {
     public static final class Run extends Skill {
         private final Plan plan;
         private final Set<UUID> hit = new HashSet<>();
+        /** The closing event is done: the snap (tick 20), or an overcharged dash's burst (tick 40). */
         private boolean snapped;
         private final ElementHooks.Cast cast;
+        /** The overcharged dash's rift at the start point (no snap) rather than the snap. */
+        private final boolean overcharged;
         /** The first tick after the motion at which the holder was on the ground, in a fluid, on a ladder or gliding; -1 until then. */
         private int landedAt = -1;
 
@@ -156,6 +167,12 @@ public final class Dash {
             super(player, level, t0);
             this.plan = plan;
             this.cast = cast;
+            this.overcharged = cast.over();
+        }
+
+        /** Whether this is the overcharged dash, with the rift at its start point (test seam). */
+        public boolean overcharged() {
+            return overcharged;
         }
 
         /** The elements this dash carries (test seam). */
@@ -211,7 +228,12 @@ public final class Dash {
         protected void at(int t) {
             if (t >= 1 && t <= motionEnd()) sweep(t);
             if (landedAt < 0 && t > motionEnd() && landedNow()) landedAt = t;
-            if (t == SpearMotion.SNAP_TICK) snap();
+            if (overcharged) {
+                if (t >= SpearMotion.DASH_RIFT_FROM && t < SpearMotion.DASH_RIFT_BURST_TICK) riftPull();
+                if (t == SpearMotion.DASH_RIFT_BURST_TICK) riftBurst();
+            } else if (t == SpearMotion.SNAP_TICK) {
+                snap();
+            }
         }
 
         /** Over once the protection has run out and the snap is done: a dash that climbed stays until its holder lands. */
@@ -250,6 +272,83 @@ public final class Dash {
                 }
                 ElementHooks.afterHit(cast, e, role, ElementTable.Site.DASH_PATH, base, did, 0.0);
             }
+        }
+
+        /**
+         * The overcharged dash's rift, ticks 4 to 39: every target {@link SpearTargets#pullableBeforeHurt} accepts within 6 blocks of the start
+         * point is drawn towards it ({@link RiftMath#pullStrength}, cap 0.6), as the thrown spear's rift draws. What only a hurt could settle
+         * (an animal, a golem, a neutral mob not after the holder, a claim that refuses damage) is never moved here, only by the burst's hurt.
+         */
+        private void riftPull() {
+            Vec3 centre = plan.start();
+            double radius = SpearMotion.DASH_RIFT_PULL_RADIUS, cap = RiftMath.PULL_CAP;
+            DamageSource source = SpearSkills.source(level, SpearDamage.VOID_DASH, player);
+            AABB area = new AABB(centre, centre).inflate(radius + 0.5);
+            for (LivingEntity e : SpearSkills.parentsIn(level, player, area)) {
+                if (!SpearTargets.pullableBeforeHurt(e, player, source, -1)) continue;
+                double d = Double.MAX_VALUE;
+                for (AABB box : SpearSkills.hitBoxes(e)) d = Math.min(d, SpearMotion.distanceToBox(box, centre));
+                if (d > radius) continue;
+                Vec3 v = e.getDeltaMovement();
+                if (d <= RiftMath.HOLD_RADIUS) {
+                    v = v.scale(0.5);                                            // held, as in the thrown spear's rift
+                } else {
+                    double resist = Mth.clamp(e.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE), 0.0, 1.0);
+                    double strength = RiftMath.pullStrength(d, radius, resist, e instanceof Player, cap);
+                    Vec3 dir = centre.subtract(e.getBoundingBox().getCenter()).normalize();
+                    v = v.add(dir.x * strength, Mth.clamp(dir.y * strength, -0.04, 0.04), dir.z * strength);
+                    double scale = RiftMath.horizontalCap(v.x, v.z, cap);
+                    if (scale < 1.0) v = new Vec3(v.x * scale, v.y, v.z * scale);
+                }
+                e.setDeltaMovement(v);
+                e.hurtMarked = true;
+            }
+        }
+
+        /**
+         * Tick 40, an overcharged dash: the small rift bursts in radius 4.5, {@link RiftMath#burstDamage} of 12 down to 6 at the edge, at site
+         * {@code DASH_SNAP} for the element riders; a target it hurt, and that still lives, is thrown outward (the bosses are only damaged).
+         */
+        private void riftBurst() {
+            if (snapped) return;
+            snapped = true;
+            Vec3 at = plan.start();
+            double radius = SpearMotion.DASH_RIFT_BURST_RADIUS;
+            level.playSound(null, at.x, at.y, at.z, WakingSounds.SPEAR_BURST.get(), SoundSource.PLAYERS, 1.2F, 1.1F);
+            level.sendParticles(WakingParticles.ring(Ability.DASH.accent(), 1.6F), at.x, at.y, at.z, 1, 0, 0, 0, 0);
+            level.sendParticles(ParticleTypes.FLASH, at.x, at.y, at.z, 1, 0, 0, 0, 0);
+            DamageSource source = SpearSkills.source(level, SpearDamage.VOID_DASH, player);
+            AABB area = new AABB(at, at).inflate(radius + 0.5);
+            for (LivingEntity e : SpearSkills.parentsIn(level, player, area)) {
+                SpearTargets.Role role = SpearTargets.roleOf(e, player);
+                if (role == SpearTargets.Role.NONE) continue;
+                double d = Double.MAX_VALUE;
+                for (AABB box : SpearSkills.hitBoxes(e)) d = Math.min(d, SpearMotion.distanceToBox(box, at));
+                if (d > radius) continue;
+                Vec3 centre = e.getBoundingBox().getCenter();
+                Vec3 before = e.getDeltaMovement();
+                float base = (float) RiftMath.burstDamage(d, SpearMotion.DASH_RIFT_BURST_DAMAGE, radius) * SpearTargets.damageScale(e);
+                boolean did = SpearSkills.hurt(e, source, ElementHooks.amount(cast, e, role, base));
+                if (did) {
+                    if (role != SpearTargets.Role.PULL) {
+                        e.setDeltaMovement(before);                              // the bosses take the burst but are never moved
+                    } else if (e.isAlive()) {
+                        Vec3 out = new Vec3(centre.x - at.x, 0.0, centre.z - at.z);
+                        if (out.lengthSqr() < 1.0E-4) {
+                            double a = (e.getId() % 8) * (Math.PI / 4.0);
+                            out = new Vec3(Math.cos(a), 0.0, Math.sin(a));
+                        }
+                        out = out.normalize();
+                        double resist = Mth.clamp(e.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE), 0.0, 1.0);
+                        double horizontal = RiftMath.burstPush(d, radius) * (1.0 - resist);
+                        e.setDeltaMovement(out.x * horizontal, RiftMath.BURST_UP, out.z * horizontal);
+                        e.hurtMarked = true;
+                    }
+                    SpearSkills.hitFx(level, centre, Ability.DASH.accent());
+                }
+                ElementHooks.afterHit(cast, e, role, ElementTable.Site.DASH_SNAP, base, did, d);
+            }
+            ElementHooks.finish(cast, level, at);
         }
 
         /** Tick 20: the rift behind snaps shut - 4 damage and a 0.3 tug inward within 2.5 blocks of the start. */

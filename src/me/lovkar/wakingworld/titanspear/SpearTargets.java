@@ -103,6 +103,14 @@ public final class SpearTargets {
         return Role.NONE;
     }
 
+    /**
+     * Whether {@code e} is a first-tier target of the multi-target abilities (the Volley, the overcharged Chain's group): an {@link Enemy},
+     * a player, or a mob that is after {@code holder}. Everything else the spear may hit is second tier.
+     */
+    public static boolean firstTier(LivingEntity e, Entity holder) {
+        return e instanceof Enemy || e instanceof Player || (holder != null && e instanceof Mob m && m.getTarget() == holder);
+    }
+
     /** True when {@code e} is a vehicle the holder rides (at any depth) or rides the holder. */
     private static boolean ridesWith(Entity e, Entity holder) {
         for (Entity v = holder.getVehicle(); v != null; v = v.getVehicle()) {

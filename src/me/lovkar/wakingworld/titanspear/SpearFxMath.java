@@ -41,10 +41,11 @@ public final class SpearFxMath {
 
     /**
      * The tear frame of a thrown spear's rift at rift tick {@code rt}: 0-2 across the opening ({@link ThrownTitanSpear#OPEN_TICKS}),
-     * 3-5 looping while it holds, then 6 and 7 from the burst ({@link ThrownTitanSpear#RIFT_TICKS}) on; -1 once it has shut.
+     * 3-5 looping while it holds, then 6 and 7 from the burst ({@code riftTicks}: {@link ThrownTitanSpear#riftTicks}, 50, or 60 overcharged) on;
+     * -1 once it has shut.
      */
-    public static int riftTearFrame(int rt) {
-        int open = ThrownTitanSpear.OPEN_TICKS, burst = ThrownTitanSpear.RIFT_TICKS;
+    public static int riftTearFrame(int rt, int riftTicks) {
+        int open = ThrownTitanSpear.OPEN_TICKS, burst = riftTicks;
         if (rt < 0) return 0;
         if (rt < open) return Math.min(2, rt * 3 / open);
         if (rt < burst) return 3 + ((rt - open) / HOLD_STEP) % 3;
@@ -59,11 +60,18 @@ public final class SpearFxMath {
      * ({@link SpearMotion#SNAP_TICK}): 6 there, 7 two ticks later; -1 once it has shut.
      */
     public static int dashTearFrame(int age) {
-        int snap = SpearMotion.SNAP_TICK;
+        return dashTearFrame(age, SpearMotion.SNAP_TICK);
+    }
+
+    /**
+     * {@link #dashTearFrame(int)} with the tick the rift shuts at given: {@link SpearMotion#SNAP_TICK} for a dash, and for an overcharged
+     * one {@link SpearMotion#DASH_RIFT_BURST_TICK}, where its small rift bursts.
+     */
+    public static int dashTearFrame(int age, int shutTick) {
         if (age < 0) return 0;
         if (age < DASH_OPEN_TICKS) return Math.min(3, age);
-        if (age < snap) return 3 + ((age - DASH_OPEN_TICKS) / HOLD_STEP) % 3;
-        int closing = age - snap;
+        if (age < shutTick) return 3 + ((age - DASH_OPEN_TICKS) / HOLD_STEP) % 3;
+        int closing = age - shutTick;
         if (closing < CLOSE_STEP) return 6;
         if (closing < 2 * CLOSE_STEP) return 7;
         return -1;

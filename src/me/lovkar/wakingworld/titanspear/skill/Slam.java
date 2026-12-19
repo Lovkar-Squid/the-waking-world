@@ -36,6 +36,10 @@ import net.minecraft.world.phys.Vec3;
  * tick 17 on for the ground, and at the impact hurts everything within 6 blocks of the holder's box distance
  * ({@code 14 - 7 x d/6}, plus a bonus for a high leap), throws it outward and slows it. Colossi and the like only take the
  * damage. There is no fall damage from the release until 40 ticks after the impact.
+ *
+ * <p>Overcharged (the Void Sigil, held past full charge; round 3 plan 3.7): radius 9 (4.5 in water), {@code 18 - 9 x d/9} plus the bonus
+ * ({@link SpearMotion#slamDamageOver}) and the knockback x1.2. The impact's effect carries the overcharge bit and its radius, from which the
+ * clients know whether it was a water slam ({@link SpearMotion#slamWater}).</p>
  */
 public final class Slam {
     private Slam() {
@@ -88,7 +92,7 @@ public final class Slam {
     public static Run start(ServerLevel level, ServerPlayer player, ElementHooks.Cast cast) {
         long now = TitanSpears.now(level.getServer());
         Run run = new Run(player, level, now, cast);
-        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.SLAM_START, player.getId(), player.position(), player.getLookAngle(), level.random.nextLong()), cast.mask());
+        WakingNet.sendSpearFx(level, SpearFx.of(SpearFx.SLAM_START, player.getId(), player.position(), player.getLookAngle(), level.random.nextLong()), cast.mask(), cast.over());
         SpearSkills.add(run);
         return run;
     }
@@ -184,7 +188,8 @@ public final class Slam {
             impacted = true;
             Vec3 at = player.position();
             landY = at.y;
-            double radius = SpearMotion.slamRadius(water);
+            boolean over = cast.over();
+            double radius = SpearMotion.slamRadius(water, over);
             int bonus = SpearMotion.slamBonus(apexY, landY);
             player.resetFallDistance();
             level.playSound(null, at.x, at.y, at.z, WakingSounds.SPEAR_SLAM_IMPACT.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
@@ -199,7 +204,7 @@ public final class Slam {
                 if (d > radius) continue;
                 Vec3 centre = e.getBoundingBox().getCenter();
                 Vec3 before = e.getDeltaMovement();
-                float base = SpearMotion.slamDamage(d, bonus) * SpearTargets.damageScale(e);
+                float base = SpearMotion.slamDamage(d, bonus, over) * SpearTargets.damageScale(e);
                 boolean did = SpearSkills.hurt(e, source, ElementHooks.amount(cast, e, role, base));
                 if (did) {
                     hurtCount++;
@@ -210,7 +215,7 @@ public final class Slam {
                             double a = (e.getId() % 8) * (Math.PI / 4.0);        // right under the impact: a direction by the entity's id
                             out = new Vec3(Math.cos(a), 0.0, Math.sin(a));
                         }
-                        out = out.normalize().scale(SpearMotion.slamKnockback(d));
+                        out = out.normalize().scale(SpearMotion.slamKnockback(d, over));
                         SpearSkills.push(e, new Vec3(out.x, SpearMotion.SLAM_UP, out.z));
                         e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, SpearMotion.SLAM_SLOW_TICKS, 1));
                     }
@@ -219,10 +224,10 @@ public final class Slam {
                 ElementHooks.afterHit(cast, e, role, ElementTable.Site.SLAM, base, did, d);
             }
             // Sea's band, the allies' Regeneration and Sand's Speed; then the one packet, now that every status the impact landed is known
-            ElementHooks.slamBand(cast, level, at, radius, SpearMotion.slamDamage(radius, bonus));
+            ElementHooks.slamBand(cast, level, at, radius, SpearMotion.slamDamage(radius, bonus, over));
             ElementHooks.finish(cast, level, at);
             WakingNet.sendSpearFx(level, new SpearFx(SpearFx.SLAM_IMPACT, player.getId(), at, new Vec3(radius, bonus, apexY - landY),
-                    cast.ids(), cast.ticks(), level.random.nextLong()), cast.mask());
+                    cast.ids(), cast.ticks(), level.random.nextLong()), cast.mask(), over);
         }
     }
 }

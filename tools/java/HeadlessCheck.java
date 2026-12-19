@@ -75,18 +75,18 @@ public class HeadlessCheck {
         int open = me.lovkar.wakingworld.entity.ThrownTitanSpear.OPEN_TICKS, burst = me.lovkar.wakingworld.entity.ThrownTitanSpear.RIFT_TICKS;
         int snap = me.lovkar.wakingworld.titanspear.SpearMotion.SNAP_TICK;
         // the rift's tear: 0-2 across the opening, 3-5 looping while it holds, 6 and then 7 from the burst
-        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(0) == 0, "rift tear at rt 0 is not frame 0");
-        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(open - 1) == 2, "rift tear at the last opening tick is not frame 2");
-        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(open) == 3, "rift tear at OPEN_TICKS is not frame 3");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(0, burst) == 0, "rift tear at rt 0 is not frame 0");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(open - 1, burst) == 2, "rift tear at the last opening tick is not frame 2");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(open, burst) == 3, "rift tear at OPEN_TICKS is not frame 3");
         java.util.Set<Integer> held = new java.util.TreeSet<>();
         for (int rt = open; rt < burst; rt++) {
-            int f = me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(rt);
+            int f = me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(rt, burst);
             fxExpect(f >= 3 && f <= 5, "rift tear at rt " + rt + " is frame " + f + ", outside the hold loop 3-5");
             held.add(f);
         }
         fxExpect(held.size() == 3, "the rift tear's hold does not loop through 3-5: " + held);
-        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(burst) == 6, "rift tear at the burst is not frame 6");
-        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(burst + 2) == 7, "rift tear two ticks after the burst is not frame 7");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(burst, burst) == 6, "rift tear at the burst is not frame 6");
+        fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(burst + 2, burst) == 7, "rift tear two ticks after the burst is not frame 7");
         // the dash's tear: opens over ticks 0-3, holds, snaps 6 at the snap and 7 two ticks later
         fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(0) == 0, "dash tear at t0 is not frame 0");
         fxExpect(me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(3) == 3, "dash tear at t3 is not frame 3");
@@ -2840,8 +2840,89 @@ public class HeadlessCheck {
         }
     }
 
-    /** R3e fills this. */
+    /**
+     * R3e (case 12, plan 4.1): the rift's maths extracted into RiftMath (a regression against the old inline formulas of the thrown spear at
+     * R 7 / 5 / 14 and cap 0.6, then the overcharged numbers at the same samples), the rift's ticks, the frame index at 50 and 60, and the
+     * overcharge's other pure numbers (the Dash's small rift, the Slam, the ring volley, the water flag).
+     */
     private static void round3e() {
+        final double[] samples = {0.0, 2.0, 4.9, 6.9};
+        // the normal rift, against the formulas the thrown spear had inline (ThrownTitanSpear.pull and burst before R3e)
+        for (double d : samples) {
+            for (double resist : new double[] {0.0, 0.5}) {
+                for (boolean player : new boolean[] {false, true}) {
+                    double old = (0.06 + 0.10 * (1.0 - d / 7.0)) * (1.0 - resist) * (player ? 0.5 : 1.0);
+                    double now = me.lovkar.wakingworld.titanspear.RiftMath.pullStrength(d, 7.0, resist, player, 0.6);
+                    r3Expect(old == now, "12 pullStrength at R 7: d " + d + " resist " + resist + " player " + player + ": " + now + " vs the old " + old);
+                }
+            }
+            if (d <= 5.0) {
+                double oldDamage = 14.0 * Math.max(0.5, 1.0 - 0.5 * d / 5.0);
+                double oldPush = 1.3 * (0.6 + 0.4 * (1.0 - d / 5.0));
+                r3Expect(oldDamage == me.lovkar.wakingworld.titanspear.RiftMath.burstDamage(d, 14.0, 5.0), "12 burstDamage at R 5, d " + d);
+                r3Expect(oldPush == me.lovkar.wakingworld.titanspear.RiftMath.burstPush(d, 5.0), "12 burstPush at R 5, d " + d);
+            }
+        }
+        r3Expect(me.lovkar.wakingworld.titanspear.RiftMath.PULL_RADIUS == 7.0 && me.lovkar.wakingworld.titanspear.RiftMath.BURST_RADIUS == 5.0
+                && me.lovkar.wakingworld.titanspear.RiftMath.BURST_DAMAGE == 14.0F && me.lovkar.wakingworld.titanspear.RiftMath.PULL_CAP == 0.6
+                && me.lovkar.wakingworld.titanspear.RiftMath.BURST_UP == 0.45, "12 the normal rift's numbers");
+        // the overcharged rift: pull r 10, burst r 8 for 18, cap 0.8, 60 ticks
+        for (double d : samples) {
+            double over = (0.06 + 0.10 * (1.0 - d / 10.0)) * (1.0 - 0.25);
+            r3Expect(Math.abs(over - me.lovkar.wakingworld.titanspear.RiftMath.pullStrength(d, me.lovkar.wakingworld.titanspear.RiftMath.pullRadius(true), 0.25, false,
+                    me.lovkar.wakingworld.titanspear.RiftMath.pullCap(true))) < 1.0E-12, "12 overcharged pullStrength at d " + d);
+            double damage = 18.0 * Math.max(0.5, 1.0 - 0.5 * d / 8.0);
+            r3Expect(damage == me.lovkar.wakingworld.titanspear.RiftMath.burstDamage(d, me.lovkar.wakingworld.titanspear.RiftMath.burstBase(true),
+                    me.lovkar.wakingworld.titanspear.RiftMath.burstRadius(true)), "12 overcharged burstDamage at d " + d);
+        }
+        r3Expect(me.lovkar.wakingworld.titanspear.RiftMath.pullRadius(true) == 10.0 && me.lovkar.wakingworld.titanspear.RiftMath.burstRadius(true) == 8.0
+                && me.lovkar.wakingworld.titanspear.RiftMath.burstBase(true) == 18.0F && me.lovkar.wakingworld.titanspear.RiftMath.pullCap(true) == 0.8
+                && me.lovkar.wakingworld.titanspear.RiftMath.pullRadius(false) == 7.0 && me.lovkar.wakingworld.titanspear.RiftMath.burstRadius(false) == 5.0
+                && me.lovkar.wakingworld.titanspear.RiftMath.burstBase(false) == 14.0F && me.lovkar.wakingworld.titanspear.RiftMath.pullCap(false) == 0.6, "12 the radii, the damage and the cap by the flag");
+        // a strength never passes the cap; the horizontal cap brings a fast target back to it and leaves a slow one
+        r3Expect(me.lovkar.wakingworld.titanspear.RiftMath.pullStrength(0.0, 7.0, 0.0, false, 0.05) == 0.05, "12 pullStrength is capped");
+        double scale = me.lovkar.wakingworld.titanspear.RiftMath.horizontalCap(0.5, 0.5, 0.6);
+        r3Expect(Math.abs(Math.hypot(0.5 * scale, 0.5 * scale) - 0.6) < 1.0E-12 && me.lovkar.wakingworld.titanspear.RiftMath.horizontalCap(0.2, 0.1, 0.6) == 1.0,
+                "12 horizontalCap");
+        r3Expect(me.lovkar.wakingworld.titanspear.RiftMath.riftTicks(false) == 50 && me.lovkar.wakingworld.titanspear.RiftMath.riftTicks(true) == 60, "12 riftTicks 50 and 60");
+        // the frame index of the tear: the burst frame 6 at 50 (normal) or 60 (overcharged), 7 two ticks later, still holding the tick before
+        for (int ticks : new int[] {50, 60}) {
+            int f = me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(ticks - 1, ticks);
+            r3Expect(f >= 3 && f <= 5, "12 the tear holds the tick before the burst at " + ticks + ", frame " + f);
+            r3Expect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(ticks, ticks) == 6 && me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(ticks + 2, ticks) == 7
+                    && me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(ticks + 4, ticks) == -1, "12 the tear closes 6, 7, gone from the burst at " + ticks);
+        }
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(50, 60) >= 3 && me.lovkar.wakingworld.titanspear.SpearFxMath.riftTearFrame(50, 60) <= 5,
+                "12 an overcharged tear is still held at tick 50");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(20) == 6 && me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(20, 20) == 6
+                && me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(39, 40) >= 3 && me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(40, 40) == 6
+                && me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(42, 40) == 7 && me.lovkar.wakingworld.titanspear.SpearFxMath.dashTearFrame(44, 40) == -1,
+                "12 an overcharged dash's tear holds to tick 40 and shuts there");
+        // the overcharged Dash's small rift: pull from tick 4 to 39 within 6, burst at 40 in 4.5: 12 at the centre, 6 at the edge
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_FROM == 4 && me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_BURST_TICK == 40
+                && me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_PULL_RADIUS == 6.0 && me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_BURST_RADIUS == 4.5
+                && me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_BURST_DAMAGE == 12.0F, "12 the Dash rift's constants");
+        r3Expect(me.lovkar.wakingworld.titanspear.RiftMath.burstDamage(0.0, 12.0, 4.5) == 12.0 && me.lovkar.wakingworld.titanspear.RiftMath.burstDamage(4.5, 12.0, 4.5) == 6.0
+                && me.lovkar.wakingworld.titanspear.RiftMath.burstDamage(9.0, 12.0, 4.5) == 6.0, "12 the Dash rift's burst is 12 at the centre and 6 at the edge");
+        // the overcharged Slam: radius 9 (water 4.5), 18 - 9 d/9 + bonus, knockback x1.2
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearMotion.slamRadius(false, true) == 9.0 && me.lovkar.wakingworld.titanspear.SpearMotion.slamRadius(true, true) == 4.5
+                && me.lovkar.wakingworld.titanspear.SpearMotion.slamRadius(false, false) == 6.0 && me.lovkar.wakingworld.titanspear.SpearMotion.slamRadius(true, false) == 3.0, "12 the slam's radii");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearMotion.slamDamageOver(0.0, 0) == 18.0F && me.lovkar.wakingworld.titanspear.SpearMotion.slamDamageOver(9.0, 0) == 9.0F
+                && me.lovkar.wakingworld.titanspear.SpearMotion.slamDamageOver(4.5, 2) == 15.5F && me.lovkar.wakingworld.titanspear.SpearMotion.slamDamageOver(20.0, 0) == 9.0F
+                && me.lovkar.wakingworld.titanspear.SpearMotion.slamDamage(0.0, 3, true) == 21.0F && me.lovkar.wakingworld.titanspear.SpearMotion.slamDamage(0.0, 3, false) == 17.0F,
+                "12 slamDamageOver");
+        r3Expect(Math.abs(me.lovkar.wakingworld.titanspear.SpearMotion.slamKnockback(0.0, true) - 1.32) < 1.0E-12
+                && me.lovkar.wakingworld.titanspear.SpearMotion.slamKnockback(0.0, false) == me.lovkar.wakingworld.titanspear.SpearMotion.slamKnockback(0.0), "12 the overcharged slam's knockback is x1.2");
+        // the water flag: an overcharged water slam (4.5) is water, not a land slam's smaller ring; the old rule holds for a normal one
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearMotion.slamWater(4.5, true) && !me.lovkar.wakingworld.titanspear.SpearMotion.slamWater(9.0, true)
+                && me.lovkar.wakingworld.titanspear.SpearMotion.slamWater(3.0, false) && !me.lovkar.wakingworld.titanspear.SpearMotion.slamWater(6.0, false)
+                && !me.lovkar.wakingworld.titanspear.SpearMotion.slamWater(4.5, false), "12 slamWater");
+        // the ring volley: 72 degrees apart, five shards all the way round
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearMotion.ringDegrees(0) == 0.0 && me.lovkar.wakingworld.titanspear.SpearMotion.ringDegrees(1) == 72.0
+                && me.lovkar.wakingworld.titanspear.SpearMotion.ringDegrees(4) == 288.0, "12 the ring's angles");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearMotion.CHAIN_GROUP_MAX == 4 && me.lovkar.wakingworld.titanspear.SpearMotion.CHAIN_GROUP_RADIUS == 4.0, "12 the chain group's size and reach");
+        // the example of plan section 2: Rift 8 s, overcharged, with the Heart = 160 x 1.5 x 0.75 = 180
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCooldowns.ticks(160, true, 1.5, true, 0.25, false) == 180, "12 the cooldown example");
     }
 
     /** R3f fills this. */

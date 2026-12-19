@@ -97,10 +97,10 @@ public class ThrownTitanSpearRenderer extends EntityRenderer<ThrownTitanSpear> {
                 int rt = spear.riftTick();
                 Vec3 drop = TitanSpearClient.openingOffset(spear, here, partialTick);
                 if (drop != null) pose.translate(drop.x, drop.y, drop.z);
-                if (rt >= ThrownTitanSpear.OPEN_TICKS && rt < ThrownTitanSpear.RIFT_TICKS) pose.translate(0.0, 0.1 * Math.sin(age * 0.2), 0.0);
-                if (rt >= ThrownTitanSpear.RIFT_TICKS) {
+                if (rt >= ThrownTitanSpear.OPEN_TICKS && rt < spear.riftTicks()) pose.translate(0.0, 0.1 * Math.sin(age * 0.2), 0.0);
+                if (rt >= spear.riftTicks()) {
                     // the burst: a kick up, +0.3 blocks over two ticks, and back down into the return rise
-                    float k = rt - ThrownTitanSpear.RIFT_TICKS + partialTick;
+                    float k = rt - spear.riftTicks() + partialTick;
                     pose.translate(0.0, KICK * (k < 2.0F ? k / 2.0F : Math.max(0.0F, 1.0F - (k - 2.0F) / 2.0F)), 0.0);
                 }
                 pose.mulPose(Axis.YP.rotationDegrees(age * TURN));                 // turns about the vertical axis
