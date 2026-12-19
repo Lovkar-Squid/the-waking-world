@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="wwspearcombo"
+version="1.0.0"
+displayName="Waking World Titan's Void Spear test (round 3 combo window)"
+description="Headless test: does a different ability fire inside the combo window with no lock and a 2-tick charge, is a claim outside it refused, does the intent win over a dropped pick, and does a combo release cut the slam, the chain and the dash and keep the fall protection until the landing?"
+[[dependencies.wwspearcombo]]
+modId="wakingworld"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="SERVER"
