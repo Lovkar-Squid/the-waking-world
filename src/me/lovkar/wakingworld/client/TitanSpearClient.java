@@ -41,6 +41,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.ComputeFovModifierEvent;
 import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
@@ -77,6 +78,7 @@ public final class TitanSpearClient {
         modBus.addListener(TitanSpearClient::clientSetup);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::clientTick);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::reportCharge);
+        NeoForge.EVENT_BUS.addListener(TitanSpearClient::chargeMove);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::computeFov);
         me.lovkar.wakingworld.client.spear.SpearMotionClient.register();
         SpearAnim.register();
@@ -327,6 +329,23 @@ public final class TitanSpearClient {
         if (holder == null || mc.level == null || mc.screen != null || mc.getOverlay() != null) return;
         if (!holder.isUsingItem() || !(holder.getUseItem().getItem() instanceof TitanSpearItem) || mc.options.keyUse.isDown()) return;
         me.lovkar.wakingworld.network.WakingNet.sendChargeReport(holder.getTicksUsingItem());
+    }
+
+    // ---- walking while charging (round 3 plan 3.4) -----------------------------------------------------------------
+
+    /**
+     * While the local player charges a Titan spear (and rides nothing) his movement input is multiplied so that vanilla's x0.2 for using
+     * an item leaves {@code spearChargeMoveSpeed} of walking (0.5 by default). The event fires before that x0.2 in {@code LocalPlayer.aiStep}.
+     * Movement is the client's: the server checks nothing new, and sprinting stays off while using, as in vanilla.
+     */
+    private static void chargeMove(MovementInputUpdateEvent event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(event.getEntity() instanceof LocalPlayer p) || p != mc.player) return;
+        if (!p.isUsingItem() || p.isPassenger() || !(p.getUseItem().getItem() instanceof TitanSpearItem)) return;
+        float scale = me.lovkar.wakingworld.titanspear.SpearCharge.moveScale(me.lovkar.wakingworld.WakingConfig.spearChargeMoveSpeed());
+        var in = event.getInput();
+        in.leftImpulse *= scale;
+        in.forwardImpulse *= scale;
     }
 
     // ---- in hand: idle and charge (plan 3.5), the charge and ready sounds --------------------------------------

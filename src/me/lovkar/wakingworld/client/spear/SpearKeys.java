@@ -159,6 +159,15 @@ public final class SpearKeys {
             if (!down) swallow = false;
             return;
         }
+        if (player.isUsingItem() && player.getUseItem().getItem() instanceof TitanSpearItem) {
+            // charging: a V press cancels the charge, and a V that stays down opens nothing (no wheel, no tap on its release);
+            // the "next" key keeps its round-2 path (pick refuses while using, with the busy line)
+            if (clicked) cancelCharge(mc, player);
+            else if (nextClicked) cycle(player, stack, 1);
+            held = 0;
+            if (down) swallow = true;
+            return;
+        }
         if (nextClicked) cycle(player, stack, 1);
         if (down && !swallow) {
             held++;
@@ -187,6 +196,17 @@ public final class SpearKeys {
         if (delta == 0.0) return;
         event.setCanceled(true);
         cycle(player, stack, delta > 0 ? -1 : 1);
+    }
+
+    /**
+     * V while charging (plan 3 section 3.4): the server is told, the use stops here (vanilla sends no release for a use that is over),
+     * and the use key is let go so a right button still held does not start the charge again until it is pressed anew. No action-bar line.
+     */
+    private static void cancelCharge(Minecraft mc, LocalPlayer player) {
+        WakingNet.sendChargeCancel();
+        player.stopUsingItem();
+        mc.options.keyUse.setDown(false);
+        play(WakingSounds.SPEAR_WHEEL_SELECT.get(), 0.7F);
     }
 
     /** Opens the wheel, unless the spear is another's or the player is winding up (releasing right-click would throw it early). */

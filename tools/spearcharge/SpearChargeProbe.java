@@ -75,6 +75,8 @@ import java.util.UUID;
  *       12 ticks apart, hits at 55 and not at 65, tells the far end, and puts the zombie before the sheep; a Rift at full charge opens 150 blocks
  *       out, stops at the edge of the ticking area without loading a chunk, and a spear frozen in a chunk that stopped ticking is sent home;
  *       a release at the minimum plays as in round 2.</li>
+ *   <li>R3g: a charge, the cancel, then the release that follows: nothing fires, no cooldown, no lock, the report store is empty; a cancel
+ *       with nothing in use, or with another item in use, changes nothing.</li>
  * </ol>
  * Prints CHECK lines, then RESULT, then stops the server.
  */
@@ -125,6 +127,7 @@ public class SpearChargeProbe {
         add("R3b: a Rift at the edge of the ticking area", this::riftEdgeScene);
         add("R3b: a spear frozen in the air", this::frozenScene);
         add("R3b: the minimum charge", this::minimumScene);
+        add("R3g: a cancelled charge", this::cancelScene);
         NeoForge.EVENT_BUS.addListener(this::onTick);
     }
 
@@ -956,6 +959,43 @@ public class SpearChargeProbe {
                 "dash " + high + ", chain " + highChain);
         SpearSkills.clear(a.getUUID());
         stand(a);
+        clean();
+        return true;
+    }
+
+    // ---- 18. R3g: a cancelled charge ----------------------------------------------------------------------------------------------------------
+
+    private boolean cancelScene(final ServerLevel level) {
+        final UUID id = a.getUUID();
+        clean();
+        WakingNet.sentForTest = new ArrayList<>();
+        stackA.set(WakingComponents.TITAN_SPEAR_ABILITY.get(), Ability.DASH.index());
+        final InteractionResultHolder<ItemStack> used = item.use(level, a, InteractionHand.MAIN_HAND);
+        WakingNet.chargeReport(a, 60);
+        check("18 a charge is under way with a report held for its release", used.getResult().consumesAction() && a.isUsingItem() && SpearChargeReports.size() == 1,
+                "using " + a.isUsingItem() + ", reports " + SpearChargeReports.size());
+        WakingNet.chargeCancel(a);
+        check("18 the cancel stops the use and drops the report", !a.isUsingItem() && SpearChargeReports.size() == 0, "using " + a.isUsingItem() + ", reports " + SpearChargeReports.size());
+        // the release packet that follows is vanilla's releaseUsingItem: with no use left it finds nothing to release
+        a.releaseUsingItem();
+        check("18 the release that follows fires nothing: no dash, no cooldown, no lock, no effect sent, the store still empty",
+                SpearSkills.running(id, "dash") == null && !stackA.has(WakingComponents.TITAN_SPEAR_READY.get()) && WakingNet.sentForTest.isEmpty()
+                        && SpearChargeReports.size() == 0,
+                "ready " + stackA.get(WakingComponents.TITAN_SPEAR_READY.get()) + ", sent " + WakingNet.sentForTest.size() + ", reports " + SpearChargeReports.size());
+        // a cancel from a player who is not using anything changes nothing and leaves no report behind
+        SpearChargeReports.put(id, 30, now(level));
+        WakingNet.chargeCancel(a);
+        check("18 a cancel with nothing in use is harmless and drops a stray report", !a.isUsingItem() && SpearChargeReports.size() == 0, "reports " + SpearChargeReports.size());
+        // a cancel does not stop another item in use
+        a.getInventory().setItem(4, new ItemStack(net.minecraft.world.item.Items.BOW));
+        a.getInventory().selected = 4;
+        a.startUsingItem(InteractionHand.MAIN_HAND);
+        WakingNet.chargeCancel(a);
+        check("18 a cancel leaves a player using something that is not a Titan spear alone", a.isUsingItem(), "using " + a.isUsingItem());
+        a.stopUsingItem();
+        a.getInventory().setItem(4, ItemStack.EMPTY);
+        a.getInventory().selected = 3;
+        WakingNet.sentForTest = null;
         clean();
         return true;
     }
