@@ -72,8 +72,8 @@ import java.util.Optional;
 public final class SigilScreen extends Screen {
     // ---- the layout (tools/textures/sigil_fx.py documents the same numbers) --------------------------------------------
     static final int W = 352, H = 224;
-    private static final int STAGE_X = 12, STAGE_Y = 12, STAGE_W = 120, STAGE_H = 160;
-    private static final double CENTRE_X = 72.0, CENTRE_Y = 92.0, SOCKET_RADIUS = 52.0;
+    public static final int STAGE_X = 12, STAGE_Y = 12, STAGE_W = 120, STAGE_H = 160;
+    public static final double CENTRE_X = 72.0, CENTRE_Y = 92.0, SOCKET_RADIUS = 52.0;
     private static final int ROW_X = 140, ROW_Y = 14, ROW_STEP = 32, ROW_W = 200, ROW_H = 28, SLOT_X0 = 150, SLOT_STEP = 22, SLOT_Y = 5;
     private static final int STATUS_X = 12, STATUS_Y = 180, STATUS_W = 328, STATUS_H = 32;
     private static final int CONFIRM_W = 160, CONFIRM_H = 64, BAR_X = 40, BAR_Y = 51, BAR_W = 80, BAR_H = 6;
@@ -85,12 +85,12 @@ public final class SigilScreen extends Screen {
     public static final int CONFIRM_TEXT_X = 6, CONFIRM_TEXT_W = CONFIRM_W - 2 * CONFIRM_TEXT_X, CONFIRM_LINES = 3;
     /** Ticks [Begin the Binding] is held (plan Q5: a 1 s hold, then the 5 s rite), the fade to the world, and the wait for the server's word on a move. */
     public static final int HOLD_TICKS = 20, FADE_TICKS = 8, ROLLBACK = 40;
-    private static final int SOCKET_SIZE = 24, SLOT_SIZE = 18;
+    public static final int SOCKET_SIZE = 24, SLOT_SIZE = 18;
     /** The relic sockets (round 3): socket index 6 the Void Sigil, 7 the Heart of the End, centred in the stage's top corners. */
-    static final int RELIC_VOID = Element.COUNT, RELIC_HEART = Element.COUNT + 1, SOCKETS = Element.COUNT + 2;
-    static final int RELIC_VOID_X = 26, RELIC_HEART_X = 118, RELIC_Y = 26;
+    public static final int RELIC_VOID = 6, RELIC_HEART = 7, SOCKETS = 8;
+    public static final int RELIC_VOID_X = 26, RELIC_HEART_X = 118, RELIC_Y = 26;
     /** A relic glyph's cell in {@code relic_glyphs} (rows Void, Heart; columns empty, filled, carried). */
-    static final int RELIC_CELL_W = 16, RELIC_CELL_H = 12;
+    public static final int RELIC_CELL_W = 16, RELIC_CELL_H = 12;
 
     private static final ResourceLocation FRAME = gui("frame"), CONFIRM = gui("confirm"), SOCKET = gui("socket"), SLOT = gui("slot"), PLINTH = gui("spear_plinth"),
             THREAD = gui("thread"), HOLD_BAR = gui("hold_bar");

@@ -136,6 +136,7 @@ Nobody has seen them in the game yet; the in-game look check is the orchestrator
 | `fx/spear/sigil/rim_ring` (+ `_smooth`) | 608x152 | the outer outline of `shock_ring`'s four frames (128x128 on 152x152; the hole and the debris left out) | draft |
 | `fx/spear/sigil/rim_hook` (+ `_smooth`) | 40x40 | the outline of `hook` (32x32 on 40x40) | draft |
 | `item/titan_spear_inlay` | 8x8 | the grey chip the six inlays of the held spear model are made of (tint indices 2-7, dim when the element is not bound) | draft |
+| `gui/spear/relic_glyphs` | 48x24 | six 16x12 cells: Void and Heart rows x empty, filled, carried columns (round 3 R3d, `tools/textures/relic_fx.py`: the Void Sigil a slit eye in #7A3CFF, the Heart of the End a faceted heart in #F0DCFF with a near-white core) | draft |
 
 Reused from round 2: `flash`, `glow_soft`, `column`, `shock_ring`, `vignette_void`, `lock` and the five ability icons.
 
