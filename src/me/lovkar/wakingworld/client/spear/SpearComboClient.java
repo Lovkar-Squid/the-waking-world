@@ -5,7 +5,6 @@ import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearCooldowns;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -22,9 +21,6 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class SpearComboClient {
     private SpearComboClient() {
     }
-
-    /** The sounds the combo plays until R3f registers {@code combo_chime} and {@code combo_cut} and swaps them in: existing cues, pitched. */
-    private static final float CHIME_PITCH = 1.6F, CUT_PITCH = 1.3F;
 
     private static int lastAbility = -1;
     private static long lastAt = Long.MIN_VALUE;
@@ -64,6 +60,26 @@ public final class SpearComboClient {
         return windowOpen(lastAbility, lastAt, comboTicks(), ability.index(), start);
     }
 
+    /**
+     * How much of the window the last release opened is left at game time {@code now} plus {@code partial} ticks: 1 at the release, shrinking to 0 at its
+     * end; -1 when no window is open (combos off, nothing released yet, or it has closed). The combo arc under the crosshair draws it.
+     */
+    public static float windowLeft(long now, float partial) {
+        return windowLeft(lastAbility, lastAt, comboTicks(), now, partial);
+    }
+
+    /** {@link #windowLeft(long, float)} of a given record (pure, for the headless check): the last ability and its release time, and the window's length. */
+    public static float windowLeft(int lastAbility, long lastAt, int comboTicks, long now, float partial) {
+        if (comboTicks <= 0 || lastAbility < 0 || now < lastAt) return -1.0F;
+        float left = (lastAt + comboTicks - (now + partial)) / comboTicks;
+        return left > 0.0F ? Math.min(1.0F, left) : -1.0F;
+    }
+
+    /** The index of the ability released last (-1 before the first release): a combo needs another one. */
+    public static int lastAbilityIndex() {
+        return lastAbility;
+    }
+
     /** Whether any ability may be picked at {@code now}, lock or not: the window the last release opened is still open (SpearKeys.pick). */
     public static boolean windowOpenNow(long now) {
         int ticks = comboTicks();
@@ -84,7 +100,7 @@ public final class SpearComboClient {
      * chime and - once per session, the first time - the "Combo!" hint.
      */
     public static void started() {
-        SpearKeys.play(WakingSounds.SPEAR_WHEEL_SELECT.get(), CHIME_PITCH);
+        SpearKeys.play(WakingSounds.SPEAR_COMBO_CHIME.get(), 1.0F);
         if (!hinted) {
             hinted = true;
             SpearKeys.say(Component.translatable("chat.wakingworld.titan_spear.combo"));
@@ -93,8 +109,7 @@ public final class SpearComboClient {
 
     /** The cut's sound (a move was cut short by the next ability). */
     public static void cutSound() {
-        SoundEvent s = WakingSounds.SPEAR_CHAIN_RELEASE.get();
-        SpearKeys.play(s, CUT_PITCH);
+        SpearKeys.play(WakingSounds.SPEAR_COMBO_CUT.get(), 1.0F);
     }
 
     /** Test seam: whether the hint has been shown this session. */

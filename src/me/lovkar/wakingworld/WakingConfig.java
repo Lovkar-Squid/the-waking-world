@@ -559,7 +559,7 @@ public final class WakingConfig {
         SPEAR_CHARGE_RING = b.comment("The ring round the crosshair that fills while you charge the Titan's Void Spear.")
                 .define("spearChargeRing", true);
         SPEAR_CHARGE_MARKERS = b.comment("While you charge the spear: the markers that show where the dash will end, what the chain will hook",
-                "and how far the volley and the rift will reach.")
+                "and where the rift throw will land or open (the volley and the slam have none).")
                 .define("spearChargeMarkers", true);
         b.pop();
         CLIENT_SPEC = b.build();

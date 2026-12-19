@@ -297,8 +297,10 @@ public final class SpearPoses {
 
     /** The tint index of the glowing vein's faces in the held models ({@code models/item/titan_spear_3d*.json}); no other face is tinted. */
     public static final int VEIN_TINT = 1;
-    /** The vein's slow breath in hand and its fast pulse once a draw is full, in ticks. */
-    public static final float VEIN_IDLE_PERIOD = 40.0F, VEIN_CHARGE_PERIOD = 8.0F;
+    /** The vein's slow breath in hand, in ticks. */
+    public static final float VEIN_IDLE_PERIOD = 40.0F;
+    /** The vein's pulse once the draw has reached its minimum, in hertz (20 ticks a second): 1 Hz there, speeding up to 3 Hz at full charge (round 3 plan 3.2, {@code ChargeRing.veinHz}). */
+    public static final float VEIN_HZ_MIN = 1.0F, VEIN_HZ_MAX = 3.0F;
     /** How far towards the accent the idle breath goes; the charged pulse swings between {@code VEIN_DRAWN_LOW} and the full accent. */
     public static final float VEIN_IDLE_DEPTH = 0.6F, VEIN_DRAWN_LOW = 0.35F;
     /** At the full accent the vein is also this much darker, so that a pale accent (the Volley's lilac) still pulses. */
@@ -309,22 +311,36 @@ public final class SpearPoses {
      * pulse it takes the hue of {@code accent} (the selected power's colour, scaled to full brightness: a multiply can only darken)
      * and is {@link #VEIN_DIM} darker. Idle ({@code useTicks < 0}): a breath from the painted vein to {@link #VEIN_IDLE_DEPTH} of the
      * accent and back every {@link #VEIN_IDLE_PERIOD} ticks of {@code time}. Drawn: the accent rises with the draw to the full accent
-     * at {@code minCharge}, then pulses every {@link #VEIN_CHARGE_PERIOD} ticks between it and {@link #VEIN_DRAWN_LOW}.
+     * at {@code minCharge}, then pulses between it and {@link #VEIN_DRAWN_LOW}, at {@link #VEIN_HZ_MIN} hertz at first and faster as the charge
+     * fills (the frequency is {@code 1 + 2 f}, {@code f} running from 0 at the minimum to 1 {@code span} ticks later: see {@link #veinPhase}).
      */
-    public static int veinTint(int accent, float time, float useTicks, int minCharge) {
+    public static int veinTint(int accent, float time, float useTicks, int minCharge, int span) {
         float w;
         if (useTicks < 0.0F) {
             w = VEIN_IDLE_DEPTH * (0.5F - 0.5F * Mth.cos(time * Mth.TWO_PI / VEIN_IDLE_PERIOD));
         } else {
             int min = Math.max(1, minCharge);
             w = useTicks <= min ? useTicks / min
-                    : 1.0F - (1.0F - VEIN_DRAWN_LOW) * (0.5F - 0.5F * Mth.cos((useTicks - min) * Mth.TWO_PI / VEIN_CHARGE_PERIOD));
+                    : 1.0F - (1.0F - VEIN_DRAWN_LOW) * (0.5F - 0.5F * Mth.cos(veinPhase(useTicks - min, span)));
         }
         w = clamp01(w);
         float r = (accent >> 16) & 0xFF, g = (accent >> 8) & 0xFF, b = accent & 0xFF;
         float max = Math.max(1.0F, Math.max(r, Math.max(g, b)));
         float dim = 1.0F - VEIN_DIM * w;
         return 0xFF000000 | channel(r / max, w, dim) << 16 | channel(g / max, w, dim) << 8 | channel(b / max, w, dim);
+    }
+
+    /**
+     * The pulse's phase, in radians, {@code tau} ticks after the minimum charge, for a charge that fills over {@code span} ticks. The frequency is
+     * {@code VEIN_HZ_MIN + (VEIN_HZ_MAX - VEIN_HZ_MIN) f} with {@code f = tau / span} up to 1, so the phase is that frequency's integral (a
+     * frequency that changed under a plain {@code cos(2 pi hz t)} would jump the colour): continuous, 0 at {@code tau} 0, and with the slope
+     * {@code 2 pi hz / 20} at every tick.
+     */
+    public static float veinPhase(float tau, int span) {
+        float s = Math.max(1, span);
+        float t = Math.max(0.0F, tau);
+        float integral = t <= s ? t * t / (2.0F * s) : s * 0.5F + (t - s);                // the integral of f
+        return Mth.TWO_PI / 20.0F * (VEIN_HZ_MIN * t + (VEIN_HZ_MAX - VEIN_HZ_MIN) * integral);
     }
 
     private static int channel(float hue, float w, float dim) {

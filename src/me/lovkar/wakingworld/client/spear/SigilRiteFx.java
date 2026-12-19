@@ -55,7 +55,7 @@ import java.util.Map;
  *
  * <p>A relic's rite (round 3 plan 3.7: {@code ids[0]} 6 the Void Sigil or 7 the Heart of the End, no element mask) runs the same timeline in the
  * relic's colour ({@link ElementFx#colour}): no glyph station and no cup thread (a relic has no cup), sparks rising from the altar instead of an
- * element's motes, the relic's glyph at the head of the draw, and only {@code sigil_bind} at the commit; the Heart's flash has a white core.</p>
+ * element's motes, the relic's glyph at the head of the draw, and its own bind sound ({@code void_bind} or {@code heart_bind}, in place of {@code sigil_bind}) at the commit; the Heart's flash has a white core.</p>
  *
  * <p>{@code SOCKET_ABORT} shatters the ring in 8 ticks with {@code sigil_break}. The timeline holds at the commit beat until the end arrives
  * (the server's commit is the truth) and gives up 30 ticks later. Phase starts are {@link SigilRite}'s constants, the same numbers the server
@@ -220,8 +220,12 @@ public final class SigilRiteFx extends Fx {
         committed = true;
         sinceCommit = 0;
         age = SigilRite.COMMIT;
-        sound(WakingSounds.SPEAR_SIGIL_BIND.get(), 1.0F);
-        if (!relic) sound(WakingSounds.elementSound(element), 1.0F);
+        // an element is bound with the sigil bind and its own accent; a relic has its own long sound (round 3 R3f): the Void Sigil's or the Heart's
+        if (relic) sound(offering == SigilRite.FIRST_RELIC ? WakingSounds.SPEAR_VOID_BIND.get() : WakingSounds.SPEAR_HEART_BIND.get(), 1.0F);
+        else {
+            sound(WakingSounds.SPEAR_SIGIL_BIND.get(), 1.0F);
+            sound(WakingSounds.elementSound(element), 1.0F);
+        }
         Vec3 ghost = top.add(0.0, GHOST_LIFT, 0.0);
         SpearFxClient.particle(WakingParticles.flash(0xFFFFFF, 4.0F), ghost.x, ghost.y, ghost.z, 0.0, 0.0, 0.0);
         SpearFxClient.particle(WakingParticles.flash(ElementFx.colour(offering), 5.5F), ghost.x, ghost.y, ghost.z, 0.0, 0.0, 0.0);
