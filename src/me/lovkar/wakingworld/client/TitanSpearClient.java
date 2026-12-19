@@ -452,14 +452,22 @@ public final class TitanSpearClient {
             playOwn(WakingSounds.SPEAR_OVERCHARGE_READY.get(), 1.0F, 1.0F);
         }
         boolean overHumNow = c.voidBound() && c.full();
-        if (c.f() >= 0.0F && !overHumNow && (hum == null || hum.isStopped())) {
+        if (c.f() >= 0.0F && !overHumNow && silent(mc, hum)) {
             hum = new ChargeLoop(WakingSounds.SPEAR_CHARGE_HUM.get(), false);
             mc.getSoundManager().play(hum);
         }
-        if (overHumNow && (overHum == null || overHum.isStopped())) {
+        if (overHumNow && silent(mc, overHum)) {
             overHum = new ChargeLoop(WakingSounds.SPEAR_OVERCHARGE_HUM.get(), true);
             mc.getSoundManager().play(overHum);
         }
+    }
+
+    /**
+     * Whether a loop of the hold has to be (re)started: none yet, it ended, or the sound engine is not playing it (a start skipped at zero
+     * volume or for want of a channel, or a sound reload that dropped it): such an instance is never ticked, so it would never end by itself.
+     */
+    private static boolean silent(Minecraft mc, ChargeLoop loop) {
+        return loop == null || loop.isStopped() || !mc.getSoundManager().isActive(loop);
     }
 
     /**

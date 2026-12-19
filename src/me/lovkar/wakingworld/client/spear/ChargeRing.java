@@ -183,6 +183,8 @@ public final class ChargeRing {
             tint(g, frame == OVER_READY ? OVER_READY_COLOUR : OVER_COLOUR, 0.95F);
             g.blit(OVER, left - 5, top - 5, frame * OVER_FRAME, 0, OVER_FRAME, OVER_FRAME, OVER_FRAME * OVER_FRAMES, OVER_FRAME);
         }
+        // the shader colour multiplies everything drawn after it, the combo arc's fills too: back to white before the arc
+        g.setColor(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
     /** The combo arc: under the crosshair, shrinking over the window; the selected ability's colour when it differs from the last one used. */

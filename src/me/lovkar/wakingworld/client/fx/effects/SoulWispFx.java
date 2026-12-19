@@ -185,15 +185,17 @@ public final class SoulWispFx extends Fx {
         }
     }
 
+    /** The holder's chest: every wisp ends there, so a sphere round it holds them all (victims on either side of him included). */
     @Override
     public Vec3 centre() {
-        return from.length == 0 ? to : from[0].add(to).scale(0.5);
+        return to;
     }
 
+    /** The farthest victim, plus the curve's lift and swirl and a kill head's size. */
     @Override
     public double radius() {
         double r = 2.0;
-        for (Vec3 f : from) r = Math.max(r, f.distanceTo(to) * 0.5 + 1.5);
+        for (Vec3 f : from) r = Math.max(r, f.distanceTo(to) + LIFT + SWIRL + 1.0);
         return r;
     }
 }

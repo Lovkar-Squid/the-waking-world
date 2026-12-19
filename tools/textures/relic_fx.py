@@ -708,9 +708,9 @@ def ring_sheet(out):
     k = 6
     ring, over = out["gui/spear/charge_ring"], out["gui/spear/charge_ring_over"]
     stops = (0, 8, 12, 16, 20, 24)
-    w = len(stops) * (RING_SIZE * k + 14) + 10
+    w = len(stops) * (RING_SIZE * k + 14) + 10 + 100                    # the tiles, then the ability's name beside its row
     h = len(abilities) * (RING_SIZE * k + 14) + 40 + OVER_SIZE * k + 40
-    bg = Image.new("RGB", (max(w, (OVER_SEGS + 2) * (OVER_SIZE * k + 6) + 10), h), (24, 20, 32))
+    bg = Image.new("RGB", (max(w, 5 * (OVER_SIZE * k + 14) + 10), h), (24, 20, 32))
     d = ImageDraw.Draw(bg)
     d.text((10, 4), "charge_ring: 0, 8 (1/3), 12, 16 (2/3), 20 and 24 (full) of 24 lit, one row per ability colour; 6x, nearest, the crosshair a 15x15 stand-in", fill=(230, 212, 255))
     y = 20
@@ -724,7 +724,7 @@ def ring_sheet(out):
             fr = _tint(ring.crop((lit * RING_SIZE, 0, (lit + 1) * RING_SIZE, RING_SIZE)), ((col >> 16) & 255, (col >> 8) & 255, col & 255))
             tile.paste(fr, (0, 0), fr)
             bg.paste(tile.resize((RING_SIZE * k, RING_SIZE * k), Image.NEAREST), (x, y))
-        d.text((10 + len(stops) * (RING_SIZE * k + 14) - 90, y + 2), name, fill=(230, 212, 255))
+        d.text((10 + len(stops) * (RING_SIZE * k + 14), y + RING_SIZE * k // 2 - 6), name, fill=(230, 212, 255))
         y += RING_SIZE * k + 14
     d.text((10, y + 2), "charge_ring_over: 0, 4, 8, 12 of 12 lit (violet), then the ready frame (white-violet)", fill=(230, 212, 255))
     y += 20
