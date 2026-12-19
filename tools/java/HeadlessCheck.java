@@ -64,6 +64,7 @@ public class HeadlessCheck {
         round3e();
         round3f();
         round3g();
+        round3h();
         System.out.println("OK");
     }
 
@@ -2697,6 +2698,88 @@ public class HeadlessCheck {
         }
         r3Expect(calls == 2 && anim.contains("DRAWN.computeIfAbsent"), "SpearAnim does not snapshot the charge pose for the beat");
         System.out.println("round 3 (R3p): the blade forward at rest, in every charge, release beat and the Slam's overhead hold OK");
+    }
+
+    /**
+     * R3h: the Shard Volley's target setting and the combo follow-up's charge floor. The entity rules ({@code roleOf} narrowed by the mode) run
+     * in the spearvolleytargets probe; here the pure parts: the modes, their ids and cycle, the chip's place, and {@code SpearCharge.fraction}'s floor.
+     */
+    private static void round3h() {
+        var T = me.lovkar.wakingworld.titanspear.VolleyTargets.class;
+        var all = me.lovkar.wakingworld.titanspear.VolleyTargets.ALL;
+        var monsters = me.lovkar.wakingworld.titanspear.VolleyTargets.MONSTERS;
+        var players = me.lovkar.wakingworld.titanspear.VolleyTargets.PLAYERS;
+        var noPlayers = me.lovkar.wakingworld.titanspear.VolleyTargets.NO_PLAYERS;
+        // the four modes against a player, a monster and anything else (a pig, an iron golem that is not after the holder)
+        r3Expect(all.allows(true, false) && all.allows(false, true) && all.allows(false, false), "All lets every kind through");
+        r3Expect(!monsters.allows(true, false) && monsters.allows(false, true) && !monsters.allows(false, false), "Monsters lets only monsters through");
+        r3Expect(!monsters.allows(true, true), "a player is never a monster, even if flagged as one");
+        r3Expect(players.allows(true, false) && !players.allows(false, true) && !players.allows(false, false), "Players lets only players through");
+        r3Expect(!noPlayers.allows(true, false) && noPlayers.allows(false, true) && noPlayers.allows(false, false), "No players lets everyone but players through");
+        // ids, the cycle and the fallback of an unknown id
+        r3Expect(all.id() == 0 && monsters.id() == 1 && players.id() == 2 && noPlayers.id() == 3 && T.getEnumConstants().length == 4, "the ids are 0-3 in the wheel's order");
+        r3Expect(all.next() == monsters && monsters.next() == players && players.next() == noPlayers && noPlayers.next() == all, "the chip cycles All, Monsters, Players, No players, All");
+        r3Expect(me.lovkar.wakingworld.titanspear.VolleyTargets.byId(2) == players && me.lovkar.wakingworld.titanspear.VolleyTargets.byId(-1) == all
+                && me.lovkar.wakingworld.titanspear.VolleyTargets.byId(4) == all && me.lovkar.wakingworld.titanspear.VolleyTargets.byId(Integer.MAX_VALUE) == all,
+                "an unknown id falls back to All");
+        r3Expect(me.lovkar.wakingworld.titanspear.VolleyTargets.ofStored(null) == all && me.lovkar.wakingworld.titanspear.VolleyTargets.ofStored(3) == noPlayers
+                && me.lovkar.wakingworld.titanspear.VolleyTargets.ofStored(99) == all, "no stored value is All");
+        r3Expect(me.lovkar.wakingworld.titanspear.VolleyTargets.valid(0) && me.lovkar.wakingworld.titanspear.VolleyTargets.valid(3)
+                && !me.lovkar.wakingworld.titanspear.VolleyTargets.valid(4) && !me.lovkar.wakingworld.titanspear.VolleyTargets.valid(-1), "the server's range check");
+        r3Expect("all".equals(all.key()) && "monsters".equals(monsters.key()) && "players".equals(players.key()) && "no_players".equals(noPlayers.key()), "the keys of the lang lines");
+
+        // the chip: above the ring, on the screen, centred, and a click inside it is a hit and one just outside is not
+        for (int[] screen : new int[][] {{480, 270}, {640, 360}, {427, 240}, {320, 180}}) {
+            int[] chip = me.lovkar.wakingworld.titanspear.WheelMath.chip(screen[0], screen[1], 60);
+            int cy = screen[1] / 2;
+            r3Expect(chip[2] == 60 + 2 * me.lovkar.wakingworld.titanspear.WheelMath.CHIP_PAD && chip[3] == me.lovkar.wakingworld.titanspear.WheelMath.CHIP_HEIGHT
+                    && chip[0] >= 0 && chip[0] + chip[2] <= screen[0] && chip[1] >= 0 && chip[1] + chip[3] <= screen[1]
+                    && Math.abs(chip[0] + chip[2] / 2 - screen[0] / 2) <= 1, "the chip is on the screen and centred on " + screen[0] + "x" + screen[1]);
+            if (screen[1] >= 240) {
+                r3Expect(chip[1] + chip[3] <= cy - me.lovkar.wakingworld.titanspear.WheelMath.RING_OUTER - 8, "the chip clears the ring and a hovered slice on " + screen[0] + "x" + screen[1]);
+            }
+            r3Expect(me.lovkar.wakingworld.titanspear.WheelMath.chipHit(chip, chip[0], chip[1])
+                    && me.lovkar.wakingworld.titanspear.WheelMath.chipHit(chip, chip[0] + chip[2] - 1, chip[1] + chip[3] - 1)
+                    && !me.lovkar.wakingworld.titanspear.WheelMath.chipHit(chip, chip[0] - 1, chip[1])
+                    && !me.lovkar.wakingworld.titanspear.WheelMath.chipHit(chip, chip[0] + chip[2], chip[1])
+                    && !me.lovkar.wakingworld.titanspear.WheelMath.chipHit(chip, chip[0], chip[1] + chip[3])
+                    && !me.lovkar.wakingworld.titanspear.WheelMath.chipHit(chip, screen[0] / 2.0, cy), "the chip's hit box is its own, not the ring's middle");
+        }
+
+        // part 2, the combo floor: a combo follow-up fires with at least spearComboCharge of the charge
+        for (var a : me.lovkar.wakingworld.titanspear.Ability.values()) {
+            int cmin = me.lovkar.wakingworld.titanspear.SpearCharge.COMBO_MIN_CHARGE;
+            r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fraction(cmin, a, true, 60, 1.0) == 1.0F, "a combo " + a + " at the 2-tick minimum fires at full charge with floor 1");
+            r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fraction(cmin - 1, a, true, 60, 1.0) == -1.0F, "a combo " + a + " below its minimum still fires nothing, floor or not");
+            r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fraction(cmin, a, true, 60, 0.0) == me.lovkar.wakingworld.titanspear.SpearCharge.fraction(cmin, a, true, 60)
+                    && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(cmin + 7, a, true, 60, 0.0) == me.lovkar.wakingworld.titanspear.SpearCharge.fraction(cmin + 7, a, true, 60),
+                    "floor 0 is round 3's rule for " + a);
+            for (int held : new int[] {0, 1, 2, 5, 12, 30, 52, 60, 200}) {
+                for (boolean combo : new boolean[] {false}) {
+                    r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fraction(held, a, combo, 60, 1.0) == me.lovkar.wakingworld.titanspear.SpearCharge.fraction(held, a, combo, 60),
+                            "outside a combo the floor changes nothing (" + a + ", held " + held + ")");
+                }
+            }
+        }
+        var rift = me.lovkar.wakingworld.titanspear.Ability.RIFT;
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fraction(2, rift, true, 60, 0.5) == 0.5F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(27, rift, true, 60, 0.4) == 0.5F
+                && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(52, rift, true, 60, 0.5) == 1.0F,
+                "a floor only lifts: a longer hold still counts for more than a small floor");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fraction(2, rift, true, 60, 7.0) == 1.0F && me.lovkar.wakingworld.titanspear.SpearCharge.fraction(2, rift, true, 60, -3.0) == 0.0F,
+                "a floor outside 0-1 is clamped");
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCharge.fraction(10, rift, false, 60, 1.0) == 0.0F, "a plain hold at the minimum is still 0 with floor 1");
+        // overcharge is untouched: a combo at full charge from a quick click is not overcharged; it needs the hold past full + over
+        r3Expect(!me.lovkar.wakingworld.titanspear.SpearCharge.overcharged(2, rift, true, 60, 20, true) && !me.lovkar.wakingworld.titanspear.SpearCharge.overcharged(71, rift, true, 60, 20, true)
+                && me.lovkar.wakingworld.titanspear.SpearCharge.overcharged(72, rift, true, 60, 20, true), "a combo overcharges only with the hold past full + over, floor or not");
+        // the ring and markers of the holder's HUD read the same rule
+        var dash = me.lovkar.wakingworld.titanspear.Ability.DASH;
+        var quick = me.lovkar.wakingworld.client.spear.ChargeRing.Charge.of(dash, true, 2, 60, 20, true, 1.0);
+        var plain = me.lovkar.wakingworld.client.spear.ChargeRing.Charge.of(dash, true, 2, 60, 20, true);
+        r3Expect(quick.f() == 1.0F && quick.f0() == 1.0F && !quick.full() && !quick.over() && plain.f() == 0.0F, "the ring of a combo starts at the floor, and is not full or overcharged by it");
+        var notCombo = me.lovkar.wakingworld.client.spear.ChargeRing.Charge.of(dash, false, 5, 60, 20, true, 1.0);
+        r3Expect(notCombo.f() == -1.0F, "the ring outside a combo does not use the floor");
+        System.out.println("round 3 (R3h): the four volley target modes, the chip's place, and the combo floor of the charge OK");
     }
 
     /** R3b: the charge scales the abilities (cases 3, 4, 5, 6, 7, 17), in Round3bCheck. */

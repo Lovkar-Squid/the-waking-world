@@ -67,6 +67,18 @@ public final class WakingNet {
         }
     }
 
+    /** Client -> server: set whom the Shard Volley of the Titan's Void Spear in the main hand aims at ({@code VolleyTargets} id 0-3). The server checks everything. */
+    public record SetVolleyTargets(int mode) implements CustomPacketPayload {
+        public static final Type<SetVolleyTargets> TYPE = new Type<>(id("set_volley_targets"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SetVolleyTargets> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, SetVolleyTargets::mode, SetVolleyTargets::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Client -> server: select ability {@code index} (0-4) on the Titan's Void Spear in the main hand. The server checks everything. */
     public record SetSpearAbility(int index) implements CustomPacketPayload {
         public static final Type<SetSpearAbility> TYPE = new Type<>(id("set_spear_ability"));
@@ -483,6 +495,8 @@ public final class WakingNet {
         registrar.playToServer(Leave.TYPE, Leave.CODEC, WakingNet::handleLeave);
         registrar.playToServer(SetSpearAbility.TYPE, SetSpearAbility.CODEC,
                 (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.titanspear.TitanSpears.setAbility(sp, p.index()); });
+        registrar.playToServer(SetVolleyTargets.TYPE, SetVolleyTargets.CODEC,
+                (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.titanspear.TitanSpears.setVolleyTargets(sp, p.mode()); });
         registrar.playToServer(SigilBegin.TYPE, SigilBegin.CODEC,
                 (p, ctx) -> { if (ctx.player() instanceof ServerPlayer sp) me.lovkar.wakingworld.titanspear.sigil.SigilSessions.begin(sp, p.element()); });
         registrar.playToServer(SigilAssign.TYPE, SigilAssign.CODEC,
@@ -616,6 +630,11 @@ public final class WakingNet {
     /** Client: ask the server to select ability {@code index} on the spear in my main hand. */
     public static void setSpearAbility(int index) {
         PacketDistributor.sendToServer(new SetSpearAbility(index));
+    }
+
+    /** Client: ask the server to set whom the Shard Volley of the spear in my main hand aims at ({@code VolleyTargets} id). */
+    public static void setVolleyTargets(int mode) {
+        PacketDistributor.sendToServer(new SetVolleyTargets(mode));
     }
 
     /** Test seam: when not null, every spear effect sent (tagged, as it goes out) is added here; the probes read it. Null in a real game. */

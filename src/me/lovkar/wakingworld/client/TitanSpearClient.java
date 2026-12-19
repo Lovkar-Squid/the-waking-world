@@ -431,7 +431,7 @@ public final class TitanSpearClient {
             chargeCombo = main && SpearComboClient.open(chargeAbility, level.getGameTime() - me.getTicksUsingItem());
         }
         return ChargeRing.Charge.of(chargeAbility, chargeCombo, me.getTicksUsingItem(), WakingConfig.spearFullChargeTicks(),
-                WakingConfig.spearOverchargeTicks(), ChargeRing.voidBound(stack));
+                WakingConfig.spearOverchargeTicks(), ChargeRing.voidBound(stack), WakingConfig.spearComboCharge());
     }
 
     /**

@@ -43,6 +43,7 @@ public final class WakingConfig {
     private static final ModConfigSpec.DoubleValue SPEAR_VOLLEY_RANGE_FULL;
     private static final ModConfigSpec.DoubleValue SPEAR_RIFT_RANGE_FULL;
     private static final ModConfigSpec.DoubleValue SPEAR_COMBO_SECONDS;
+    private static final ModConfigSpec.DoubleValue SPEAR_COMBO_CHARGE;
     private static final ModConfigSpec.IntValue SPEAR_OVERCHARGE_TICKS;
     private static final ModConfigSpec.DoubleValue SPEAR_OVERCHARGE_COOLDOWN_SCALE;
     private static final ModConfigSpec.DoubleValue SPEAR_HEART_COOLDOWN_CUT;
@@ -264,8 +265,11 @@ public final class WakingConfig {
         SPEAR_VOLLEY_RANGE_FULL = b.comment("Blocks the Shard Volley's shards fly at full charge.").defineInRange("spearVolleyRangeFull", 60.0, 20.0, 96.0);
         SPEAR_RIFT_RANGE_FULL = b.comment("Blocks the thrown spear flies at full charge before the Rift bursts.").defineInRange("spearRiftRangeFull", 150.0, 25.0, 160.0);
         SPEAR_COMBO_SECONDS = b.comment("Seconds after an ability in which a different ability can follow at once: it skips the half-second lock and fires",
-                "from 2 ticks of charge (0 = no combos).")
+                "from 2 ticks of charge, at least at spearComboCharge (0 = no combos).")
                 .defineInRange("spearComboSeconds", 1.5, 0.0, SpearReady.MAX_COMBO_TICKS / 20.0);
+        SPEAR_COMBO_CHARGE = b.comment("The charge a combo follow-up fires with at least; 1 = full charge, 0 = round 3's rule (the hold decides).",
+                "Never an overcharge: that still needs the hold past full charge.")
+                .defineInRange("spearComboCharge", 1.0, 0.0, 1.0);
         SPEAR_OVERCHARGE_TICKS = b.comment("With the Void Sigil bound: ticks the spear must be held past full charge before a release overcharges.")
                 .defineInRange("spearOverchargeTicks", 20, 10, 100);
         SPEAR_OVERCHARGE_COOLDOWN_SCALE = b.comment("The factor on the cooldown of an overcharged ability (1.5 = half as long again).")
@@ -1057,6 +1061,11 @@ public final class WakingConfig {
     /** Seconds of the combo window after an ability (0 = none). */
     public static double spearComboSeconds() {
         return loaded() ? SPEAR_COMBO_SECONDS.get() : 1.5;
+    }
+
+    /** The charge fraction a combo follow-up fires with at least (1 = full charge, 0 = the hold decides). */
+    public static double spearComboCharge() {
+        return loaded() ? SPEAR_COMBO_CHARGE.get() : 1.0;
     }
 
     /** Ticks past full charge an overcharge needs (with the Void Sigil). */

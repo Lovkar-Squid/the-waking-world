@@ -34,6 +34,16 @@ public final class WakingComponents {
             COMPONENTS.registerComponentType("titan_spear_ability",
                     b -> b.persistent(Codec.intRange(0, Ability.COUNT - 1)).networkSynchronized(ByteBufCodecs.VAR_INT));
 
+    /**
+     * Whom the Shard Volley aims at ({@link VolleyTargets#id()}, 0-3); no component means {@link VolleyTargets#ALL}. Written by
+     * {@code SetVolleyTargets}. It is a plain stack component like {@link #TITAN_SPEAR_ABILITY}, so it rides every copy of the stack: the throw
+     * and the recall, the ledger's snapshot (death and respawn, the bound copy) and the altar. The codec reads any integer and
+     * {@link VolleyTargets#byId} turns an unknown one into All, so a spear from a newer build never fails to load.
+     */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> TITAN_SPEAR_VOLLEY_TARGETS =
+            COMPONENTS.registerComponentType("titan_spear_volley_targets",
+                    b -> b.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT));
+
     /** When each ability can be used again, and the global lock (plan 2 section 2.2). */
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<SpearReady>> TITAN_SPEAR_READY =
             COMPONENTS.registerComponentType("titan_spear_ready",

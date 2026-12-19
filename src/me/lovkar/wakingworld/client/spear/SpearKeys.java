@@ -244,7 +244,7 @@ public final class SpearKeys {
         Minecraft.getInstance().setScreen(new SpearWheelScreen());
     }
 
-    private static boolean foreign(LocalPlayer player, ItemStack stack) {
+    static boolean foreign(LocalPlayer player, ItemStack stack) {
         SpearPower power = TitanSpearItem.mirror(stack);
         return power.holder().isPresent() && !power.holder().get().equals(player.getUUID());
     }

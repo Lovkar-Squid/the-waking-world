@@ -29,7 +29,8 @@ public final class SpearCharge {
     }
 
     /**
-     * The charge fraction of a hold of {@code held} ticks: -1 below the minimum (the release does nothing), else 0 at the minimum rising
+     * The charge fraction of a hold of {@code held} ticks (round 3's rule, without the combo floor; the item and the HUD use the overload with
+     * the floor): -1 below the minimum (the release does nothing), else 0 at the minimum rising
      * to 1 at full charge and staying there. In a combo the minimum is 2 and the span to full is the ability's own, so a combo reaches 1
      * that many ticks sooner.
      */
@@ -38,6 +39,18 @@ public final class SpearCharge {
         if (held < min) return -1.0F;
         float f = (held - min) / (float) (fullPrime(a, full) - a.minCharge());
         return Math.max(0.0F, Math.min(1.0F, f));
+    }
+
+    /**
+     * {@link #fraction(int, Ability, boolean, int)} with the combo's floor (the {@code spearComboCharge} key): inside a combo a hold that
+     * reaches the combo minimum fires with at least {@code comboFloor} of the charge (1 = full charge from a quick click, 0 = round 3's
+     * rule, the hold decides). Below the minimum it is still -1, and outside a combo the floor is not used. It never overcharges: that is
+     * {@link #overcharged}'s rule alone, which goes by the held ticks.
+     */
+    public static float fraction(int held, Ability a, boolean combo, int full, double comboFloor) {
+        float f = fraction(held, a, combo, full);
+        if (!combo || f < 0.0F) return f;
+        return Math.max(f, (float) Math.max(0.0, Math.min(1.0, comboFloor)));
     }
 
     /** Whether a hold went past full charge by {@code over} ticks; only with the Void Sigil bound. */

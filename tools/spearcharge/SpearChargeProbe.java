@@ -7,6 +7,7 @@ import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.titanspear.Ability;
+import me.lovkar.wakingworld.titanspear.SpearCharge;
 import me.lovkar.wakingworld.titanspear.SpearChargeReports;
 import me.lovkar.wakingworld.titanspear.SpearBinding;
 import me.lovkar.wakingworld.titanspear.SpearFx;
@@ -190,9 +191,12 @@ public class SpearChargeProbe {
         stand(a);
         a.getInventory().setItem(3, stackA);
         a.getInventory().selected = 3;
-        check("setup: a dedicated server, A at Awakening IV with all five powers, the round-3 defaults loaded (full charge 60, combo 1.5 s, relics on)",
+        check("setup: a dedicated server, A at Awakening IV with all five powers, the round-3 defaults loaded (full charge 60, combo 1.5 s, relics on, a combo follow-up at full charge from a 2-tick click, a plain hold unchanged)",
                 server.isDedicatedServer() && c1.unlocked() == 0b11111 && WakingConfig.spearFullChargeTicks() == 60 && WakingConfig.spearComboSeconds() == 1.5
-                        && WakingConfig.spearRelics() && WakingConfig.spearVolleyCooldown() == 7 && SpearChargeReports.size() == 0,
+                        && WakingConfig.spearRelics() && WakingConfig.spearVolleyCooldown() == 7 && SpearChargeReports.size() == 0
+                        && WakingConfig.spearComboCharge() == 1.0
+                        && SpearCharge.fraction(SpearCharge.COMBO_MIN_CHARGE, Ability.DASH, true, WakingConfig.spearFullChargeTicks(), WakingConfig.spearComboCharge()) == 1.0F
+                        && SpearCharge.fraction(10, Ability.RIFT, false, WakingConfig.spearFullChargeTicks(), WakingConfig.spearComboCharge()) == 0.0F,
                 "mask " + c1.unlocked() + ", full " + WakingConfig.spearFullChargeTicks() + ", combo " + WakingConfig.spearComboSeconds() + ", relics " + WakingConfig.spearRelics());
         return true;
     }

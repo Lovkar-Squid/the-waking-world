@@ -204,6 +204,26 @@ public final class WheelMath {
         };
     }
 
+    /** The target chip (the Shard Volley's setting): its height, its padding either side of the text, and the gap from the ring's edge to its bottom. */
+    public static final int CHIP_HEIGHT = 12, CHIP_PAD = 6, CHIP_GAP = 14;
+
+    /**
+     * Where the target chip goes on a {@code width} x {@code height} screen: {@code {x, y, w, h}} in GUI pixels, centred above the ring (a
+     * hovered slice moves out 6 and the rim takes 2, so it stays clear of both) for a label {@code textWidth} wide. On a screen too short to
+     * have the room above, it keeps to the top margin, over the ring's edge rather than off the screen.
+     */
+    public static int[] chip(int width, int height, int textWidth) {
+        int w = textWidth + 2 * CHIP_PAD;
+        int bottom = height / 2 - (int) Math.ceil(RING_OUTER) - CHIP_GAP;
+        int top = Math.max(FOOTER_MARGIN, bottom - CHIP_HEIGHT);
+        return new int[] {width / 2 - w / 2, top, w, CHIP_HEIGHT};
+    }
+
+    /** Whether a point is on a chip from {@link #chip}. */
+    public static boolean chipHit(int[] chip, double x, double y) {
+        return x >= chip[0] && x < chip[0] + chip[2] && y >= chip[1] && y < chip[1] + chip[3];
+    }
+
     /** The wheel's extra lines (reach, volleys, relics), in GUI pixels: from one line's top to the next, and the height a line takes. */
     public static final int FOOTER_LINE = 10, FOOTER_TEXT = 8;
     /** From the ring's outer edge to the lines (the rim's 2 and a hovered slice's 6 are inside it), and the lines' margin to the screen's edge. */

@@ -126,9 +126,14 @@ public final class ChargeRing {
      */
     public record Charge(Ability ability, boolean combo, int held, float f, int min, int fullHeld, boolean voidBound, boolean over, int pastFull) {
         public static Charge of(Ability ability, boolean combo, int held, int full, int over, boolean voidBound) {
+            return of(ability, combo, held, full, over, voidBound, 0.0);
+        }
+
+        /** {@link #of(Ability, boolean, int, int, int, boolean)} with the combo's floor ({@code spearComboCharge}): in a combo the ring starts there. */
+        public static Charge of(Ability ability, boolean combo, int held, int full, int over, boolean voidBound, double comboFloor) {
             int min = SpearCharge.minCharge(ability, combo);
             int fullHeld = SpearCharge.fullPrime(ability, full) - (ability.minCharge() - min);
-            return new Charge(ability, combo, held, SpearCharge.fraction(held, ability, combo, full), min, fullHeld, voidBound,
+            return new Charge(ability, combo, held, SpearCharge.fraction(held, ability, combo, full, comboFloor), min, fullHeld, voidBound,
                     SpearCharge.overcharged(held, ability, combo, full, over, voidBound), Math.max(0, held - fullHeld));
         }
 

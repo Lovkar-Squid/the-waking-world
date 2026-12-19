@@ -69,14 +69,14 @@ powers that wake with it. Hold right-click and let go to use the one you chose o
 for the next power, hold for the wheel; or sneak and scroll): the **Rift Throw** flies, opens a rift that
 pulls monsters in and bursts, and comes home; the **Void Dash** tears you ahead through the mobs in your
 path (a wall stops it) and leaves four afterimages; the **Shard Volley** sends shards after what you
-face; the **Void Chain** hooks a mob and drags it to you, or a block and drags you; the **Sky Slam**
+face (a chip over the wheel sets whom: all, monsters, players or no players); the **Void Chain** hooks a mob and drags it to you, or a block and drags you; the **Sky Slam**
 lifts you and drives you down in a shockwave that throws back everything near.
 **Charge:** the longer you hold, the further each power reaches, up to a full charge at 3 seconds (the
 Dash 8 to 40 blocks, the Chain 20 to 64, the Volley one volley to four, the Rift Throw about 25 to 150
 blocks). A ring round the crosshair fills as you charge, markers show where the Dash ends, what the Chain
 hooks and where the Rift lands, you walk at half speed, and **V while charging cancels** the charge
 (nothing is thrown, no cooldown). **Combos:** for a second and a half after a power, a different one
-fires at once from the shortest charge and may cut a move short (the Slam's lift into a Dash); a small arc
+fires at once at full charge and may cut a move short (the Slam's lift into a Dash); a small arc
 under the crosshair shows the window. **The Sigil Altar** (the six runes round a Void Sigil, on two obsidian):
 lay the spear on it and a five-second ritual binds one of the colossi's sigils to it for good, which gives its
 powers that element's rider - Stone breaks armour, Earth roots, Sand dusts, Ice chills and freezes, Sea
@@ -127,7 +127,7 @@ Everything is in NeoForge's config screen (Mods -> The Waking World -> Config) o
   share of the damage needed to win a passed-down spear), `spearCooldown` (8, from 2 to 60: seconds
   between throws), `spearRiftHitsPlayers` (off: the rift and its burst spare other players) and, in the same
   section, the cooldown, charge, combo, relic and sigil keys (`spearDashCooldown`, `spearFullChargeTicks`,
-  `spearComboSeconds`, `spearRelics`, `sigilsEnabled` and the rest, each commented in the file);
+  `spearComboSeconds`, `spearComboCharge`, `spearRelics`, `sigilsEnabled` and the rest, each commented in the file);
   `[cataclysms]` each cataclysm on or off, how
   often and how big, `meteorSafeRadius` and `earthquakeSafeRadius` round the world spawn and the
   beds, and `spawnShelterRadius` (default 64, 0 = off): within that many blocks of the world spawn

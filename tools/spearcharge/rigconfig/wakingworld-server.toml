@@ -24,6 +24,7 @@
 	spearVolleyRangeFull = 60.0
 	spearRiftRangeFull = 150.0
 	spearComboSeconds = 1.5
+	spearComboCharge = 1.0
 	spearOverchargeTicks = 20
 	spearOverchargeCooldownScale = 1.5
 	spearHeartCooldownCut = 0.25
