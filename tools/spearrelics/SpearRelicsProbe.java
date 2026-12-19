@@ -266,14 +266,19 @@ public final class SpearRelicsProbe {
         final Element ice = Element.ICE;
         TitanSpears.socketSigil(server, c1, ice, a);
         final boolean afterSocket = c1.relics() == TitanSpearLedger.RELIC_VOID && c1.sigils().has(ice);
-        TitanSpears.setSigils(server, c1, c1.sigils().assign(ice.ordinal(), Ability.RIFT.index(), -1, c1.unlocked()).value());
-        final boolean afterAssign = c1.relics() == TitanSpearLedger.RELIC_VOID && c1.sigils().abilityOf(ice.ordinal()) == Ability.RIFT.index();
+        SigilSessions.forgetCalmForTest();
+        // assigned and then moved through the one entry point (assignSigil), as the screen's SigilAssign does
+        final String assigned = TitanSpears.assignSigil(a, c1, ice.ordinal(), Ability.RIFT.index(), -1);
+        final boolean onRift = assigned == null && c1.relics() == TitanSpearLedger.RELIC_VOID && c1.sigils().abilityOf(ice.ordinal()) == Ability.RIFT.index();
+        final String moved = TitanSpears.assignSigil(a, c1, ice.ordinal(), Ability.CHAIN.index(), -1);
+        final boolean afterAssign = onRift && moved == null && c1.relics() == TitanSpearLedger.RELIC_VOID
+                && c1.sigils().abilityOf(ice.ordinal()) == Ability.CHAIN.index();
         TitanSpears.setLevel(server, true, c1.n(), 2);
         TitanSpears.setLevel(server, true, c1.n(), 4);                           // the level's sanitize runs on both writes
         final boolean afterLevels = c1.relics() == TitanSpearLedger.RELIC_VOID && c1.sigils().has(ice) && c1.unlocked() == 0b11111;
         TitanSpears.refreshState(stackA, server);
         final TitanSpearLedger.Copy back = reload(level).copy(true, c1.n());
-        check("2 a socket, an assignment and a level lowered and raised leave the relics at 1, in the ledger, after a reload and on the spear",
+        check("2 a socket, an assignment, a move to another ability and a level lowered and raised (sanitize) leave the relics at 1, in the ledger, after a reload and on the spear",
                 afterSocket && afterAssign && afterLevels && back != null && back.relics() == TitanSpearLedger.RELIC_VOID && back.sigils().equals(c1.sigils())
                         && Integer.valueOf(TitanSpearLedger.RELIC_VOID).equals(stackA.get(WakingComponents.TITAN_SPEAR_RELICS.get())),
                 "socket " + afterSocket + ", assign " + afterAssign + ", levels " + afterLevels + ", reloaded " + (back == null ? null : back.relics()));
@@ -463,6 +468,9 @@ public final class SpearRelicsProbe {
     private float lostSum;
     private boolean earlyHeal;
     private boolean midRan;
+    /** The tick the case's first SOUL went out and the tick A's health first rose (-1: not yet). */
+    private int soulTick;
+    private int healTick;
     private final List<LivingEntity> victims = new ArrayList<>();
 
     private boolean lifeSteal(final ServerLevel level) throws Exception {
@@ -484,6 +492,8 @@ public final class SpearRelicsProbe {
             lostSum = 0F;
             earlyHeal = false;
             midRan = false;
+            soulTick = -1;
+            healTick = -1;
             hitStart = -1;
             hitsDone = -1;
             c.prep().accept(level);
@@ -495,6 +505,8 @@ public final class SpearRelicsProbe {
             hitStart = tick;
         }
         final int n = tick - hitStart;
+        if (soulTick < 0 && count(SpearFx.SOUL) > 0) soulTick = tick;
+        if (healTick < 0 && a.getHealth() > health0 + EPS) healTick = tick;
         if (hitsDone < 0) {
             if (c.hits().at(level, n)) hitsDone = tick;
             return false;
@@ -511,10 +523,13 @@ public final class SpearRelicsProbe {
         final double want = c.heal().getAsDouble();
         final List<SpearFx> souls = new ArrayList<>();
         for (SpearFx f : WakingNet.sentForTest) if (f.kind() == SpearFx.SOUL) souls.add(f);
+        // one SOUL that heals: the heal lands exactly DELAY ticks after it went out (the souls' flight)
+        final boolean timed = c.souls() != 1 || want <= EPS || healTick - soulTick == SpearLifeSteal.DELAY;
+        // every case's blows really took health, so a case that heals nothing cannot pass on a blow that missed
         check("7 " + c.name(), Math.abs(got - want) <= EPS && souls.size() == c.souls() && (c.soul() == null || c.soul().test(souls)) && !earlyHeal
-                        && SpearLifeSteal.pendingForTest() == 0,
+                        && SpearLifeSteal.pendingForTest() == 0 && timed && lostSum > EPS,
                 "healed " + got + " (want " + want + ", the hits took " + lostSum + "), souls " + souls.size() + " " + describe(souls) + ", early " + earlyHeal
-                        + ", pending " + SpearLifeSteal.pendingForTest());
+                        + ", pending " + SpearLifeSteal.pendingForTest() + ", SOUL at " + soulTick + ", heal at " + healTick);
         if (c.after() != null) c.after().accept(level);
         caseIndex++;
         caseStart = -1;
@@ -565,7 +580,7 @@ public final class SpearRelicsProbe {
         out.add(new Case("a thrown Heart spear's direct hit and burst heal (2 x 1.4), the wild burst does not", l -> {
         }, 0, (l, n) -> {
             final ThrownTitanSpear spear = new ThrownTitanSpear(l, a, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0);
-            spear.setRelics(3);
+            spear.carryRelics(3);
             try {
                 hitOne(l, newZombie(l, 0, 40), l.damageSources().trident(spear, a), 14F);
                 hitOne(l, newZombie(l, 1, 40), SpearDamage.of(l, SpearDamage.VOID_RIFT, spear, a), 14F);
@@ -578,6 +593,26 @@ public final class SpearRelicsProbe {
             }
             return true;
         }, () -> lostSum * 0.1, 1, s -> Arrays.equals(s.get(0).ids(), ids(0, 1)) && near(lostSum, 28.0), null, null));
+        // without the Heart (the copy carries only the Void Sigil): the melee with the spear in hand, a thrown spear's hit and its burst heal nothing
+        out.add(new Case("without the Heart a melee blow and a thrown spear's hit and burst heal nothing", l -> {
+            TitanSpearLedger.get(l.getServer()).setRelics(c1, TitanSpearLedger.RELIC_VOID);
+            TitanSpears.refreshState(stackA, l.getServer());
+        }, 0, (l, n) -> {
+            hitOne(l, newZombie(l, 0, 40), l.damageSources().playerAttack(a), 14F);
+            final ThrownTitanSpear spear = new ThrownTitanSpear(l, a, new ItemStack(WakingItems.TITAN_SPEAR.get()), 0);
+            spear.carryRelics(TitanSpearLedger.RELIC_VOID);
+            try {
+                hitOne(l, newZombie(l, 1, 40), l.damageSources().trident(spear, a), 14F);
+                hitOne(l, newZombie(l, 2, 40), SpearDamage.of(l, SpearDamage.VOID_RIFT, spear, a), 14F);
+            } finally {
+                spear.setStack(ItemStack.EMPTY);
+                spear.discard();
+            }
+            return true;
+        }, () -> 0.0, 0, null, null, l -> {
+            TitanSpearLedger.get(l.getServer()).setRelics(c1, 3);
+            TitanSpears.refreshState(stackA, l.getServer());
+        }));
         // and the blows that must heal nothing
         out.add(new Case("a Void-only cast heals nothing", l -> SpearSkills.noteCast(a, TitanSpearLedger.RELIC_VOID), 0, (l, n) -> {
             hitOne(l, newZombie(l, 0, 40), shard(l), 14F);
