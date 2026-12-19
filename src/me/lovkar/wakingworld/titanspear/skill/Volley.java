@@ -91,6 +91,8 @@ public final class Volley {
         int volleys = SpearMotion.volleys(f, WakingConfig.spearVolleysFull());
         double range = SpearMotion.volleyRange(f, WakingConfig.spearVolleyRangeFull());
         double speed = SpearMotion.shardSpeed(f);
+        // a Sea splash off a shard keeps to the same setting: a No players volley never splashes a player, a Monsters one never a pig
+        if (mode != VolleyTargets.ALL) cast.avoid(e -> SpearTargets.volleyRole(e, player, mode) == SpearTargets.Role.NONE);
         Run run = new Run(player, level, TitanSpears.now(level.getServer()), cast, volleys, range, speed, mode);
         run.launch(0);
         lastPlan = run.plans.get(0);
