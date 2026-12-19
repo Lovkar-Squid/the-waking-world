@@ -7,9 +7,12 @@ import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import me.lovkar.wakingworld.titanspear.sigil.SigilRite;
 import net.minecraft.world.phys.Vec3;
 
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -34,12 +37,14 @@ final class Round3dCheck {
     static void run() throws java.io.IOException {
         allow();
         window();
+        forgetKeepsCap();
         batch();
         offerings();
         heartCut();
         colours();
         glyphs();
         sockets();
+        relicClick();
         sources();
         System.out.println("round 3 (R3d): life steal's share, cap window and soul batches, the relic rites, the Heart's cut, the relic glyphs and sockets OK");
     }
@@ -74,6 +79,34 @@ final class Round3dCheck {
         for (int i = 0; i < 10; i++) all += free.take(1.4F, 0.0, t + i);
         expect(near(all, 14.0), "no cap: ten grants of 1.4 heal 14");
         expect(SpearLifeSteal.CAP_WINDOW == 40, "the cap's window is 40 ticks (2 seconds, the config's words)");
+    }
+
+    // ---- life steal: a portal, a death or a logout clears the souls, not the cap ----------------------------------------------
+
+    @SuppressWarnings("unchecked")
+    private static void forgetKeepsCap() {
+        Map<UUID, SpearLifeSteal.Window> windows;
+        try {
+            Field f = SpearLifeSteal.class.getDeclaredField("WINDOWS");
+            f.setAccessible(true);
+            windows = (Map<UUID, SpearLifeSteal.Window>) f.get(null);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("round 3 (R3d): SpearLifeSteal keeps its cap windows in WINDOWS", e);
+        }
+        UUID holder = UUID.randomUUID();
+        SpearLifeSteal.Window w = new SpearLifeSteal.Window();
+        long t = 2000L;
+        expect(near(w.take(6F, 6.0, t), 6.0), "a cap of 6 grants 6 at once");
+        windows.put(holder, w);
+        try {
+            SpearLifeSteal.forget(holder);                     // what a dimension change (or a death, or a logout) calls
+            expect(windows.get(holder) == w && near(w.used(t + 1), 6.0) && w.take(1.4F, 6.0, t + 1) == 0F,
+                    "forget clears the souls and heals on their way, not the cap's window: a portal does not reset the cap");
+            expect(!w.idle(t + SpearLifeSteal.CAP_WINDOW - 1) && w.idle(t + SpearLifeSteal.CAP_WINDOW), "the window idles (and tick drops it) once it has run out");
+            expect(new SpearLifeSteal.Window().idle(t), "a window that never granted is idle");
+        } finally {
+            windows.remove(holder);
+        }
     }
 
     // ---- life steal: one SOUL effect per batch ------------------------------------------------------------------------------
@@ -193,6 +226,29 @@ final class Round3dCheck {
             expect(y0 + s <= SigilScreen.CENTRE_Y - 38.0 || x0 + s <= SigilScreen.CENTRE_X - 32.0 || x0 >= SigilScreen.CENTRE_X + 32.0,
                     "the relic socket at " + r[0] + "," + r[1] + " is clear of the spear");
         }
+    }
+
+    // ---- a click on a relic socket ------------------------------------------------------------------------------------------------
+
+    private static void relicClick() throws java.io.IOException {
+        // plan 3.7: "a click sends RelicBegin" - no confirm hold by default (the switch keeps the sigil's panel for the owner's look)
+        expect(!SigilScreen.RELIC_HOLD_TO_CONFIRM, "a click on a carried relic sends RelicBegin at once, as plan 3.7 says");
+        expect(SigilScreen.RelicClick.of(false, 1, false, SigilScreen.RELIC_HOLD_TO_CONFIRM) == SigilScreen.RelicClick.BEGIN,
+                "a carried relic, a calm holder: the click begins the rite");
+        expect(SigilScreen.RelicClick.of(false, 1, false, true) == SigilScreen.RelicClick.CONFIRM, "with the switch on, the click opens the confirm panel");
+        expect(SigilScreen.RelicClick.of(true, 1, false, false) == SigilScreen.RelicClick.SHOW_BOUND
+                && SigilScreen.RelicClick.of(true, 0, true, true) == SigilScreen.RelicClick.SHOW_BOUND, "a bound relic is only shown");
+        expect(SigilScreen.RelicClick.of(false, 0, false, false) == SigilScreen.RelicClick.NOT_CARRIED
+                && SigilScreen.RelicClick.of(false, 0, true, false) == SigilScreen.RelicClick.NOT_CARRIED, "a relic not carried says no_relic first");
+        expect(SigilScreen.RelicClick.of(false, 2, true, false) == SigilScreen.RelicClick.RESTLESS, "a restless holder is refused, as for a sigil");
+        String screen = src("client", "spear", "SigilScreen.java");
+        int start = screen.indexOf("private void clickRelic(");
+        int end = start < 0 ? -1 : screen.indexOf("\n    }\n", start);
+        expect(start >= 0 && end > start, "SigilScreen.clickRelic is there");
+        String body = screen.substring(start, end);
+        expect(body.contains("RelicClick.of(") && body.contains("RELIC_HOLD_TO_CONFIRM") && body.contains("case BEGIN") && body.contains("offer(k)"),
+                "clickRelic acts on RelicClick and its BEGIN offers the relic (RelicBegin)");
+        expect(screen.contains("if (isRelic(e)) WakingNet.sendRelicBegin(e - RELIC_VOID);"), "offer sends RelicBegin for a relic socket");
     }
 
     // ---- the source rules ---------------------------------------------------------------------------------------------------------

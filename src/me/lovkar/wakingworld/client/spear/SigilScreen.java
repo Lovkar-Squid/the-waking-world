@@ -63,8 +63,9 @@ import java.util.Optional;
  * <li><b>Closing</b> sends {@code SigilCancel} (outside a rite; the screen is already closed during one); the server's {@code SigilState(close)} closes it
  * and forgets the kneeling player on this client.</li>
  * <li><b>Relics</b> (round 3 plan 3.7): two more sockets in the stage's top corners, the Void Sigil left and the Heart of the End right, in the
- * same frames with the relic's own glyph. A carried relic is bound through the same confirm panel and hold ({@code RelicBegin}); a bound one is
- * only shown; one not carried says so in grey. Relics go on no power.</li>
+ * same frames with the relic's own glyph. A click on a carried relic sends {@code RelicBegin} and the rite plays, as the plan says (with
+ * {@link #RELIC_HOLD_TO_CONFIRM} it goes through the sigil's confirm panel and hold instead); a bound one is only shown; one not carried says
+ * so in grey. Relics go on no power.</li>
  * <li><b>Accessibility</b>: the sockets and the slots are real widgets - Tab and the arrow keys move between them, Enter or Space acts, Delete takes
  * a land off its power, each is narrated - and every element has its own glyph and its own place.</li>
  * </ul>
@@ -91,6 +92,28 @@ public final class SigilScreen extends Screen {
     public static final int RELIC_VOID_X = 26, RELIC_HEART_X = 118, RELIC_Y = 26;
     /** A relic glyph's cell in {@code relic_glyphs} (rows Void, Heart; columns empty, filled, carried). */
     public static final int RELIC_CELL_W = 16, RELIC_CELL_H = 12;
+    /**
+     * Whether a click on a carried relic opens the sigil's confirm panel and its 1 s hold before {@code RelicBegin} (true), or sends
+     * {@code RelicBegin} at once (false: the round 3 plan 3.7, "a click sends {@code RelicBegin}"). The tooltip already says it binds for good.
+     * An owner choice for the TEST6 look.
+     */
+    public static final boolean RELIC_HOLD_TO_CONFIRM = false;
+
+    /**
+     * What a click on a relic socket does. Pure (no game, no screen), so HeadlessCheck pins it: a bound relic is only shown, one not carried
+     * is refused with {@code no_relic}, a restless holder (moving, off the ground or still calming) is refused as for a sigil, and a carried
+     * one either begins at once or opens the confirm panel ({@link #RELIC_HOLD_TO_CONFIRM}).
+     */
+    public enum RelicClick {
+        SHOW_BOUND, NOT_CARRIED, RESTLESS, CONFIRM, BEGIN;
+
+        public static RelicClick of(boolean bound, int carried, boolean restless, boolean holdToConfirm) {
+            if (bound) return SHOW_BOUND;
+            if (carried <= 0) return NOT_CARRIED;
+            if (restless) return RESTLESS;
+            return holdToConfirm ? CONFIRM : BEGIN;
+        }
+    }
 
     private static final ResourceLocation FRAME = gui("frame"), CONFIRM = gui("confirm"), SOCKET = gui("socket"), SLOT = gui("slot"), PLINTH = gui("spear_plinth"),
             THREAD = gui("thread"), HOLD_BAR = gui("hold_bar");
@@ -335,6 +358,14 @@ public final class SigilScreen extends Screen {
         holding = false;
         hold = 0;
         if (e < 0) return;
+        offer(e);
+    }
+
+    /**
+     * Sends the Begin of element {@code e} (or relic socket 6 or 7) and starts the fade to the world. A refusal that keeps the session
+     * brings the screen back ({@code SigilState(open)}).
+     */
+    private void offer(int e) {
         if (isRelic(e)) WakingNet.sendRelicBegin(e - RELIC_VOID);
         else WakingNet.sendSigilBegin(e);
         fade = 0;
@@ -396,32 +427,38 @@ public final class SigilScreen extends Screen {
     }
 
     /**
-     * A relic's socket: a bound relic is only shown (it goes on no power); one not carried says so in grey (the server's own line); a
-     * restless holder is refused as for a sigil; else the same confirm panel and hold as a sigil's, which then sends {@code RelicBegin}.
+     * A relic's socket ({@link RelicClick}): a bound relic is only shown (it goes on no power); one not carried says so in grey (the server's
+     * own line); a restless holder is refused as for a sigil; else the click sends {@code RelicBegin} at once (plan 3.7), or, with
+     * {@link #RELIC_HOLD_TO_CONFIRM}, opens the same confirm panel and hold as a sigil's.
      */
     private void clickRelic(int k) {
-        if (relicBound(k)) {
-            selected = -1;
-            say(Component.translatable("gui.wakingworld.titan_spear.sigil.socket.bound", relicName(k)));
-            return;
-        }
-        if (carried[k] <= 0) {
-            refusal = Component.translatable("chat.wakingworld.sigil.no_relic", relicName(k));
-            refusalTicks = 80;
-            SpearKeys.play(WakingSounds.SPEAR_WHEEL_LOCKED.get(), 1.0F);
-            return;
-        }
         LocalPlayer player = Minecraft.getInstance().player;
-        if (calmLeft > 0 || player == null || !player.onGround()) {
-            refuse("restless");
-            return;
+        boolean restless = calmLeft > 0 || player == null || !player.onGround();
+        switch (RelicClick.of(relicBound(k), carried[k], restless, RELIC_HOLD_TO_CONFIRM)) {
+            case SHOW_BOUND -> {
+                selected = -1;
+                say(Component.translatable("gui.wakingworld.titan_spear.sigil.socket.bound", relicName(k)));
+            }
+            case NOT_CARRIED -> {
+                refusal = Component.translatable("chat.wakingworld.sigil.no_relic", relicName(k));
+                refusalTicks = 80;
+                SpearKeys.play(WakingSounds.SPEAR_WHEEL_LOCKED.get(), 1.0F);
+            }
+            case RESTLESS -> refuse("restless");
+            case CONFIRM -> {
+                selected = -1;
+                confirm = k;
+                hold = 0;
+                holding = false;
+                keyArmed = true;
+                refusal = null;
+            }
+            case BEGIN -> {
+                selected = -1;
+                refusal = null;
+                offer(k);
+            }
         }
-        selected = -1;
-        confirm = k;
-        hold = 0;
-        holding = false;
-        keyArmed = true;
-        refusal = null;
     }
 
     private void clickSlot(int row, int slot) {

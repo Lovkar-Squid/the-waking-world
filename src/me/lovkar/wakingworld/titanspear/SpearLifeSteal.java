@@ -97,6 +97,12 @@ public final class SpearLifeSteal {
             return grant;
         }
 
+        /** True when the window holds nothing at {@code now} (never opened, or run out): it is as good as a fresh one. */
+        public boolean idle(long now) {
+            roll(now);
+            return !open;
+        }
+
         private void roll(long now) {
             if (open && now - anchor >= CAP_WINDOW) {
                 open = false;
@@ -237,8 +243,9 @@ public final class SpearLifeSteal {
     /** Once a server tick: the notes of this tick are dropped, the batches that are due go out, the heals that have arrived land. */
     public static void tick(MinecraftServer server) {
         PRE.clear();
-        if (BATCHES.isEmpty() && PENDING.isEmpty()) return;
+        if (BATCHES.isEmpty() && PENDING.isEmpty() && WINDOWS.isEmpty()) return;
         long now = TitanSpears.now(server);
+        if (!WINDOWS.isEmpty()) WINDOWS.values().removeIf(w -> w.idle(now));    // a run-out window is a fresh one: drop it
         for (Iterator<Map.Entry<UUID, Open>> it = BATCHES.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<UUID, Open> e = it.next();
             if (!e.getValue().batch().due(now)) continue;
@@ -276,9 +283,11 @@ public final class SpearLifeSteal {
         PENDING.add(new Pending(holder, now + DELAY, batch.sum()));
     }
 
-    /** Forgets a holder (he logged out, died or changed dimension): his window, his batch and the heals on their way to him. */
+    /**
+     * Forgets a holder's souls (he logged out, died or changed dimension): his batch, the heals on their way to him and his notes (plan
+     * 3.8: the queue clears). His cap window stays until it runs out ({@link #tick} drops it then), so a portal does not reset the cap.
+     */
     public static void forget(UUID holder) {
-        WINDOWS.remove(holder);
         BATCHES.remove(holder);
         PENDING.removeIf(p -> p.holder().equals(holder));
         PRE.values().removeIf(b -> b.holder().equals(holder));
