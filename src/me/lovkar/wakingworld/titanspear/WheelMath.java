@@ -167,4 +167,47 @@ public final class WheelMath {
             return wanted;
         }
     }
+
+    /**
+     * The reach of an ability in blocks from the minimum charge to full charge, {@code {low, high}} (round 3 plan 3.1), for the wheel's
+     * "Reach 8-40 blocks" line; null for the Slam, which does not reach. The highs are the config's ({@code spearDashRangeFull} and the others).
+     */
+    public static int[] reach(Ability a, double dashFull, double chainFull, double volleyFull, double riftFull) {
+        return switch (a) {
+            case RIFT -> new int[] {(int) Math.round(SpearMotion.RIFT_LAND_BASE), (int) Math.round(riftFull)};
+            case DASH -> new int[] {(int) Math.round(SpearMotion.DASH_RANGE), (int) Math.round(dashFull)};
+            case VOLLEY -> new int[] {(int) Math.round(SpearMotion.VOLLEY_RANGE), (int) Math.round(volleyFull)};
+            case CHAIN -> new int[] {(int) Math.round(SpearMotion.CHAIN_RANGE), (int) Math.round(chainFull)};
+            case SLAM -> null;
+        };
+    }
+
+    /** The wheel's extra lines (reach, volleys, relics), in GUI pixels: from one line's top to the next, and the height a line takes. */
+    public static final int FOOTER_LINE = 10, FOOTER_TEXT = 8;
+    /** From the ring's outer edge to the lines (the rim's 2 and a hovered slice's 6 are inside it), and the lines' margin to the screen's edge. */
+    public static final int FOOTER_GAP = 14, FOOTER_MARGIN = 4;
+    /** The bottom of the screen the HUD takes (the hotbar, the experience bar and the hearts): lines under the ring stay above it. */
+    public static final int FOOTER_HUD = 40;
+    /** The widest a line is drawn; a longer one is shrunk. A column beside the ring narrower than {@code FOOTER_SIDE_MIN} is not used. */
+    public static final int FOOTER_WIDTH = 190, FOOTER_SIDE_MIN = 60;
+
+    /**
+     * Where the wheel's {@code lines} extra lines go on a {@code width} x {@code height} screen (GUI pixels): {@code {x, y, maxWidth}}, x the
+     * centre of every line, y the top of the first, the lines {@link #FOOTER_LINE} apart. Under the ring when they all end above the HUD;
+     * else in the free column right of the ring, centred on the ring's middle height (the usual case: a 1920 x 1080 window at the automatic GUI
+     * scale is 480 x 270, with no room under the ring); on a screen too narrow for that column, as low under the ring as the screen's bottom
+     * edge lets them. Every line is on the screen in all three.
+     */
+    public static int[] footer(int width, int height, int lines) {
+        int cx = width / 2, cy = height / 2, ring = (int) Math.ceil(RING_OUTER);
+        int block = lines <= 0 ? 0 : (lines - 1) * FOOTER_LINE + FOOTER_TEXT;
+        int below = cy + ring + FOOTER_GAP;
+        if (below + block <= height - FOOTER_HUD) return new int[] {cx, below, FOOTER_WIDTH};
+        int left = cx + ring + FOOTER_GAP, right = width - FOOTER_MARGIN;
+        if (right - left >= FOOTER_SIDE_MIN) {
+            int y = Math.max(FOOTER_MARGIN, Math.min(height - FOOTER_MARGIN - block, cy - block / 2));
+            return new int[] {(left + right) / 2, y, Math.min(FOOTER_WIDTH, right - left)};
+        }
+        return new int[] {cx, Math.max(FOOTER_MARGIN, Math.min(below, height - FOOTER_MARGIN - block)), Math.min(FOOTER_WIDTH, width - 2 * FOOTER_MARGIN)};
+    }
 }

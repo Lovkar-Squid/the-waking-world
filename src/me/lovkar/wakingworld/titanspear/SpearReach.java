@@ -1,6 +1,7 @@
 package me.lovkar.wakingworld.titanspear;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 
@@ -13,8 +14,13 @@ public final class SpearReach {
     private SpearReach() {
     }
 
-    /** Whether {@code pos} is loaded here (both sides) and, on the server, entity-ticking. */
+    /**
+     * Whether the chunk column of {@code pos} is loaded here (both sides) and, on the server, entity-ticking. The height does not count:
+     * vanilla's {@code isLoaded} is false above and below the build limits, where a dash out of the End's void or a chain from high above
+     * still has room (round 2 let them).
+     */
     public static boolean loaded(Level level, BlockPos pos) {
-        return level.isLoaded(pos) && (!(level instanceof ServerLevel server) || server.isPositionEntityTicking(pos));
+        return level.getChunkSource().hasChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()))
+                && (!(level instanceof ServerLevel server) || server.isPositionEntityTicking(pos));
     }
 }

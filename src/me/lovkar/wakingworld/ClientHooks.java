@@ -55,10 +55,11 @@ public interface ClientHooks {
 
     /**
      * The holder's own client starts a Void Dash (plan 2 section 2.4: motion is predicted, like vanilla's Riptide): {@code start} is
-     * the middle of the body, {@code dir} the unit direction of the plan, {@code length} the blocks the world lets it go. The
+     * the middle of the body, {@code dir} the unit direction of the plan, {@code length} the blocks the world lets it go out of the
+     * charge's {@code range}, {@code speed} blocks a tick for {@code ticks} ticks (round 3: they grow with the charge). The
      * real work is in client/spear/SpearMotionClient.
      */
-    default void spearDash(net.minecraft.world.entity.player.Player player, Vec3 start, Vec3 dir, double length) {
+    default void spearDash(net.minecraft.world.entity.player.Player player, Vec3 start, Vec3 dir, double length, double range, double speed, int ticks) {
     }
 
     /**

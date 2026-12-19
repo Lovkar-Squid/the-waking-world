@@ -18,6 +18,7 @@ import me.lovkar.wakingworld.entity.ThrownTitanSpear;
 import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearFxMath;
+import me.lovkar.wakingworld.titanspear.SpearMotion;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -89,10 +90,10 @@ public final class SpearFxClient {
             case SpearFx.SOCKET_END -> SigilRiteFx.end(fx);
             case SpearFx.SOCKET_ABORT -> SigilRiteFx.abort(fx);
             case SpearFx.DASH -> {
-                add(new DashFx(fx.a(), fx.b(), fx.seed()), preview);
-                add(new Afterimages(fx.entityId(), fx.a(), fx.b()), preview);
+                add(new DashFx(fx.a(), fx.b(), fx.seed(), SpearFx.elementsOf(fx.seed()), fx.ticks().length > 0 ? fx.ticks()[0] : SpearMotion.DASH_TICKS), preview);
+                add(new Afterimages(fx.entityId(), fx.a(), fx.b(), fx.ticks().length > 1 ? fx.ticks()[1] / 1000.0F : 0.0F), preview);
             }
-            case SpearFx.VOLLEY -> add(new VolleyFx(fx), preview);
+            case SpearFx.VOLLEY -> add(new VolleyFx(fx), preview || isLocal(fx.entityId()));
             case SpearFx.CHAIN_THROW -> chain(fx, preview);
             case SpearFx.CHAIN_END -> chainEnd(fx);
             case SpearFx.SLAM_START -> slam(fx.entityId(), fx.seed(), preview);
@@ -130,16 +131,24 @@ public final class SpearFxClient {
      * takes back; another player's dash comes through {@link #play}.
      */
     public static void dash(Vec3 start, Vec3 end, long seed, boolean own) {
+        dash(start, end, seed, own, 0.0F, SpearMotion.DASH_TICKS);
+    }
+
+    /**
+     * {@link #dash(Vec3, Vec3, long, boolean)} of a charged dash: {@code f} sets how many afterimages it leaves and how fast, {@code ticks} (the
+     * dash's own) how long a hit on the path still gets its flash.
+     */
+    public static void dash(Vec3 start, Vec3 end, long seed, boolean own, float f, int ticks) {
         Minecraft mc = Minecraft.getInstance();
         // the holder's own dash is predicted here with a random seed, so its elements (the rim of the bolt and the tear, and the element
         // trail beside them) are read from the spear in his hand (the others' come from the packet's seed)
         int mask = own && mc.player != null ? ElementFx.maskOn(mc.player.getMainHandItem(), Ability.DASH.index()) : SpearFx.elementsOf(seed);
-        DashFx fx = new DashFx(start, end, seed, mask);
+        DashFx fx = new DashFx(start, end, seed, mask, ticks);
         if (own) cancelDash();
         if (add(fx, own) && own) ownDash = fx;
         if (own && mc.player != null) ElementFx.dash(mask, start, end, seed);
         if (own && mc.player != null) {
-            Afterimages ghosts = new Afterimages(mc.player.getId(), start, end);
+            Afterimages ghosts = new Afterimages(mc.player.getId(), start, end, f);
             if (add(ghosts, true)) ownGhosts = ghosts;
         }
     }

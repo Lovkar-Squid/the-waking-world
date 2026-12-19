@@ -183,7 +183,7 @@ public final class SpearFxCommand {
                 ticks[s] = SpearMotion.hitTick(wave, SpearMotion.FIZZLE_RANGE);
             }
         }
-        return new SpearFx(SpearFx.VOLLEY, p.getId(), tip, p.getLookAngle(), ids, ticks, SEED);
+        return new SpearFx(SpearFx.VOLLEY, p.getId(), tip, tip.add(p.getLookAngle().scale(SpearMotion.VOLLEY_RANGE)), ids, ticks, SEED);
     }
 
     private static void later(int ticks, Runnable then) {

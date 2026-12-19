@@ -22,18 +22,18 @@ import java.util.List;
  * Void Chain (plan 2 section 4.4): a sagging chain of twisted links from the holder's hand to its head. The head flies out at 2.5 blocks a
  * tick and lands on the hook tick; the chain then hangs between the hand and what it holds - a mob (its middle, or a colossus' part), or
  * the hook's point - tightening over 6 ticks (the sag is 0.08 of its length, going to 0). A miss does not hold: the head comes back in
- * {@link SpearMotion#MISS_RETRACT} ticks. It is {@code ceil(length / 0.35)} links (at most 64) of the 0.35-block {@code chain_link}
+ * {@link SpearMotion#MISS_RETRACT} ticks. It is {@code ceil(length / 0.35)} links (at most 192: a 64-block chain keeps its spacing) of the 0.35-block {@code chain_link}
  * texture, every other one turned a quarter about the chain so that it reads from every side, drawn dark with its emissive edge
  * ({@code chain_link_e}) added; the {@code hook} at the head; two teal sparks a tick at the hook; a small {@code rift_tear} ripple at the
  * contact for 10 ticks; on release a flash and 8 motes and the chain fades in 2 ticks. Everything is drawn from the packet's seed and
  * the live positions of the holder and the target. 2 particles a tick at most.
  *
  * <p>{@code ids} of the packet = [what it found (0 pull, 1 reel, 2 grapple, 3 miss), the target's id, the box that was hit],
- * {@code ticks} = [the hook tick], {@code b} = the hook.</p>
+ * {@code ticks} = [the hook tick, the charge x 1000], {@code b} = the hook.</p>
  */
 public final class ChainFx extends Fx {
     private static final double LINK = 0.35, LINK_HALF_WIDTH = 0.1, SAG = 0.08;
-    private static final int MAX_LINKS = 64, HARD_CAP = 120, SLACK_TICKS = 6, TEAR_TICKS = 10, SPARKS = 2, RELEASE_MOTES = 8, FADE = 2;
+    private static final int MAX_LINKS = 192, HARD_CAP = 120, SLACK_TICKS = 6, TEAR_TICKS = 10, SPARKS = 2, RELEASE_MOTES = 8, FADE = 2;
     private static final ResourceLocation LINK_TEX = SpearRenderTypes.tex("fx/spear/chain_link");
     private static final ResourceLocation LINK_EDGE = SpearRenderTypes.tex("fx/spear/chain_link_e");
     private static final ResourceLocation HOOK_TEX = SpearRenderTypes.tex("fx/spear/hook");

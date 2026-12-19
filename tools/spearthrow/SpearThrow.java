@@ -1032,7 +1032,7 @@ public class SpearThrow {
                 if (sl.isRemoved()) throw new IllegalStateException("the spear vanished");
                 if (sl.state() == ThrownTitanSpear.State.RIFT && sl.riftTick() >= 10) {
                     centre = sl.centre();
-                    e.moveTo(SX + 150.5, FLOOR + 1, SZ + 24.5, 0F, 0F);
+                    e.moveTo(SX + 210.5, FLOOR + 1, SZ + 24.5, 0F, 0F);          // round 3: a thrown spear flies home from up to max(96, 150 + 26) = 176 blocks
                     ph = 2;
                 }
             }
@@ -1041,7 +1041,7 @@ public class SpearThrow {
                 final List<ThrownTitanSpear> laid = lyingOf(level, BIG, c3);
                 final ThrownTitanSpear drop = laid.size() == 1 ? laid.get(0) : null;
                 final int items = spearItems(level, BIG);
-                check("8 too far: an owner more than 96 blocks away when the way home starts: the spear lay down at the rift centre, bound to him, and is in nobody's inventory",
+                check("8 too far: an owner more than 176 blocks away when the way home starts: the spear lay down at the rift centre, bound to him, and is in nobody's inventory",
                         drop != null && drop.getStack() == stackL && items == 0 && drop.position().distanceTo(centre) < 1.0 && e.getInventory().getItem(1).isEmpty() && c3.lying(),
                         "lying spears " + laid.size() + ", spear items " + items + ", " + (drop == null ? "-" : round(drop.position().distanceTo(centre))) + " from the centre, owner "
                                 + round(e.distanceToSqr(centre) > 0 ? Math.sqrt(e.distanceToSqr(centre)) : 0) + " blocks off");
@@ -1113,7 +1113,7 @@ public class SpearThrow {
             case 1 -> {
                 if (sl.isRemoved()) throw new IllegalStateException("the spear vanished");
                 if (sl.state() == ThrownTitanSpear.State.RIFT && sl.riftTick() >= 5) {
-                    e.moveTo(SX + 44.5, FLOOR + 1, SZ + 24.5, 90F, 0F);           // about 34 blocks from the rift
+                    e.moveTo(SX + 50.5, FLOOR + 1, SZ + 24.5, 90F, 0F);           // about 34 blocks from the rift
                     ph = 2;
                 }
             }
@@ -1349,7 +1349,8 @@ public class SpearThrow {
         p.getInventory().setItem(slot, stack);
         p.getInventory().selected = slot;
         stack.remove(WakingComponents.TITAN_SPEAR_READY.get());
-        item.releaseUsing(stack, level, p, TitanSpearItem.USE_DURATION - used);
+        // round 3: a hold past the minimum is a charged throw (faster, farther, less gravity); these scenes are round 2's numbers, so the throw is released at the minimum
+        item.releaseUsing(stack, level, p, TitanSpearItem.USE_DURATION - Math.min(used, Ability.RIFT.minCharge()));
         final List<ThrownTitanSpear> list = spearsOf(level, p);
         return list.isEmpty() ? null : list.get(0);
     }

@@ -22,14 +22,15 @@ import java.util.Set;
  * Void Dash (plan 2 section 4.2): a teal bolt from the start to the end (8 segments, a new jitter and frame every 2 ticks, a
  * 0.5 core in a 1.2 glow, fading over 10 ticks), a rift torn at the start that opens over ticks 0-3 and snaps shut at the snap
  * (tick 20) with a flash, flashes at both ends at once, 16 teal sparks along the path, and a flash and 6 motes on every living
- * thing within 1.5 blocks of the path whose hurt animation starts in ticks 0-7. 40 particles at most. The holder's own comes
- * from his prediction at the release, everyone else's from the server's packet; an ABORT takes the holder's back.
+ * thing within 1.5 blocks of the path whose hurt animation starts in ticks 0-7 (round 3: up to 2 ticks after the dash's last, so 0-12 for a
+ * full charge's 10). 40 particles at most. The holder's own comes from his prediction at the release, everyone else's from the server's
+ * packet; an ABORT takes the holder's back.
  */
 public final class DashFx extends Fx {
     // the plan's points are the middle of the body (the server's Dash.plan): the bolt runs there, the tear stands from the feet to over the head
     private static final double LIFT = 0.0, TEAR_LIFT = 0.1, TEAR_HALF_WIDTH = 0.5, TEAR_HALF_HEIGHT = 1.0;
     private static final double CORE = 0.5, GLOW = 1.2;
-    private static final int FADE = 10, HIT_WINDOW = 7, SPARKS = 16, HIT_MOTES = 6, BUDGET = 40;
+    private static final int FADE = 10, HIT_WINDOW = 7, HIT_LATE = 2, SPARKS = 16, HIT_MOTES = 6, BUDGET = 40;
     private static final double HIT_RANGE = 1.5;
     private static final ResourceLocation BOLT = SpearRenderTypes.tex("fx/spear/beam_bolt");
     private static final ResourceLocation TEAR = SpearRenderTypes.tex("fx/spear/rift_tear");
@@ -38,6 +39,8 @@ public final class DashFx extends Fx {
     private final long seed;
     /** The elements on the Dash: the rim of its bolt and tear (0: none, drawn exactly as round 2 made it). */
     private final int elements;
+    /** The last tick on which a hurt that has just begun gets the hit flash: {@link #hitWindow(int)} of the dash's ticks. */
+    private final int hitWindow;
     private final Set<Integer> hit = new HashSet<>();
     private int spent;
     private final double[] px = new double[SpearFxMath.BOLT_SEGMENTS + 1], py = new double[SpearFxMath.BOLT_SEGMENTS + 1],
@@ -53,10 +56,16 @@ public final class DashFx extends Fx {
 
     /** With the elements given: the holder's own predicted dash has a random seed, and reads them from the spear in his hand. */
     public DashFx(Vec3 start, Vec3 end, long seed, int elements) {
+        this(start, end, seed, elements, SpearMotion.DASH_TICKS);
+    }
+
+    /** With the elements given, of a dash that runs {@code dashTicks} ticks. */
+    public DashFx(Vec3 start, Vec3 end, long seed, int elements, int dashTicks) {
         this.start = start;
         this.end = end;
         this.seed = seed;
         this.elements = elements & 63;
+        this.hitWindow = hitWindow(dashTicks);
         Vec3 dir = end.subtract(start);
         dir = dir.lengthSqr() < 1.0E-6 ? new Vec3(0.0, 0.0, 1.0) : dir.normalize();
         Vec3 side = dir.cross(new Vec3(0.0, 1.0, 0.0));
@@ -83,12 +92,20 @@ public final class DashFx extends Fx {
                 spent++;
             }
         }
-        if (age <= HIT_WINDOW) hits(shape);
+        if (age <= hitWindow) hits(shape);
         if (age == SpearMotion.SNAP_TICK) {
             Vec3 a = start.add(0.0, TEAR_LIFT, 0.0);
             SpearFxClient.particle(WakingParticles.flash(TEAL, 3.0F), a.x, a.y, a.z, 0.0, 0.0, 0.0);
         }
         return SpearFxMath.dashTearFrame(age) >= 0 || age < FADE;
+    }
+
+    /**
+     * The last tick of the hit flash for a dash of {@code dashTicks} ticks: 2 after its last sweep, and never sooner than round 2's tick 7 (a
+     * minimum-charge dash runs 5).
+     */
+    public static int hitWindow(int dashTicks) {
+        return Math.max(HIT_WINDOW, dashTicks + HIT_LATE);
     }
 
     /** A living thing near the path whose hurt animation has just begun: a flash and 6 motes on it, once. */

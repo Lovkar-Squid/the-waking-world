@@ -357,7 +357,7 @@ public final class SpearPoses {
     /**
      * The tick a beat is over (the pose is {@link #rest()} again), or {@link Float#POSITIVE_INFINITY} while it still waits for
      * something (a chain whose hook tick is not known yet). {@code hook}, {@code impact} and {@code released} are tick offsets
-     * from the beat's start, -1 for "not yet"; {@code variant} is the chain's mode (0 pull, 1 reel, 2 grapple, 3 miss). A chain that is
+     * from the beat's start, -1 for "not yet"; {@code variant} is the chain's mode (0 pull, 1 reel, 2 grapple, 3 miss) and a Dash's ticks (0: 5). A chain that is
      * never let go ends {@link #LATE} ticks after the longest hold the server allows, a slam that never lands as long after the dive's last
      * tick.
      */
@@ -366,7 +366,7 @@ public final class SpearPoses {
             case THRUST, SWEEP -> 1.0F;
             case THROW -> 12.0F;
             case CATCH -> 8.0F;
-            case DASH -> SpearMotion.DASH_TICKS + 6.0F;
+            case DASH -> dashTicks(variant) + 6.0F;
             case VOLLEY -> SpearMotion.waveTick(4) + 8.0F;
             case CHAIN -> released >= 0.0F ? released + 4.0F
                     : hook < 0.0F ? Float.POSITIVE_INFINITY
@@ -394,7 +394,7 @@ public final class SpearPoses {
             case THRUST, SWEEP -> swing(beat, t, out);
             case THROW -> throwBeat(t, from, out);
             case CATCH -> catchBeat(t, out);
-            case DASH -> dash(t, from, out);
+            case DASH -> dash(t, variant, from, out);
             case VOLLEY -> volley(t, from, out);
             case CHAIN -> chain(variant, t, hook, released, from, out);
             case SLAM -> slam(t, impact, from, out);
@@ -459,8 +459,8 @@ public final class SpearPoses {
      * Void Dash: the crouch-coil of the charge, a stab at ticks 0-2 (z to -0.5) held with a tremble to the end of the dash, back to rest
      * 6 ticks later; the arm straight out (-1.5), the body 25 degrees forward by tick 1 and upright by 9, the camera up 2 degrees.
      */
-    private static void dash(float t, Pose from, Pose out) {
-        int dt = SpearMotion.DASH_TICKS;
+    private static void dash(float t, int variant, Pose from, Pose out) {
+        int dt = dashTicks(variant);
         fade(out, from, (t - dt) / 6.0F);
         float[] v = out.v;
         float hold = 1.0F - smooth((t - dt) / 6.0F);
@@ -477,6 +477,14 @@ public final class SpearPoses {
         v[OFF] = key(t, 0.0F, from.v[OFF], 6.0F, 0.0F);
         v[LEAN] = key(t, 0.0F, from.v[LEAN], 1.0F, 25.0F, 9.0F, 0.0F);
         v[PITCH] = key(t, 0.0F, 0.0F, 1.0F, -2.0F, 10.0F, 0.0F);
+    }
+
+    /**
+     * The ticks of a dash's beat: a Dash's {@code variant} is the ticks of its plan (round 3: a charged dash flies up to 10, the beat holds its
+     * stab to the end of the dash and lets go 6 ticks later); 0 or less is the minimum charge's 5.
+     */
+    public static int dashTicks(int variant) {
+        return variant > 0 ? variant : SpearMotion.DASH_TICKS;
     }
 
     /** A volley's thrust: 0 before it, 1 a tick in, back to 0 over the next three. */

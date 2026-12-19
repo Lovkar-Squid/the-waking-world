@@ -89,7 +89,7 @@ public class WakingWorld {
     public static final DeferredHolder<EntityType<?>, EntityType<me.lovkar.wakingworld.entity.ThrownTitanSpear>> TITAN_SPEAR = ENTITIES.register("titan_spear",
             () -> EntityType.Builder.<me.lovkar.wakingworld.entity.ThrownTitanSpear>of(me.lovkar.wakingworld.entity.ThrownTitanSpear::new, MobCategory.MISC)
                     .sized(0.5F, 0.5F)
-                    .clientTrackingRange(8)
+                    .clientTrackingRange(11)                                  // 176 blocks: a charged rift opens up to 150 blocks out (round 3)
                     .updateInterval(1)
                     .fireImmune()
                     .build("titan_spear"));

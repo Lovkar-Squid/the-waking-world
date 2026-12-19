@@ -31,6 +31,12 @@ import java.util.List;
  * overridden for those ticks. The field of view widens by 10 % in a dash, by 6 % in a grapple, and dips 6 % at a slam's impact,
  * scaled by the player's own FOV-effects setting. The speed lines, the camera pitch and the arm poses are the animation and FX
  * chunks' (plan 2 W8, W9).</p>
+ *
+ * <p>Round 3 (plan 3 section 3.1): a charged dash is planned by its own speed and ticks (up to 40 blocks at 4 blocks a tick for 10 ticks)
+ * and a charged chain's grapple by the charge the server's CHAIN_THROW names (up to 2 blocks a tick for 36 ticks). Vanilla kicks a player
+ * whose move packets float for more than 80 ticks (airborne, never falling faster than 0.03125 a tick), and a long combo can float that
+ * long: this class mirrors vanilla's counter and, while a spear mode or its fall-protection tail is active, lets the player sag a little
+ * ({@link SpearMotion#sagCounter}) at the first tick that is not rising from a count of 60 on.</p>
  */
 public final class SpearMotionClient {
     private SpearMotionClient() {
@@ -60,6 +66,9 @@ public final class SpearMotionClient {
     // the dash
     private static Vec3 dir = Vec3.ZERO;
     private static double length;
+    /** The charge's own range, speed and ticks (the round-2 numbers at f = 0): the plan's coast is only for a dash that reached its range. */
+    private static double dashRange = SpearMotion.DASH_RANGE, dashSpeed = SpearMotion.DASH_SPEED;
+    private static int dashTicks = SpearMotion.DASH_TICKS;
     /** Ticks since the release; the dash's tick 1 is the one the release itself ran in. */
     private static int tick;
     private static boolean fov;
@@ -74,6 +83,9 @@ public final class SpearMotionClient {
     private static Vec3 hook = Vec3.ZERO;
     private static int reelTargetId = -1, reelBox;
     private static int grappleTick;
+    /** The charge's grapple: blocks a tick and ticks (the server's f, from CHAIN_THROW); the round-2 numbers when the packet names none. */
+    private static double grappleSpeed = SpearMotion.GRAPPLE_SPEED;
+    private static int grappleTicks = SpearMotion.GRAPPLE_TICKS;
     private static int grappleFovTick = -1;
     /** Ticks of the grapple's FOV still to ramp down after the end. */
     private static int fovDown;
@@ -81,6 +93,15 @@ public final class SpearMotionClient {
     // the slam
     private static int slamTick;
     private static int slamFovTick = -1;
+
+    // the sag (anti-cheat): vanilla's floating counter, and how many ticks of fall protection tail are left after a mode ended
+    private static int floatCount;
+    private static int tail;
+    /**
+     * The player's y at the previous tick's start. The tick handler runs in PlayerTickEvent.Pre, after the level has set {@code yo} to the
+     * current y, so {@code getY() - yo} is always 0 there: the last move is measured against this instead.
+     */
+    private static double lastY = Double.NaN;
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(SpearMotionClient::onPlayerTick);
@@ -108,18 +129,34 @@ public final class SpearMotionClient {
 
     // ---- Void Dash ----------------------------------------------------------------------------------------------
 
-    /** Starts the predicted dash of the local player (a hook call from the item's release; other players are not moved). */
+    /** Starts the predicted dash of the local player at the minimum charge (8 blocks, 1.6 a tick, 5 ticks). */
     public static void startDash(Player player, Vec3 start, Vec3 direction, double blocks) {
+        startDash(player, start, direction, blocks, SpearMotion.DASH_RANGE, SpearMotion.DASH_SPEED, SpearMotion.DASH_TICKS);
+    }
+
+    /**
+     * Starts the predicted dash of the local player (a hook call from the item's release; other players are not moved): {@code blocks} of
+     * the charge's {@code range} that the world lets it go, {@code speed} blocks a tick for {@code ticks} ticks.
+     */
+    public static void startDash(Player player, Vec3 start, Vec3 direction, double blocks, double range, double speed, int ticks) {
         Minecraft mc = Minecraft.getInstance();
         if (!(player instanceof LocalPlayer me) || me != mc.player || busy()) return;
         mode = Mode.DASH;
         owner = me;
         dir = direction;
         length = blocks;
+        dashRange = range;
+        dashSpeed = speed;
+        dashTicks = ticks;
         tick = 0;
         fov = true;
         fovTick = 0;
-        SpearFxClient.dash(start, start.add(direction.scale(blocks)), me.getRandom().nextLong(), true);
+        SpearFxClient.dash(start, start.add(direction.scale(blocks)), me.getRandom().nextLong(), true, Math.max(0.0F, (float) ((speed - SpearMotion.DASH_SPEED) / (SpearMotion.DASH_SPEED_FULL - SpearMotion.DASH_SPEED))), ticks);
+    }
+
+    /** The dash's ticks as the local player planned them (0 before any), for his arm's beat. */
+    public static int plannedDashTicks() {
+        return dashTicks;
     }
 
     // ---- Void Chain ---------------------------------------------------------------------------------------------
@@ -135,7 +172,7 @@ public final class SpearMotionClient {
 
     /**
      * The server's CHAIN_THROW for the local player: {@code ids} = [what it found (0 pull, 1 reel, 2 grapple, 3 miss), the target's
-     * id, the box that was hit], {@code ticks} = [the hook tick], {@code b} = the hook. A grapple or a reel is moved from the hook
+     * id, the box that was hit], {@code ticks} = [the hook tick, the charge x 1000], {@code b} = the hook. A grapple or a reel is moved from the hook
      * tick on (counted from the release, less the time the packet took); a pull or a miss does not move the holder.
      */
     public static void chainThrown(SpearFx fx) {
@@ -149,6 +186,10 @@ public final class SpearMotionClient {
             return;
         }
         reel = found == 1;
+        // the grapple goes by the charge the server threw the chain with (ticks[1] = f x 1000), not by the holder's own count
+        float f = fx.ticks().length > 1 ? Math.max(0.0F, Math.min(1.0F, fx.ticks()[1] / 1000.0F)) : 0.0F;
+        grappleSpeed = SpearMotion.grappleSpeed(f);
+        grappleTicks = SpearMotion.grappleTicks(f);
         hook = fx.b();
         reelTargetId = fx.ids().length > 1 ? fx.ids()[1] : -1;
         reelBox = fx.ids().length > 2 ? fx.ids()[2] : 0;
@@ -193,6 +234,7 @@ public final class SpearMotionClient {
         grappleDelay = -1;
         grappleFovTick = -1;
         fovDown = GRAPPLE_FOV_DOWN;
+        tail = SpearMotion.NO_FALL_CAP;
     }
 
     // ---- Sky Slam -----------------------------------------------------------------------------------------------
@@ -229,6 +271,7 @@ public final class SpearMotionClient {
         fov = false;
         chainWaiting = false;
         grappleDelay = -1;
+        tail = 0;
         SpearFxClient.cancelDash();
         SpearFxClient.cancelSlam();
         // the hand and arms of the refused use go back too, and the camera's kick with them
@@ -245,6 +288,9 @@ public final class SpearMotionClient {
             chainWaiting = false;
             grappleDelay = -1;
             grappleFovTick = -1;
+            tail = 0;
+            floatCount = 0;
+            lastY = Double.NaN;
         }
         if (fov && ++fovTick > FOV_TICKS) fov = false;
         if (grappleFovTick >= 0) grappleFovTick++;
@@ -255,20 +301,27 @@ public final class SpearMotionClient {
             grappleDelay = -1;
             if (!me.isPassenger() && !me.isFallFlying() && me.isAlive()) beginGrapple();
         }
-        if (mode == Mode.NONE) return;
-        if (me.isPassenger() || me.isFallFlying() || !me.isAlive()) {
+        if (mode != Mode.NONE && (me.isPassenger() || me.isFallFlying() || !me.isAlive())) {
             if (mode == Mode.GRAPPLE) endGrapple();
             mode = Mode.NONE;
-            return;
+            tail = 0;
         }
+        boolean was = mode != Mode.NONE;
+        if (mode != Mode.NONE) move(mc, me);
+        if (was && mode == Mode.NONE && tail == 0 && !me.onGround()) tail = SpearMotion.NO_FALL_CAP;   // a mode ended in the air: its fall protection tail
+        sag(me);
+    }
+
+    /** One tick of the running mode: the velocity it sets for the player's next movement. */
+    private static void move(Minecraft mc, LocalPlayer me) {
         switch (mode) {
             case DASH -> {
                 tick++;
-                if (tick > SpearMotion.DASH_TICKS + 1) {
+                if (tick > dashTicks + 1) {
                     mode = Mode.NONE;
                     return;
                 }
-                me.setDeltaMovement(SpearMotion.dashVelocity(dir, tick, length));
+                me.setDeltaMovement(SpearMotion.dashVelocity(dir, tick, length, dashRange, dashSpeed, dashTicks));
                 me.fallDistance = 0.0F;
             }
             case GRAPPLE -> {
@@ -277,11 +330,11 @@ public final class SpearMotionClient {
                 AABB box = reelBox(mc);
                 double near = reel ? (box != null ? SpearMotion.distanceToBox(box, eye) : eye.distanceTo(hook)) : eye.distanceTo(hook);
                 double stop = reel ? SpearMotion.REEL_DISTANCE : SpearMotion.GRAPPLE_END;
-                if (grappleTick > SpearMotion.GRAPPLE_TICKS || me.isShiftKeyDown() || near <= stop) {
+                if (grappleTick > grappleTicks || me.isShiftKeyDown() || near <= stop) {
                     endGrapple();
                     return;
                 }
-                me.setDeltaMovement(SpearMotion.grappleVelocity(eye, grappleTarget(mc)));
+                me.setDeltaMovement(SpearMotion.grappleVelocity(eye, grappleTarget(mc), grappleSpeed));
                 me.fallDistance = 0.0F;
             }
             case SLAM -> {
@@ -299,6 +352,25 @@ public final class SpearMotionClient {
             default -> {
             }
         }
+    }
+
+    /**
+     * Mirrors vanilla's floating counter on every client tick and, while a spear mode or its fall-protection tail runs, lets the player sag
+     * ({@link SpearMotion#sagCounter}): the previous tick's move is read from his own position, the velocity for the next one from what is
+     * about to be used (a mode's plan, or vanilla's own after the mode ended).
+     */
+    private static void sag(LocalPlayer me) {
+        boolean airborne = !me.onGround() && !me.isInWater() && !me.isInLava() && !me.onClimbable() && !me.getAbilities().flying && !me.isFallFlying();
+        if (!airborne) tail = 0;
+        else if (mode == Mode.NONE && tail > 0) tail--;
+        boolean active = mode != Mode.NONE || tail > 0;
+        Vec3 v = me.getDeltaMovement();
+        // the move the last tick made (vanilla's dy of the packet it sent); none is known on the first tick of a player
+        double dy = Double.isNaN(lastY) ? 0.0 : me.getY() - lastY;
+        lastY = me.getY();
+        SpearMotion.Sag next = SpearMotion.sagCounter(floatCount, airborne, dy, v.y, active);
+        floatCount = next.count();
+        if (next.sag()) me.setDeltaMovement(v.x, SpearMotion.SAG_VELOCITY, v.z);     // its own move is below -0.03125: vanilla's counter resets
     }
 
     private static void onFov(ComputeFovModifierEvent event) {
