@@ -77,7 +77,12 @@ blocks). A ring round the crosshair fills as you charge, markers show where the 
 hooks and where the Rift lands, you walk at half speed, and **V while charging cancels** the charge
 (nothing is thrown, no cooldown). **Combos:** for a second and a half after a power, a different one
 fires at once from the shortest charge and may cut a move short (the Slam's lift into a Dash); a small arc
-under the crosshair shows the window. **Relics**, bound to the spear for good at a Sigil Altar: the **Void
+under the crosshair shows the window. **The Sigil Altar** (the six runes round a Void Sigil, on two obsidian):
+lay the spear on it and a five-second ritual binds one of the colossi's sigils to it for good, which gives its
+powers that element's rider - Stone breaks armour, Earth roots, Sand dusts, Ice chills and freezes, Sea
+splashes and soaks, Grove heals you and your allies - one element on one power, two at most on a power (two
+seconds more cooldown); elements are moved at the altar when things are calm. **Relics**, bound to the spear
+for good at the same altar: the **Void
 Sigil** lets you hold past full charge for an overcharge, a stronger version of each power with a longer
 cooldown (the Dash leaves a rift, the Chain takes a group, the Volley fires a ring, a bigger Rift and
 Slam); the **Heart of the End** (give it to the spear instead of eating it) cuts every cooldown by a
@@ -90,8 +95,8 @@ server there are at most five, ever, numbered I/5 to V/5 and engraved with the w
 player; only its holder can pick up a dropped spear, one left behind comes back to him, and he can hand
 it over in a short ritual for Ink. It cannot burn, despawn or wear out. In singleplayer every win gives
 one. Client keys (`wakingworld-client.toml`, `[spear]`): `spearScreenEffects`, `spearScreenDistortion`,
-`spearSneakScroll`, `spearSmoothGlow`, `spearCustomPoses`, `spearElementHalos`, `spearChargeRing`,
-`spearChargeMarkers`.
+`spearSneakScroll`, `spearSmoothGlow`, `spearCustomPoses`, `spearElementHalos`, `spearElementGlyphs`,
+`spearChargeRing`, `spearChargeMarkers`, `sigilScreenMotes`, `sigilRiteCamera`.
 
 **The Hourglass of Restoration.** Craft it from a Heart and turn the whole battlefield back to how it
 was - every block, every tree, exactly.
@@ -120,7 +125,9 @@ Everything is in NeoForge's config screen (Mods -> The Waking World -> Config) o
   that limit applies; singleplayer and LAN worlds have none by default), `spearPassDown` (on: a top
   player who already has one passes it to the next player), `spearMinShare` (0.10, from 0.0 to 1.0: the
   share of the damage needed to win a passed-down spear), `spearCooldown` (8, from 2 to 60: seconds
-  between throws) and `spearRiftHitsPlayers` (off: the rift and its burst spare other players);
+  between throws), `spearRiftHitsPlayers` (off: the rift and its burst spare other players) and, in the same
+  section, the cooldown, charge, combo, relic and sigil keys (`spearDashCooldown`, `spearFullChargeTicks`,
+  `spearComboSeconds`, `spearRelics`, `sigilsEnabled` and the rest, each commented in the file);
   `[cataclysms]` each cataclysm on or off, how
   often and how big, `meteorSafeRadius` and `earthquakeSafeRadius` round the world spawn and the
   beds, and `spawnShelterRadius` (default 64, 0 = off): within that many blocks of the world spawn
@@ -236,6 +243,7 @@ Plain `javac`, no Gradle - see [BUILDING.md](BUILDING.md). What changed when is 
 
 ## Credits
 
-Code, models, textures, sounds and the writing by **Lovkar & Claude**. Battle themes and the trailer's
+Code, models, textures, sounds and the writing by **Lovkar & Claude**, except the Titan's Void Spear's sounds,
+which are ElevenLabs sound effects made for this mod. Battle themes and the trailer's
 music generated with Gemini; the letters' voices are Gemini's too, with your key. The world is
 Minecraft's; the giants are ours.

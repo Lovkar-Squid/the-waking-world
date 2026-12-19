@@ -3,190 +3,95 @@
 All notable changes to The Waking World. The format follows [Keep a Changelog](https://keepachangelog.com/);
 versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-releases.
 
-## [Unreleased]
+## [0.3.0-beta.10] - 2026-12-19
 
 ### Added
-- **The Titan's Void Spear.** The player who did the most damage to the Titan now wins a void-blade
-  spear: it reaches further than a sword (4.5 blocks), hits for 10 at speed 1.2 and sweeps the mobs
-  next to its target for 6 with violet sparks. Hold right-click and let go to throw it: where it lands
-  a void rift pulls hostile mobs in for two and a half seconds and bursts (14 at the centre, half at the
-  edge of its 5 blocks; colossi, the Wither and the Dragon are burst but not pulled), then the spear
-  flies back to the slot it left on an arc, with an echo. A throw has a cooldown (`spearCooldown`, 8 s).
-  It has its own model in hand and in flight, its own sounds, and it cannot burn, despawn or wear out;
-  one that falls into the void is set back on the island it fell from.
-  Sharpness, Smite, Bane of Arthropods, Fire Aspect, Looting and Knockback work on it.
-- **At most five on a dedicated server, each one numbered.** Copies are numbered I/5 to V/5 and engraved
-  with the winner's name; one per player. When the top player already has one it passes down to the next
-  player who did at least a tenth of the damage. After the fifth, chat says all are claimed and the Titan
-  gives no more; a lost copy does not give its number back. In singleplayer and on a LAN world every win
-  gives one, with no limit (a copy won there is hollow on a limited server). Each copy is kept in the
-  world's own ledger, with a token that is drawn anew on every move, so clones and crash duplicates turn
-  hollow and only one stack per number works.
-- **A claim ceremony.** About twenty-four seconds after the Titan falls, as the pillar of light rises, a column
-  of void falls on the winner, a violet ring and embers spread at their feet, and the claim sound plays;
-  everyone is told in chat who claimed which copy.
-- **A new advancement, "One of Five"**, under *Titan of the End*: win the Titan's Void Spear.
-- **Operator commands** `/wakingworld titanspear count`, `list` (number, owner, state, last seen holder, a
-  `!` for a copy seen in two places, the place and time of a lost one) and `reissue [free] <n> [player]`,
-  which makes a fresh stack of the same number with a new token and hollows the old ones. Permission 2.
-- **Seven new `[titan]` config keys:** `spear`, `spearMaxCopies`, `spearLimitOn`, `spearPassDown`,
-  `spearMinShare`, `spearCooldown` and `spearRiftHitsPlayers`.
-- **The spear's ability frame.** Five abilities (Rift Throw, Void Dash, Shard Volley, Void Chain, Sky Slam) with an
-  Awakening level (I-IV) that unlocks them in that order. Each ability has its own cooldown and every use adds a 10-tick lock; both
-  are kept on the spear itself and follow it through a throw, a drop and a catch. Operators can set a copy's level
-  and pick an ability with `/wakingworld titanspear level [free] <n> <level>` and `ability <i>`. New `[titan]` keys:
-  `spearDashCooldown`, `spearVolleyCooldown`, `spearChainCooldown`, `spearSlamCooldown`, `spearPvpScale`,
-  `spearRecallDistance`, `spearPriceBase` and `spearTransferCooldown`; new client keys `spearScreenEffects`,
-  `spearScreenDistortion` and `spearSneakScroll`. The entity tag `wakingworld:spear_safe` (empty) lists entities no
-  spear ability may touch, and the spear is listed in `lovkar_hub:unsellable` for a hub that honours it.
-- **Awakening.** Every copy has an Awakening level (I-IV). The holder's next Titan wins after the first do not give a new copy:
-  they wake his spear one level, about twenty-four seconds after the Titan falls (a column of void, a title for him and a
-  line for everyone in chat). Awakening II unlocks Shard Volley, III Void Chain and IV Sky Slam. A holder at IV takes no
-  more and passes the win on; the number count and the cap of five do not move, and awakenings go on after all five are
-  claimed. In singleplayer and on a LAN world the top player's lowest free copy below IV wakes, or he gets a new one at I.
-  The tooltip shows `Copy II/5 - Awakening III`, who it is bound to and what comes next.
-- **A spear only its holder can take.** A copy is now bound to its holder. Dropped, it is not an item on the ground: it
-  lies planted where it fell, and only its holder picks it up (after two seconds when he threw it away himself, or at once
-  with a right-click). Hoppers, minecarts, mobs, other players, explosions and pistons leave it alone, and capture and
-  teleport magic of other mods skips it (`c:capturing_not_supported`, `c:teleporting_not_supported`, Ars Nouveau's bubble
-  and rewind blacklists). Left behind more than `spearRecallDistance` blocks away for five seconds, it flies home to him
-  (straight into his inventory beyond 96 blocks or in another dimension, or when its chunk is unloaded). His death sends
-  it back to him after the respawn, with its enchantments and name; it never drops, so no grave, killer or mob gets it.
-  In anyone else's inventory it slips back to him. Chests, item frames and the ender chest keep it, and with keepInventory
-  on a death leaves it where it was.
-- **More operator commands:** `/wakingworld titanspear history [free] <n>` (claim, Awakening, holder and the last 16
-  hand-overs) and `awaken [free] <n>` (one Awakening level, landing when the holder is here); `list` shows each copy's
-  Awakening, its holder, levels on their way and where a spear lies.
-- **Void Dash and Shard Volley.** Select them with the spear's ability and hold right-click, as for the throw. *Void Dash*
-  (Awakening I, 6 s): hold 6 ticks and let go to lunge up to 8 blocks along your look (the pitch is held within 30 degrees);
-  a wall stops it, a step does not. Every hostile mob within a block of the path takes 8 as you pass and is pushed aside;
-  at the end of a second the rift you left behind snaps shut for 4 within 2.5 blocks of where you started, and no fall
-  damage hurts you for 1.3 seconds. *Shard Volley* (Awakening II, 7 s): hold 8 ticks and let go to loose five shards in three
-  waves at up to five mobs in front of you (20 blocks, 60 degrees, in sight, nearest first), 4 each and at most three to
-  one; with nothing to aim at they fizzle after 16 blocks and the cooldown is spent anyway. Shards land through a mob's
-  hurt-immunity and leave that immunity as it was. Neither moves or hurts villagers, golems, pets, the kingdom's people or
-  anything in `wakingworld:spear_safe`; a colossus is hurt through its main body only, never a core, and is not moved.
-  Your own client does the moving (the server never sets your velocity) and the server runs the same clock for the
-  hits; a refused dash tells your client to stop. Refused while riding or gliding, and with a wall right in front.
-- **Void Chain and Sky Slam.** *Void Chain* (Awakening III, 8 s): hold 6 ticks and let go to throw a chain 20 blocks along
-  your look; it flies 2.5 blocks a tick, passes through villagers, golems, pets and the rest the spear never hits, and does
-  what it meets. A mob of up to 60 health takes 4 and is pulled to two blocks before you (a player at half strength and at
-  most three blocks), then slowed. Heavier mobs, bosses and a colossus' parts take 4 through the main body, are not moved,
-  and you are reeled to three blocks from them. A block is a grapple: you are carried to it at 1.2 blocks a tick for at most
-  24 ticks, ending within two blocks, on sneak, or when something gets in the line. A miss retracts in 6 ticks and costs 2
-  seconds instead of 8; no fall damage hurts you until 2 seconds after the chain lets go. *Sky Slam* (Awakening IV, 12 s):
-  hold 12 ticks and let go to leap, hang, and dive straight down; the landing hits everything within 6 blocks (3 in water)
-  for 14 at your feet falling to 7 at the edge, plus up to 6 more for a leap from high up, throws it outward and slows it.
-  Colossi and the like are only hurt. It needs ground (or water) within 40 blocks below and is refused in water or lava,
-  while riding, gliding or flying; no fall damage from the leap until 2 seconds after the landing. Your own client does the
-  moving, as for the dash; a grapple or a slam still going on keeps the next moving ability waiting ("settling").
-- **The ability wheel.** With a working spear in your main hand, tap V (rebindable in Controls under
-  The Waking World) to pick the next unlocked power, or hold it to open the wheel: five slices, the Rift Throw on top and the rest
-  clockwise, drawn in our own art. Move the mouse to a slice and let go of the key to choose it; a left click chooses and closes,
-  Esc or a right click closes without a change, and a power that has not awakened yet is greyed with its padlock and answers with
-  its own sound. The game does not pause and WASD keeps working. Each slice shows its cooldown as a clock-wipe with the seconds
-  left; the middle shows the name, a line, the damage and the cooldown. Sneak and scroll the mouse wheel changes the power too
-  (`spearSneakScroll`), and there is a "Next spear power" key, unbound until you bind it. The spear's slot in the hotbar and the
-  inventory shows a small glyph of the chosen power and its cooldown as a sweep in the power's colour.
-- **Handing a spear over.** A spear is bound to its holder and moves only by a rite: sneak and right-click another player with the
-  spear in your main hand, name a price in Ink (0 to 100,000; the game suggests one from the copy's number, its powers and its
-  enchantments, for example 800 for copy V/5 at Awakening I and 1,350 for copy III/5 at II) or hand it over free, and the other player
-  gets a title and two chat buttons, "Accept for ... Ink" and "Decline" (`/spear accept <id>`, `/spear decline <id>`; `/spear offer
-  <player> [price]` and `/spear cancel` do the rest, for anybody). After the accept both stay within 8 blocks of each other for three
-  seconds with the spear in the giver's inventory and no power in use; then, in one tick, the Ink moves (the receiver pays the giver
-  through Lovkar Hub's `Ink.pay`, no fee) and the very same spear changes holders, keeping its Awakening level, its power and its
-  enchantments, its engraving, and a new token. Any break - a step too far, a dropped or thrown spear, a Titan claim that lands on the
-  receiver, too little Ink - changes nothing. The receiver must hold no other limited copy, an awakening on its way waits, and a spear
-  rests `spearTransferCooldown` (600 s) after each hand-over. Without Ink on the server (no hub, or singleplayer and LAN) only free
-  hand-overs work. Offers live 60 seconds, one per giver and one for a receiver at a time; their ids are random; only the named receiver
-  can answer. Every step is logged and the copy remembers its last 16 hand-overs (`/wakingworld titanspear history`).
-- **The spear's own effects.** A thrown spear leaves a void ribbon, its rift opens as a tear over a turning disc with three arms of
-  motes and bursts in a flash, a ring and (with `spearScreenDistortion`) a short ripple on the screen; Void Dash draws a jittering
-  teal bolt between a tear that snaps shut; Shard Volley's shards fly as real shards with lilac trails and flash where they hit; an
-  awakening raises a column and a ring with its own sound; a spear coming home opens a small tear by its holder; the hand-over rite
-  draws circles under both players, a thread between them and a ghost of the spear along it. A spear on the ground leans less, its
-  vein glows every two seconds and only its holder sees a faint beam over it. All of it follows the particle setting (half at
-  Decreased; no motes or sparks at Minimal). `/spearfx <rift|dash|volley|chain|slam|awaken|rite|all> [loop]` and `/spearfx stop`
-  preview the effects on your own screen only. New client key `spearSmoothGlow` (off): smooth flashes and glows instead of pixel steps.
-- **Void Chain and Sky Slam have their final look.** The chain is a sagging line of twisted, glowing links that tightens as it takes the
-  strain, with a hook at its head, teal sparks, a small tear where it bites and a flash and motes when it lets go. Sky Slam rises in a
-  scrolling column of light, gathers motes at the spear's tip in the hang, dives as a white-to-violet streak, and lands with a white
-  flash, a shock ring on the ground, eight to twelve glowing fissures that fade over fifty ticks, flying debris and a ripple on the screen.
-  Void Dash leaves four teal afterimages of you along its path (not at Minimal particles). The dash's bolt and rift now stand on the
-  dasher instead of a block above him.
-- **Animations of its own.** First person: the spear idles low with a slow breath and sway, rises with a roll when you equip it, thrusts and
-  sweeps in its own way (the sweep when your hit really sweeps), is drawn back and trembles while you charge, and has its own throw,
-  catch and one beat for each ability (a stab for the Dash, three thrusts for the Volley, a whip and a braced pull for the Chain, a
-  wound-up overhead chop for the Slam). Third person: other players' arms and bodies do the same (the javelin draw, a lean into the
-  dash, a dip forward at the slam's landing). Your camera kicks with them (up for a dash and a volley, down for a catch and a slam, scaled by
-  `cameraShake`), a grappling chain shakes the screen and the dash and the grapple draw speed lines. New client key `spearCustomPoses` (on):
-  off puts the plain pull-back and vanilla's raised arm back. The spear's model in hand lights more of its vein at each Awakening level,
-  and the vein breathes in the colour of the chosen power (every two seconds) and, once the draw has its minimum, pulses in that colour, from once a second at first to three times a second at full charge.
+- **The Titan's Void Spear.** Whoever does the most damage to the Titan wins a spear of black obsidian with
+  violet veins. It reaches 4.5 blocks, hits for 10, sweeps the mobs beside its target for 6, and cannot burn,
+  despawn or wear out (one that falls into the void is set back on its island). Sharpness, Smite, Bane of
+  Arthropods, Fire Aspect, Looting and Knockback work on it. It hits every mob except your own and tamed pets,
+  villagers and traders, MineColonies people, the kingdom's people, players without PvP and armour stands
+  (`spearHitsAllMobs`); the entity tag `wakingworld:spear_safe` lists more it must never touch.
+- **At most five on a dedicated server, each numbered I/5 to V/5**, engraved with the winner's name, one per
+  player; the top player who already has one passes it to the next player who did at least a tenth of the
+  damage. In singleplayer and on a LAN world every win gives one. A copy is bound to its holder: dropped, it
+  lies planted where it fell and only he can pick it up; left far behind, it flies home; his death sends it
+  back after the respawn; in anyone else's inventory it slips back to him. A claim ceremony (a column of void,
+  a ring, a sound and a line in chat) marks each win, and a new advancement, "One of Five", goes with it.
+- **Five powers that wake with the spear's Awakening (I to IV).** Hold right-click and let go.
+  *Rift Throw* (8 s): the spear flies, a void rift pulls hostile mobs in for two and a half seconds and bursts
+  (14 at the centre, half at the edge of 5 blocks), then the spear flies home. *Void Dash* (Awakening I, 6 s):
+  a lunge along your look that hurts every hostile mob on the path and snaps a rift shut behind you.
+  *Shard Volley* (II, 7 s): shards after up to five mobs in front of you. *Void Chain* (III, 8 s): hooks a mob
+  and drags it to you, or a block and drags you. *Sky Slam* (IV, 12 s): a leap, a hang and a dive that lands
+  in a shockwave (14 at your feet, 7 at the edge of 6 blocks). Each Titan the holder wins after the first wakes
+  his spear one level instead of giving a new copy; the cap of five does not move.
+- **Charge.** The longer you hold, the further a power reaches, up to a full charge at 3 seconds: the Dash goes
+  from 8 to 40 blocks, the Chain from 20 to 64, the Volley from one volley to four (its shards fly 20 to 60
+  blocks), the Rift Throw from about 25 to 150. You walk at half speed while charging, and V pressed while
+  charging cancels it (nothing is thrown, no cooldown). A ring round the crosshair fills in the power's colour
+  with a pip at a third, two thirds and full; markers show where the Dash ends, what the Chain will hook and
+  where the Rift lands. The charge hums, chimes and rings.
+- **Combos.** For 1.5 seconds after a power, a different one fires at once, from the shortest charge, and may
+  cut a move short (the Slam's lift into a Dash). A small arc under the crosshair shows the window.
+- **The ability wheel, on V** (rebindable in Controls under The Waking World). Tap V for the next unlocked
+  power, or hold it to open a wheel of five slices and let go on one; a left click chooses, Esc closes. Sneak and
+  scroll changes the power too (`spearSneakScroll`), and there is a "Next spear power" key, unbound until you
+  bind it. Each slice shows its cooldown; the spear's slot shows a glyph of the chosen power.
+- **The Sigil Altar and the elements.** Craft the altar from the six runes round a Void Sigil, on two obsidian,
+  lay the spear on it and give it the lands: a short ritual (5 seconds) binds a colossus sigil to the spear for
+  good (the sigil is used up; a Titan Key will need a new one). Each of the six elements gives its powers a rider:
+  Stone breaks armour and cracks, Earth roots, Sand dusts, Ice chills and freezes, Sea splashes and soaks, Grove
+  heals you and your allies. An element sits on one power, a power carries at most two (+2 seconds of
+  cooldown), and elements are moved at the altar when calm (5 seconds after a hit or a power). Bosses and
+  colossi take extra damage (Strain) instead of statuses; against players the effects are softer. Every sigil
+  raises the price the game suggests at a hand-over.
+- **Two relics bind to the spear for good at the altar** (`spearRelics`): the **Void Sigil** lets you hold past
+  full charge for an overcharge, a stronger version with a longer cooldown (the Dash leaves a rift, the Chain takes
+  a group, the Volley fires a ring, the Rift and the Slam are bigger); the **Heart of the End**, given to the
+  spear instead of eaten, shortens every cooldown by a quarter and heals you for a tenth of the damage the spear
+  does, as souls that fly from the victims to your chest.
+- **Handing a spear over.** Sneak and right-click another player with the spear, name a price in Ink (or give it
+  free) and he gets "Accept" and "Decline"; after three seconds close together the Ink moves and the very same spear
+  changes holders, keeping its Awakening, powers, elements, relics and enchantments. A spear rests ten minutes
+  after each hand-over. Without Ink on the server only free hand-overs work.
+- **Looks, animations and sounds of its own.** Its own model, ribbons, rifts, afterimages, chain, shards,
+  fissures and screen ripple (all of it follows the particle setting and can be dialled back in the client config);
+  first-person and third-person animations for every power; a camera kick for each. 55 new sounds, all
+  ElevenLabs sound effects made for this mod.
+- **Operator commands** `/wakingworld titanspear count | list | history | level | ability | awaken | reissue`
+  (permission 2), and `/spearfx` to preview the effects on your own screen.
 
-- **Charge, combos and two relics (beta.10).** The spear's powers now scale with how long you hold right-click, up to a full
-  charge at 3 seconds (`spearFullChargeTicks`): the Void Dash goes from 8 to 40 blocks (faster the longer it is held), the Void Chain
-  from 20 to 64, the Shard Volley from one volley to four (and its shards fly 20 to 60 blocks), the Rift Throw from about 25 to 150
-  blocks (it flies on less gravity the harder it is thrown). You walk at half speed while charging (`spearChargeMoveSpeed`), the blade
-  points forward in your hand, and pressing V while charging cancels it (no throw, no cooldown). For 1.5 seconds after a power
-  (`spearComboSeconds`) a different one fires at once: no half-second lock, from 2 ticks of charge, and it may cut a move short (the Slam's
-  lift into a Dash). The spear now hits every mob except your own and tamed pets, villagers and traders, MineColonies people, the
-  kingdom's people, players without PvP and armour stands (`spearHitsAllMobs`).
-- **The Void Sigil and the Heart of the End bind to the spear.** At a Sigil Altar each has a socket of its own in the altar screen's top
-  corners, and a short rite like an element's binds it to the copy for good (`spearRelics`). The Void Sigil lets you hold past full charge
-  by `spearOverchargeTicks` (20): the next release is an overcharge, a stronger version with a longer cooldown (x1.5): the Dash leaves
-  a rift behind it, the Chain takes a group, the Volley fires a ring, the Rift Throw and the Slam are bigger. The Heart of the End
-  is given to the spear instead of being eaten: every cooldown is a quarter shorter and a tenth of the damage the spear does comes
-  back to you as health, as souls that fly from the victims to your chest (a kill's wisp is twice the size and has a face).
-- **Charge feedback.** A ring round the crosshair fills while you charge, in the colour of the power, with a pip at a third, two thirds and
-  full (`spearChargeRing`); with the Void Sigil an outer ring fills over the overcharge ticks and turns white-violet when it is ready.
-  Markers show where the Dash will end, what the Chain will hook and where the Rift Throw will land or open (`spearChargeMarkers`); a small
-  arc under the crosshair shrinks over a combo window. The charge hums (higher the fuller it is), chimes at a third and two thirds
-  and rings at full; the overcharge has its own hum, a ready cue and a release; the embers grow, the vein pulses faster and the view
-  narrows a little further as the charge fills. Twelve new sounds (`item.titan_spear.charge_hum`, `charge_stage`, `charge_full`,
-  `overcharge_hum`, `overcharge_ready`, `overcharge_release`, `soul_steal`, `soul_take`, `heart_bind`, `void_bind`, `combo_chime`,
-  `combo_cut`) and new art for the rings and the soul wisps are drafts until the owner's review.
+### For server owners
+All the keys below are in the `[titan]` section of `wakingworld-server.toml`, each with its default and range in
+the file's comments.
+`spear`, `spearMaxCopies`, `spearLimitOn`, `spearPassDown`, `spearMinShare`, `spearCooldown`,
+`spearRiftHitsPlayers`, `spearDashCooldown`, `spearVolleyCooldown`, `spearChainCooldown`, `spearSlamCooldown`,
+`spearPvpScale`, `spearRecallDistance`, `spearPriceBase`, `spearTransferCooldown`; the charge and combo keys
+`spearFullChargeTicks`, `spearChargeMoveSpeed`, `spearDashRangeFull`, `spearChainRangeFull`, `spearVolleysFull`,
+`spearVolleyRangeFull`, `spearRiftRangeFull`, `spearComboSeconds`, `spearHitsAllMobs`, `spearSparesNamedMobs`;
+the relic keys `spearRelics`, `spearOverchargeTicks`, `spearOverchargeCooldownScale`, `spearHeartCooldownCut`,
+`spearLifeSteal`, `spearLifeStealCap`; and the sigil keys `sigilsEnabled`, `sigilRiteMaxMove`, `sigilAltarReach`,
+`sigilCalmTicks`, `sigilPriceStep`, `spearElementPower`, `spearElementPvpControlScale`, `spearElementStrainScale`,
+`spearDualCooldownSeconds`, `spearElementHoldImmunitySeconds`. Client keys (`[spear]` in
+`wakingworld-client.toml`): `spearScreenEffects`, `spearScreenDistortion`, `spearSneakScroll`, `spearSmoothGlow`,
+`spearCustomPoses`, `sigilScreenMotes`, `spearElementGlyphs`, `spearElementHalos`, `sigilRiteCamera`,
+`spearChargeRing`, `spearChargeMarkers`. No existing config changes; the new keys are added with their defaults.
 
 ### Changed
-- The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight
-  loses nothing. Creative and spectator players are not counted where the limit applies, so an operator
-  trying the Titan out takes no copy.
+- The Titan keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight loses
+  nothing. Creative and spectator players are not counted where the limit applies.
 - **The cores' floor now holds.** While more than two of a colossus' cores still beat, its health cannot fall below
   a tenth of its maximum for each core beyond two (the Titan's five cores: 30 %). The old clamp never took effect
-  on NeoForge 21.1, so a strong enough hit could take a colossus past the floor before its cores were broken; every
-  colossus with three or more intact cores is now held at the designed floor, which makes the fight harder.
-- A rift's death message now names the thrower ("... was torn apart by Name's void rift"); a rift whose thrower is
-  gone says "a void rift". Against another player (with PvP and `spearRiftHitsPlayers`) the spear's damage is scaled
-  by `spearPvpScale` (0.7).
-- A thrown spear now flies through what the rift already left alone (villagers and traders, golems, the kingdom's
-  people, passive animals, armour stands, anything in `wakingworld:spear_safe`, and players unless PvP and
-  `spearRiftHitsPlayers` are both on), as it already flew through its thrower and his pets; its direct hit lands on
-  the next thing behind them.
-- `reissue` now hands the copy to the named player as its new holder and keeps its Awakening, unlocked abilities,
-  enchantments and name; it refuses a player who already holds another limited copy. A reissued spear for a player with
-  full hands lies at his feet. Round-1 copies load at Awakening I, held by their owner (or by the player they were
-  reissued to).
+  on NeoForge 21.1, so every colossus with three or more intact cores is now held at the designed floor, which
+  makes the fight harder.
+- A rift's death message names the thrower ("... was torn apart by Name's void rift"). A thrown spear flies
+  through what the rift leaves alone (villagers, golems, the kingdom's people, passive animals, armour stands,
+  `spear_safe`, players unless PvP and `spearRiftHitsPlayers` are on).
 
-Checked headless (`tools/titanspear`, `tools/spearguard`, `tools/spearthrow`) on a dedicated test server:
-the Titan's death gave copy I/5 to the top player once, delivered 489 ticks later; five copies were
-numbered I/5 to V/5 exactly once each and the sixth win got none; the ledger read back from disk equalled
-the live one field by field; a throw rotated the token and the old stack went hollow; the claim ceremony
-ended with its sound, sent once; `count` printed 5/5 and `list` seven rows (five limited
-and two free); a held spear measured reach 4.5, damage 10 and speed 1.2, and its sweep took 10 from the
-target and 6 from a zombie one block away (0 at 3 blocks); a throw flew at 2.5 with a 160-tick cooldown;
-the rift pulled four zombies from 6 blocks to within 1.2 blocks of its centre in 49 ticks, and its burst took
-14.0 at the centre and 8.5 at 3.9 blocks, and nothing from a villager or the thrower's wolf; the spear came
-home to its slot 13 ticks after the burst, and 120 ticks in lava, cactus and TNT did not harm a dropped one.
-
-Checked headless for Awakening and the bound spear (`tools/titanspear`, `tools/spearbound`): a second Titan won by the
-holder of I/5 queued one level for 489 ticks later with no new number, landed then (Shard Volley unlocked, one awakening,
-no claim ceremony) and nothing landed a tick earlier; a round-1 ledger loaded at Awakening I with its holder; a Q drop left
-no item but one planted spear with Sharpness III and the selected ability, which its holder standing on it got after 40
-ticks; for 60 ticks another player touching, right-clicking and hitting it, a hopper under it, a hopper minecart and a
-zombie that picks up loot beside it took nothing; it flew home from 40 blocks (rising after 101 ticks) and came straight
-in from 120 blocks and from the Nether; sent home from an unloaded chunk it kept Sharpness III and the ability, and the
-saved entity loaded again went without a trace; after a death it was not in the drops and came back at the respawn with
-an enchantment given five ticks before; a power-4 blast and a real piston did not move it; with a full inventory it
-stayed, one entity, until a slot was free.
+Checked headless on a dedicated test server by twelve probes (the claim and the ledger, the guard and the hollow
+copies, the throw, the five powers, the bound spear, the skills, the wheel and the hand-over rite, the Sigil Altar
+and the elements, the charge, the combos and the relics) and by the mod's own test run.
 
 ## [0.3.0-beta.9] - 2026-12-05
 
