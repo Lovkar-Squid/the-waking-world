@@ -13,6 +13,7 @@ import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.item.TitanSpearItem;
+import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.ritual.SigilAltarBlockEntity;
 import me.lovkar.wakingworld.titanspear.Ability;
@@ -61,6 +62,9 @@ import java.util.Optional;
  * foresee is shown in grey with the locked sound, in the words of the server's own lines ({@link SigilText#refusal}).</li>
  * <li><b>Closing</b> sends {@code SigilCancel} (outside a rite; the screen is already closed during one); the server's {@code SigilState(close)} closes it
  * and forgets the kneeling player on this client.</li>
+ * <li><b>Relics</b> (round 3 plan 3.7): two more sockets in the stage's top corners, the Void Sigil left and the Heart of the End right, in the
+ * same frames with the relic's own glyph. A carried relic is bound through the same confirm panel and hold ({@code RelicBegin}); a bound one is
+ * only shown; one not carried says so in grey. Relics go on no power.</li>
  * <li><b>Accessibility</b>: the sockets and the slots are real widgets - Tab and the arrow keys move between them, Enter or Space acts, Delete takes
  * a land off its power, each is narrated - and every element has its own glyph and its own place.</li>
  * </ul>
@@ -82,12 +86,18 @@ public final class SigilScreen extends Screen {
     /** Ticks [Begin the Binding] is held (plan Q5: a 1 s hold, then the 5 s rite), the fade to the world, and the wait for the server's word on a move. */
     public static final int HOLD_TICKS = 20, FADE_TICKS = 8, ROLLBACK = 40;
     private static final int SOCKET_SIZE = 24, SLOT_SIZE = 18;
+    /** The relic sockets (round 3): socket index 6 the Void Sigil, 7 the Heart of the End, centred in the stage's top corners. */
+    static final int RELIC_VOID = Element.COUNT, RELIC_HEART = Element.COUNT + 1, SOCKETS = Element.COUNT + 2;
+    static final int RELIC_VOID_X = 26, RELIC_HEART_X = 118, RELIC_Y = 26;
+    /** A relic glyph's cell in {@code relic_glyphs} (rows Void, Heart; columns empty, filled, carried). */
+    static final int RELIC_CELL_W = 16, RELIC_CELL_H = 12;
 
     private static final ResourceLocation FRAME = gui("frame"), CONFIRM = gui("confirm"), SOCKET = gui("socket"), SLOT = gui("slot"), PLINTH = gui("spear_plinth"),
             THREAD = gui("thread"), HOLD_BAR = gui("hold_bar");
     private static final ResourceLocation VIGNETTE = ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, "textures/gui/spear/vignette_void.png");
     private static final ResourceLocation LOCK = ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, "textures/gui/spear/lock.png");
     private static final ResourceLocation MOTES = ResourceLocation.fromNamespaceAndPath(WakingWorld.MODID, "textures/fx/spear/sigil/motes.png");
+    private static final ResourceLocation RELIC_GLYPHS = SigilRiteFx.RELIC_GLYPHS;
     private static final ResourceLocation[] ICONS = new ResourceLocation[Ability.COUNT];
 
     static {
@@ -105,11 +115,13 @@ public final class SigilScreen extends Screen {
     // ---- the state ---------------------------------------------------------------------------------------------------
     /** What the server last said. */
     private int socketed, assign, unlocked, calmLeft;
+    /** The relics bound to the spear (round 3): bit 0 the Void Sigil, bit 1 the Heart of the End. */
+    private int relics;
     private BlockPos altar;
     /** What is shown: the server's, with an optimistic move on top until the server answers. */
     private int shownAssign;
     private int pending;
-    /** The bound element picked up to be put on a power, or -1; the carried element being confirmed, or -1. */
+    /** The bound element picked up to be put on a power, or -1; the carried element (or relic socket, 6 or 7) being confirmed, or -1. */
     private int selected = -1, confirm = -1;
     private boolean holding;
     /** Whether a key press may start the hold: false while the key that opened the bind panel is still down. */
@@ -125,9 +137,9 @@ public final class SigilScreen extends Screen {
     private boolean dragging;
     private float scale = 1.0F;
     private int ox, oy;
-    private final int[] carried = new int[Element.COUNT];
+    private final int[] carried = new int[SOCKETS];
     private final List<Mote> motes = new ArrayList<>();
-    private final SocketWidget[] socketWidgets = new SocketWidget[Element.COUNT];
+    private final SocketWidget[] socketWidgets = new SocketWidget[SOCKETS];
     private final SlotWidget[][] slotWidgets = new SlotWidget[Ability.COUNT][SpearSigils.PER_ABILITY];
 
     private static final class Mote {
@@ -169,10 +181,11 @@ public final class SigilScreen extends Screen {
         this.unlocked = s.unlocked();
         this.calmLeft = Math.max(0, s.calmLeft());
         this.altar = s.altar();
+        this.relics = s.relics() & 3;
         this.shownAssign = this.assign;
         this.pending = 0;
         if (selected >= 0 && !isBound(selected)) selected = -1;
-        if (confirm >= 0 && isBound(confirm)) {
+        if (confirm >= 0 && (isBound(confirm) || relicBound(confirm))) {
             confirm = -1;
             hold = 0;
             holding = false;
@@ -186,6 +199,44 @@ public final class SigilScreen extends Screen {
 
     private boolean isBound(int e) {
         return e >= 0 && e < Element.COUNT && (socketed & (1 << e)) != 0;
+    }
+
+    /** Whether relic socket {@code k} (6 the Void Sigil, 7 the Heart) is bound; false for an element's socket. */
+    private boolean relicBound(int k) {
+        return isRelic(k) && (relics & (1 << (k - RELIC_VOID))) != 0;
+    }
+
+    private static boolean isRelic(int k) {
+        return k == RELIC_VOID || k == RELIC_HEART;
+    }
+
+    /** A relic socket's name, the altar's own words for it. */
+    static Component relicName(int k) {
+        return Component.translatable(k == RELIC_VOID ? "gui.wakingworld.sigil_altar.relic.void" : "gui.wakingworld.sigil_altar.relic.heart");
+    }
+
+    /** What a relic gives the spear: the wheel's own line for it (the Heart's with the config's numbers). */
+    static Component relicGift(int k) {
+        if (k == RELIC_VOID) return Component.translatable("gui.wakingworld.spear_wheel.relic.void");
+        return Component.translatable("gui.wakingworld.spear_wheel.relic.heart", Math.round(WakingConfig.spearHeartCooldownCut() * 100.0),
+                Math.round(WakingConfig.spearLifeSteal() * 100.0));
+    }
+
+    /** The confirm panel's and the tooltip's second line for a relic: binds for good, and what it gives. */
+    static Component relicHint(int k) {
+        return Component.translatable("gui.wakingworld.sigil_altar.relic.hint", relicGift(k));
+    }
+
+    /** A socket's centre in panel coordinates: the six elements on the hexagon, the two relics in the stage's top corners. */
+    private static int socketCx(int e) {
+        if (e == RELIC_VOID) return RELIC_VOID_X;
+        if (e == RELIC_HEART) return RELIC_HEART_X;
+        return (int) Math.round(CENTRE_X + SOCKET_RADIUS * Math.cos(Math.toRadians(30 + 60 * e)));
+    }
+
+    private static int socketCy(int e) {
+        if (isRelic(e)) return RELIC_Y;
+        return (int) Math.round(CENTRE_Y + SOCKET_RADIUS * Math.sin(Math.toRadians(30 + 60 * e)));
     }
 
     private SpearSigils shown() {
@@ -209,9 +260,8 @@ public final class SigilScreen extends Screen {
         scale = Math.max(0.4F, scale);
         ox = Math.round((width - W * scale) / 2.0F);
         oy = Math.round((height - H * scale) / 2.0F);
-        for (int e = 0; e < Element.COUNT; e++) {
-            double a = Math.toRadians(30 + 60 * e);
-            int cx = (int) Math.round(CENTRE_X + SOCKET_RADIUS * Math.cos(a)), cy = (int) Math.round(CENTRE_Y + SOCKET_RADIUS * Math.sin(a));
+        for (int e = 0; e < SOCKETS; e++) {
+            int cx = socketCx(e), cy = socketCy(e);
             socketWidgets[e] = addRenderableWidget(new SocketWidget(e, px(cx - SOCKET_SIZE / 2), py(cy - SOCKET_SIZE / 2), Math.round(SOCKET_SIZE * scale)));
         }
         for (int r = 0; r < Ability.COUNT; r++) {
@@ -278,14 +328,15 @@ public final class SigilScreen extends Screen {
         tickMotes();
     }
 
-    /** Asks the server to bind the confirmed element, and starts the fade to the world. */
+    /** Asks the server to bind the confirmed element (or relic), and starts the fade to the world. */
     private void begin() {
         int e = confirm;
         confirm = -1;
         holding = false;
         hold = 0;
         if (e < 0) return;
-        WakingNet.sendSigilBegin(e);
+        if (isRelic(e)) WakingNet.sendRelicBegin(e - RELIC_VOID);
+        else WakingNet.sendSigilBegin(e);
         fade = 0;
         riteBegun = true;
     }
@@ -318,6 +369,10 @@ public final class SigilScreen extends Screen {
     private void clickSocket(int e) {
         if (fade >= 0) return;
         if (confirm >= 0) return;
+        if (isRelic(e)) {
+            clickRelic(e);
+            return;
+        }
         if (isBound(e)) {
             selected = selected == e ? -1 : e;
             if (selected >= 0) say(Component.translatable("gui.wakingworld.titan_spear.sigil.hint.picked", Component.translatable(SigilText.name(e))));
@@ -334,6 +389,35 @@ public final class SigilScreen extends Screen {
         }
         selected = -1;
         confirm = e;
+        hold = 0;
+        holding = false;
+        keyArmed = true;
+        refusal = null;
+    }
+
+    /**
+     * A relic's socket: a bound relic is only shown (it goes on no power); one not carried says so in grey (the server's own line); a
+     * restless holder is refused as for a sigil; else the same confirm panel and hold as a sigil's, which then sends {@code RelicBegin}.
+     */
+    private void clickRelic(int k) {
+        if (relicBound(k)) {
+            selected = -1;
+            say(Component.translatable("gui.wakingworld.titan_spear.sigil.socket.bound", relicName(k)));
+            return;
+        }
+        if (carried[k] <= 0) {
+            refusal = Component.translatable("chat.wakingworld.sigil.no_relic", relicName(k));
+            refusalTicks = 80;
+            SpearKeys.play(WakingSounds.SPEAR_WHEEL_LOCKED.get(), 1.0F);
+            return;
+        }
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (calmLeft > 0 || player == null || !player.onGround()) {
+            refuse("restless");
+            return;
+        }
+        selected = -1;
+        confirm = k;
         hold = 0;
         holding = false;
         keyArmed = true;
@@ -502,8 +586,7 @@ public final class SigilScreen extends Screen {
     }
 
     private boolean socketHit(int e, double mx, double my) {
-        double a = Math.toRadians(30 + 60 * e);
-        int cx = (int) Math.round(CENTRE_X + SOCKET_RADIUS * Math.cos(a)), cy = (int) Math.round(CENTRE_Y + SOCKET_RADIUS * Math.sin(a));
+        int cx = socketCx(e), cy = socketCy(e);
         return inside(mx, my, cx - SOCKET_SIZE / 2, cy - SOCKET_SIZE / 2, SOCKET_SIZE, SOCKET_SIZE);
     }
 
@@ -594,11 +677,11 @@ public final class SigilScreen extends Screen {
 
     private void countCarried() {
         LocalPlayer player = Minecraft.getInstance().player;
-        for (int e = 0; e < Element.COUNT; e++) carried[e] = 0;
+        for (int e = 0; e < SOCKETS; e++) carried[e] = 0;
         if (player == null) return;
         Inventory inv = player.getInventory();
-        for (int e = 0; e < Element.COUNT; e++) {
-            Item sigil = Element.byIndex(e).sigilItem();
+        for (int e = 0; e < SOCKETS; e++) {
+            Item sigil = e == RELIC_VOID ? WakingItems.VOID_SIGIL.get() : e == RELIC_HEART ? WakingItems.HEART_OF_THE_END.get() : Element.byIndex(e).sigilItem();
             if (sigil == null) continue;
             for (int i = 0; i < inv.getContainerSize(); i++) {
                 ItemStack stack = inv.getItem(i);
@@ -812,8 +895,16 @@ public final class SigilScreen extends Screen {
         int x = (W - CONFIRM_W) / 2, y = (H - CONFIRM_H) / 2;
         g.setColor(1.0F, 1.0F, 1.0F, a);
         g.blit(CONFIRM, x, y, 0, 0, CONFIRM_W, CONFIRM_H, CONFIRM_W, CONFIRM_H);
-        Component ask = Component.translatable("gui.wakingworld.titan_spear.sigil.confirm", Component.translatable(SigilText.sigilItem(confirm)));
-        List<FormattedCharSequence> lines = font.split(ask, CONFIRM_TEXT_W);
+        List<FormattedCharSequence> lines;
+        if (isRelic(confirm)) {
+            // a relic: its name, then what binding it gives (the same panel, the same hold)
+            lines = new ArrayList<>();
+            lines.add(relicName(confirm).getVisualOrderText());
+            lines.addAll(font.split(relicHint(confirm), CONFIRM_TEXT_W));
+        } else {
+            Component ask = Component.translatable("gui.wakingworld.titan_spear.sigil.confirm", Component.translatable(SigilText.sigilItem(confirm)));
+            lines = font.split(ask, CONFIRM_TEXT_W);
+        }
         int n = Math.min(CONFIRM_LINES + 1, lines.size()), step = n > CONFIRM_LINES ? 8 : 10, top = n > CONFIRM_LINES ? 5 : 8;
         for (int i = 0; i < n; i++) g.drawString(font, lines.get(i), x + CONFIRM_TEXT_X, y + top + i * step, argb(a, TEXT), false);
         Component label = Component.translatable("gui.wakingworld.titan_spear.sigil.confirm.begin");
@@ -833,7 +924,7 @@ public final class SigilScreen extends Screen {
 
     private void drawTooltip(GuiGraphics g, double mx, double my, int mouseX, int mouseY) {
         List<Component> lines = null;
-        for (int e = 0; e < Element.COUNT && lines == null; e++) {
+        for (int e = 0; e < SOCKETS && lines == null; e++) {
             if (socketHit(e, mx, my)) lines = socketTooltip(e);
         }
         for (int r = 0; r < Ability.COUNT && lines == null; r++) {
@@ -851,6 +942,12 @@ public final class SigilScreen extends Screen {
 
     private List<Component> socketTooltip(int e) {
         List<Component> lines = new ArrayList<>();
+        if (isRelic(e)) {
+            lines.add(relicName(e));
+            lines.add(relicHint(e).copy().withStyle(net.minecraft.ChatFormatting.GRAY));
+            lines.add(socketNarration(e).copy().withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+            return lines;
+        }
         lines.add(Component.translatable(SigilText.name(e)));
         lines.add(Component.translatable(SigilText.rule(e)).withStyle(net.minecraft.ChatFormatting.GRAY));
         lines.add(socketNarration(e).copy().withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
@@ -858,6 +955,12 @@ public final class SigilScreen extends Screen {
     }
 
     private Component socketNarration(int e) {
+        if (isRelic(e)) {
+            Component name = relicName(e);
+            if (relicBound(e)) return Component.translatable("gui.wakingworld.titan_spear.sigil.socket.bound", name);
+            if (carried[e] > 0) return Component.translatable("gui.wakingworld.titan_spear.sigil.socket.carried", name, name);
+            return Component.translatable("chat.wakingworld.sigil.no_relic", name);
+        }
         Component name = Component.translatable(SigilText.name(e));
         if (isBound(e)) return Component.translatable("gui.wakingworld.titan_spear.sigil.socket.bound", name);
         if (carried[e] > 0) return Component.translatable("gui.wakingworld.titan_spear.sigil.socket.carried", name, Component.translatable(SigilText.sigilItem(e)));
@@ -924,6 +1027,51 @@ public final class SigilScreen extends Screen {
         g.setColor(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
+    /**
+     * A relic's socket: the sockets' own frames (empty, carried pulsing, bound lit, focused) tinted in the relic's colour, and its glyph from
+     * {@code relic_glyphs} (the empty, carried or filled cell) in the middle.
+     */
+    private void drawRelic(GuiGraphics g, int k, boolean focused, float partialTick) {
+        int x = socketCx(k) - SOCKET_SIZE / 2, y = socketCy(k) - SOCKET_SIZE / 2;
+        boolean bound = relicBound(k), has = carried[k] > 0;
+        int colour = ElementFx.colour(k);
+        float pulse = 0.5F + 0.5F * Mth.sin((age + partialTick) * 0.18F + k);
+        float al = alpha();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        g.setColor(1.0F, 1.0F, 1.0F, al);
+        g.blit(SOCKET, x, y, 0, 0, SOCKET_SIZE, SOCKET_SIZE, 96, 24);
+        int column = 0;
+        if (bound) {
+            RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+            tint(g, colour, 0.8F);
+            g.blit(SOCKET, x, y, SOCKET_SIZE * 2, 0, SOCKET_SIZE, SOCKET_SIZE, 96, 24);
+            RenderSystem.defaultBlendFunc();
+            column = 1;
+        } else if (has) {
+            RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+            tint(g, colour, 0.35F + 0.5F * pulse);
+            g.blit(SOCKET, x, y, SOCKET_SIZE, 0, SOCKET_SIZE, SOCKET_SIZE, 96, 24);
+            RenderSystem.defaultBlendFunc();
+            column = 2;
+        }
+        g.setColor(1.0F, 1.0F, 1.0F, (has && !bound ? 0.75F + 0.25F * pulse : 1.0F) * al);
+        int row = k == RELIC_VOID ? 0 : 1;
+        g.blit(RELIC_GLYPHS, x + (SOCKET_SIZE - RELIC_CELL_W) / 2, y + (SOCKET_SIZE - RELIC_CELL_H) / 2, column * RELIC_CELL_W, row * RELIC_CELL_H,
+                RELIC_CELL_W, RELIC_CELL_H, RELIC_CELL_W * 3, RELIC_CELL_H * 2);
+        if (!bound && carried[k] > 1) {
+            g.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+            g.drawString(font, "x" + carried[k], x + SOCKET_SIZE - 2 - font.width("x" + carried[k]), y + SOCKET_SIZE - 9, argb(al, TEXT), true);
+        }
+        if (focused || confirm == k) {
+            RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+            g.setColor(1.0F, 1.0F, 1.0F, al * 0.85F);
+            g.blit(SOCKET, x, y, SOCKET_SIZE * 3, 0, SOCKET_SIZE, SOCKET_SIZE, 96, 24);
+            RenderSystem.defaultBlendFunc();
+        }
+        g.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+    }
+
     private void drawSlot(GuiGraphics g, int row, int slot, boolean focused, boolean hovered) {
         int x = slotX(slot), y = slotY(row);
         boolean open = isUnlocked(row);
@@ -951,14 +1099,15 @@ public final class SigilScreen extends Screen {
         private final int element;
 
         SocketWidget(int element, int x, int y, int size) {
-            super(x, y, size, size, Component.translatable(SigilText.name(element)));
+            super(x, y, size, size, isRelic(element) ? relicName(element) : Component.translatable(SigilText.name(element)));
             this.element = element;
         }
 
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             panel(g);
-            drawSocket(g, element, isFocused() || isHovered(), partialTick);
+            if (isRelic(element)) drawRelic(g, element, isFocused() || isHovered(), partialTick);
+            else drawSocket(g, element, isFocused() || isHovered(), partialTick);
             endPanel(g);
         }
 
@@ -985,7 +1134,7 @@ public final class SigilScreen extends Screen {
         @Override
         protected void updateWidgetNarration(NarrationElementOutput out) {
             out.add(NarratedElementType.TITLE, socketNarration(element));
-            out.add(NarratedElementType.USAGE, Component.translatable(SigilText.rule(element)));
+            out.add(NarratedElementType.USAGE, isRelic(element) ? relicHint(element) : Component.translatable(SigilText.rule(element)));
         }
 
         @Override

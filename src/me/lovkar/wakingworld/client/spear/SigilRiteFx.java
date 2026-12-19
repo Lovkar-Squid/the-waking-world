@@ -53,6 +53,10 @@ import java.util.Map;
  * <tr><td>80-100 Settle</td><td>the ghost lowers, the ring collapses over the last 10 ticks, 20 sparks rise from the cups, "The spear carries Ice."</td></tr>
  * </table>
  *
+ * <p>A relic's rite (round 3 plan 3.7: {@code ids[0]} 6 the Void Sigil or 7 the Heart of the End, no element mask) runs the same timeline in the
+ * relic's colour ({@link ElementFx#colour}): no glyph station and no cup thread (a relic has no cup), sparks rising from the altar instead of an
+ * element's motes, the relic's glyph at the head of the draw, and only {@code sigil_bind} at the commit; the Heart's flash has a white core.</p>
+ *
  * <p>{@code SOCKET_ABORT} shatters the ring in 8 ticks with {@code sigil_break}. The timeline holds at the commit beat until the end arrives
  * (the server's commit is the truth) and gives up 30 ticks later. Phase starts are {@link SigilRite}'s constants, the same numbers the server
  * commits on. The ghost spear and the lit cups are drawn by {@link SigilAltarRenderer}, which asks this class where the rite is.</p>
@@ -62,6 +66,8 @@ public final class SigilRiteFx extends Fx {
     private static final ResourceLocation COLUMN = SpearRenderTypes.tex("fx/spear/column");
     private static final ResourceLocation SHOCK = SpearRenderTypes.tex("fx/spear/shock_ring");
     private static final ResourceLocation SHATTER = SpearRenderTypes.tex("fx/spear/sigil/shatter_ring");
+    /** The relics' glyphs (round 3): rows Void, Heart; columns empty, filled, carried; 16x12 cells on 48x24 (relic_fx.py). */
+    public static final ResourceLocation RELIC_GLYPHS = ResourceLocation.fromNamespaceAndPath("wakingworld", "textures/gui/spear/relic_glyphs.png");
     /** The ring decal: 5 blocks across; its glyph stations at 92/128 of the radius, 17/128 across (sigil_fx.py). */
     private static final double RING_HALF = 2.5, STATION_AT = 92.0 / 128.0, STATION_HALF = 17.0 / 128.0;
     /** The ghost's height over the altar at the top of the Rise, in blocks, and the turn it spins, in degrees a tick. */
@@ -76,7 +82,12 @@ public final class SigilRiteFx extends Fx {
 
     private final BlockPos altar;
     private final Vec3 top;
-    private final int holderId, element;
+    private final int holderId;
+    /** What the rite binds: 0-5 an element, 6 the Void Sigil, 7 the Heart of the End. */
+    private final int offering;
+    /** The element (0-5) for the element arrays only (motes, glyph stations, cups, sounds); a relic's rite never reads it. */
+    private final int element;
+    private final boolean relic;
     private final int boundBefore;
     private final long seed;
     private boolean committed, aborted;
@@ -90,7 +101,9 @@ public final class SigilRiteFx extends Fx {
         this.top = fx.a();
         this.altar = BlockPos.containing(fx.a().x, fx.a().y - 0.5, fx.a().z);
         this.holderId = fx.entityId();
-        this.element = fx.ids().length > 0 ? Mth.clamp(fx.ids()[0], 0, 5) : 0;
+        this.offering = fx.ids().length > 0 ? Mth.clamp(fx.ids()[0], 0, SigilRite.OFFERINGS - 1) : 0;
+        this.element = Mth.clamp(offering, 0, 5);
+        this.relic = offering >= SigilRite.FIRST_RELIC;
         this.boundBefore = fx.ids().length > 1 ? fx.ids()[1] & 63 : 0;
         this.seed = fx.seed();
         this.holderX = fx.b().x;
@@ -134,7 +147,7 @@ public final class SigilRiteFx extends Fx {
         }
     }
 
-    /** {@code SOCKET_END}: the server committed: the element is bound (ids = element, new mask). */
+    /** {@code SOCKET_END}: the server committed: the element or the relic is bound (ids = offering, new mask[, relics]). */
     public static void end(SpearFx fx) {
         SigilRiteFx rite = BY_ALTAR.get(BlockPos.containing(fx.a().x, fx.a().y - 0.5, fx.a().z));
         if (rite != null && !rite.committed && !rite.aborted) rite.commit();
@@ -180,14 +193,19 @@ public final class SigilRiteFx extends Fx {
         return SigilTimeline.spin(time(partial));
     }
 
-    /** The element being bound (0-5). */
+    /** The element being bound (0-5); -1 for a relic's rite (no cup of the altar is its). */
     public int incoming() {
-        return element;
+        return relic ? -1 : element;
     }
 
-    /** The mask of elements already bound, the incoming one included once the server committed. */
+    /** The mask of elements already bound, the incoming one included once the server committed (a relic's rite adds none). */
     public int boundMask() {
-        return boundBefore | (committed ? 1 << element : 0);
+        return boundBefore | (committed && !relic ? 1 << element : 0);
+    }
+
+    /** What the rite binds: 0-5 an element, 6 the Void Sigil, 7 the Heart of the End. */
+    public int offering() {
+        return offering;
     }
 
     /** The incoming cup's pulse 0-1 while the rite runs (before the commit), else -1. */
@@ -203,16 +221,23 @@ public final class SigilRiteFx extends Fx {
         sinceCommit = 0;
         age = SigilRite.COMMIT;
         sound(WakingSounds.SPEAR_SIGIL_BIND.get(), 1.0F);
-        sound(WakingSounds.elementSound(element), 1.0F);
+        if (!relic) sound(WakingSounds.elementSound(element), 1.0F);
         Vec3 ghost = top.add(0.0, GHOST_LIFT, 0.0);
         SpearFxClient.particle(WakingParticles.flash(0xFFFFFF, 4.0F), ghost.x, ghost.y, ghost.z, 0.0, 0.0, 0.0);
-        SpearFxClient.particle(WakingParticles.flash(ElementFx.colour(element), 5.5F), ghost.x, ghost.y, ghost.z, 0.0, 0.0, 0.0);
+        SpearFxClient.particle(WakingParticles.flash(ElementFx.colour(offering), 5.5F), ghost.x, ghost.y, ghost.z, 0.0, 0.0, 0.0);
+        if (ElementFx.whiteCore(offering)) SpearFxClient.particle(WakingParticles.flash(0xFFFFFF, 2.5F), ghost.x, ghost.y, ghost.z, 0.0, 0.0, 0.0);
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null && WakingConfig.spearScreenEffects()) {
             if (holderIsMe()) WakingWorld.hooks.shake(0.1F);
             else if (mc.player.position().distanceTo(top) <= 24.0) WakingWorld.hooks.shakeAt(top, 0.05F, 24.0);
         }
-        if (holderIsMe()) mc.gui.setOverlayMessage(Component.translatable("gui.wakingworld.titan_spear.sigil.bound", Component.translatable(SigilText.name(element))), false);
+        if (holderIsMe()) mc.gui.setOverlayMessage(Component.translatable("gui.wakingworld.titan_spear.sigil.bound", offeringName()), false);
+    }
+
+    /** The name of what the rite binds: the element's, or the relic's as the altar screen names it. */
+    private Component offeringName() {
+        if (!relic) return Component.translatable(SigilText.name(element));
+        return Component.translatable(offering == SigilRite.FIRST_RELIC ? "gui.wakingworld.sigil_altar.relic.void" : "gui.wakingworld.sigil_altar.relic.heart");
     }
 
     private void breakRite() {
@@ -224,7 +249,7 @@ public final class SigilRiteFx extends Fx {
         int n = SpearFxClient.budget(24);
         for (int i = 0; i < n; i++) {
             double a = r.nextDouble() * Math.PI * 2.0, s = 0.08 + r.nextDouble() * 0.16;
-            SpearFxClient.particle(WakingParticles.spark(ElementFx.colour(element), 0.35F), top.x + Math.cos(a) * 1.4, top.y - 0.9, top.z + Math.sin(a) * 1.4,
+            SpearFxClient.particle(WakingParticles.spark(ElementFx.colour(offering), 0.35F), top.x + Math.cos(a) * 1.4, top.y - 0.9, top.z + Math.sin(a) * 1.4,
                     Math.cos(a) * s, 0.04 + r.nextDouble() * 0.1, Math.sin(a) * s);
         }
         stopOrbit();
@@ -251,7 +276,7 @@ public final class SigilRiteFx extends Fx {
             return true;
         }
         RandomSource r = RandomSource.create(seed + age * 31L);
-        int colour = ElementFx.colour(element);
+        int colour = ElementFx.colour(offering);
         if (committed) {
             sinceCommit++;
             if (sinceCommit >= 4 && sinceCommit < 14) sparks(r, 2);
@@ -259,6 +284,11 @@ public final class SigilRiteFx extends Fx {
             return true;
         }
         if (age == SigilRite.DRAW) sound(WakingSounds.SPEAR_SIGIL_DRAW.get(), 1.0F);
+        if (relic) {
+            relicSparks(r, colour);
+            if (age > SigilRite.COMMIT + LINGER) breakRiteQuietly();
+            return true;
+        }
         // Rise: the element's motes round the ghost
         if (age >= SigilRite.RISE && age < SigilRite.COMMIT) {
             float lift = lift(0.0F);
@@ -282,6 +312,30 @@ public final class SigilRiteFx extends Fx {
             breakRiteQuietly();
         }
         return true;
+    }
+
+    /**
+     * A relic's rite has no element motes: sparks in its colour instead, round the ghost through the Rise and rising from the altar's middle
+     * through the Draw (about two a tick), and the holder's faint rumble as an element's Draw has.
+     */
+    private void relicSparks(RandomSource r, int colour) {
+        if (age >= SigilRite.RISE && age < SigilRite.DRAW && age % 2 == 0) {
+            float lift = lift(0.0F);
+            for (int i = 0; i < SpearFxClient.budget(1); i++) {
+                double a = Math.toRadians(spin(0.0F) * 1.5 + r.nextDouble() * 360.0);
+                SpearFxClient.particle(WakingParticles.spark(colour, 0.6F + 0.3F * r.nextFloat()), top.x + Math.cos(a) * 0.6, top.y + lift + 0.1 * r.nextDouble(),
+                        top.z + Math.sin(a) * 0.6, -Math.sin(a) * 0.03, 0.01 + r.nextDouble() * 0.02, Math.cos(a) * 0.03);
+            }
+        }
+        if (age >= SigilRite.DRAW && age < SigilRite.COMMIT) {
+            for (int i = 0; i < SpearFxClient.budget(2); i++) {
+                double a = r.nextDouble() * Math.PI * 2.0, d = 0.15 + r.nextDouble() * 0.3;
+                int c = ElementFx.whiteCore(offering) && r.nextInt(3) == 0 ? 0xFFFFFF : colour;
+                SpearFxClient.particle(WakingParticles.spark(c, 0.6F + 0.3F * r.nextFloat()), top.x + Math.cos(a) * d, top.y + 0.05, top.z + Math.sin(a) * d,
+                        Math.cos(a) * 0.01, 0.05 + r.nextDouble() * 0.04, Math.sin(a) * 0.01);
+            }
+            if (holderIsMe() && WakingConfig.spearScreenEffects() && age % 3 == 0) WakingWorld.hooks.shake(0.04F);
+        }
     }
 
     private void breakRiteQuietly() {
@@ -312,8 +366,9 @@ public final class SigilRiteFx extends Fx {
         }
     }
 
+    /** The colour index of cup {@code k}'s settle sparks: its own element when bound, else what the rite bound. */
     private int boundMaskIndex(int k) {
-        return (boundMask() & (1 << k)) != 0 ? k : element;
+        return (boundMask() & (1 << k)) != 0 ? k : offering;
     }
 
     // ---- geometry ----------------------------------------------------------------------------------------------------------
@@ -358,7 +413,7 @@ public final class SigilRiteFx extends Fx {
         if (age < 0) return;
         float pt = draw.partialTick;
         float t = time(pt);
-        int colour = ElementFx.colour(element);
+        int colour = ElementFx.colour(offering);
         double turn = turns() * Math.PI / 2.0;
         double groundY = top.y - 1.0 + 0.03;
         // the ring on the ground: fades in over the Call, collapses over the last 10 ticks, shatters on a break
@@ -375,7 +430,7 @@ public final class SigilRiteFx extends Fx {
             draw.flat(FxRenderer.DECAL, RING, top.x, groundY, top.z, half, turn, 0.0F, 0.0F, 1.0F, 1.0F, colour, 0.85F * ring);
             for (int k = 0; k < 6; k++) {
                 boolean bound = (boundMask() & (1 << k)) != 0;
-                boolean incomingNow = k == element && !committed;
+                boolean incomingNow = !relic && k == element && !committed;
                 if (!bound && !incomingNow) continue;
                 float pulse = incomingNow ? 0.45F + 0.55F * pulse(pt) : 1.0F;
                 double a = Math.toRadians(30 + 60 * k) + turn;
@@ -419,11 +474,21 @@ public final class SigilRiteFx extends Fx {
             ResourceLocation tex = SpearRenderTypes.glow("fx/spear/sigil/spiral_ribbon");
             draw.ribbon(FxRenderer.ADDITIVE, tex, px, py, pz, pu, pa, RIBBON_POINTS, 0.2, 0.0F, 1.0F, colour);
             double[] h = head(hu);
-            float[] g = ElementFx.glyphU(element);
             double size = 0.22 * (1.0 - 0.6 * hu);
-            draw.billboard(FxRenderer.DARK, ElementFx.GLYPHS_16, h[0], h[1], h[2], size, 0.0F, g[0], 0.0F, g[1], 1.0F, 0xFFFFFF, 1.0F);
+            if (relic) {
+                // the relic's own glyph (its "filled" cell, 16x12) at the head of the draw
+                float v0 = offering == SigilRite.FIRST_RELIC ? 0.0F : 0.5F;
+                draw.upright(FxRenderer.DARK, RELIC_GLYPHS, h[0], h[1], h[2], size, size * 0.75, 1.0F / 3.0F, v0, 2.0F / 3.0F, v0 + 0.5F, 0xFFFFFF, 1.0F);
+            } else {
+                float[] g = ElementFx.glyphU(element);
+                draw.billboard(FxRenderer.DARK, ElementFx.GLYPHS_16, h[0], h[1], h[2], size, 0.0F, g[0], 0.0F, g[1], 1.0F, 0xFFFFFF, 1.0F);
+            }
             if (!draw.far) {
                 draw.billboard(FxRenderer.ADDITIVE, SpearRenderTypes.glow("fx/spear/glow_soft"), h[0], h[1], h[2], 0.35, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F, colour, 0.55F);
+            }
+            if (relic) {
+                motes.render(draw);
+                return;
             }
             Vec3 cup = cup(element);
             Vec3 up = ghost;
