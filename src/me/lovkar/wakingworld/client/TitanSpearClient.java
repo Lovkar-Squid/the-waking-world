@@ -82,6 +82,7 @@ public final class TitanSpearClient {
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::computeFov);
         me.lovkar.wakingworld.client.spear.SpearMotionClient.register();
         SpearAnim.register();
+        me.lovkar.wakingworld.client.spear.SpearComboClient.register();
         SpearCamera.register();
         me.lovkar.wakingworld.client.fx.SpearFxClient.register(modBus);
     }

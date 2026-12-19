@@ -17,3 +17,5 @@
 	spearChainCooldown = 8
 	spearSlamCooldown = 12
 	spearPvpScale = 0.7
+	# round 3: the combo window is off here, so that the lock and busy asserts of round 2 stand as written (the spearcombo probe tests the combo rules)
+	spearComboSeconds = 0.0

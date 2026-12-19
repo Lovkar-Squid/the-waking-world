@@ -73,6 +73,17 @@ public final class SpearSkills {
         return null;
     }
 
+    /**
+     * The one cut rule of the combo window (round 3 plan 3.3): every running skill of this player that is still moving him (a slam, a chain's
+     * grapple or pull, a dash's travel) is cut short at {@code now}. A skill that does not move him (a volley) is left alone. Returns how many
+     * were cut. Fall protection stays with each until the holder lands ({@link Skill#cut}).
+     */
+    public static int cut(ServerPlayer player, long now) {
+        int n = 0;
+        for (Skill s : of(player.getUUID())) if (s.moving() && s.cut(now)) n++;
+        return n;
+    }
+
     public static boolean any(UUID id) {
         return RUNNING.containsKey(id);
     }

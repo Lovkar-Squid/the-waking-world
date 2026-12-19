@@ -187,33 +187,37 @@ public final class Dash {
             return landedAt;
         }
 
-        /** No fall damage from the release until he has landed (two ticks after the first touch-down; at most 120 ticks after the dash's motion). */
-        @Override
-        public boolean noFall(long now) {
-            return SpearMotion.noFall((int) Math.min(Integer.MAX_VALUE, now - t0), plan.ticks(), landedAt);
+        /** The tick the motion ends at: the plan's last, or the tick a cut (round 3 plan 3.3) stopped the travel at. */
+        private int motionEnd() {
+            return wasCut() ? Math.min(cutAt(), plan.ticks()) : plan.ticks();
         }
 
-        /** Moving while the plan is flown (through its last tick): a cut (R3c) may end it there. */
+        /** No fall damage from the release until he has landed (two ticks after the first touch-down; at most 120 ticks after the dash's motion or its cut). */
+        @Override
+        public boolean noFall(long now) {
+            return SpearMotion.noFall((int) Math.min(Integer.MAX_VALUE, now - t0), motionEnd(), landedAt);
+        }
+
+        /** Moving while the plan is flown (through its last tick), and until a cut stops the travel. */
         @Override
         public boolean moving() {
-            return ran() <= plan.ticks();
+            return !wasCut() && ran() <= plan.ticks();
         }
+
+        // a cut needs nothing more of the dash: its travel stops where it is (motionEnd, the sweep ends there), the protection runs from this tick,
+        // and the snap still fires at its own tick, at the rift behind the start
 
         @Override
         protected void at(int t) {
-            if (t >= 1 && t <= plan.ticks()) sweep(t);
-            if (landedAt < 0 && t > plan.ticks() && landed()) landedAt = t;
+            if (t >= 1 && t <= motionEnd()) sweep(t);
+            if (landedAt < 0 && t > motionEnd() && landedNow()) landedAt = t;
             if (t == SpearMotion.SNAP_TICK) snap();
-        }
-
-        private boolean landed() {
-            return player.onGround() || player.isInWater() || player.isInLava() || player.onClimbable() || player.isFallFlying();
         }
 
         /** Over once the protection has run out and the snap is done: a dash that climbed stays until its holder lands. */
         @Override
         protected boolean over(int t) {
-            return (!SpearMotion.noFall(t, plan.ticks(), landedAt) && snapped) || t > plan.ticks() + SpearMotion.NO_FALL_CAP + SpearMotion.STATE_GRACE;
+            return (!SpearMotion.noFall(t, motionEnd(), landedAt) && snapped) || t > motionEnd() + SpearMotion.NO_FALL_CAP + SpearMotion.STATE_GRACE;
         }
 
         /** The stretch of the path the plan covers on tick {@code t}: everything within 1.2 blocks of it that has not been hit takes the blow. */

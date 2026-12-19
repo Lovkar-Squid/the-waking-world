@@ -76,6 +76,37 @@ public interface ClientHooks {
     default void spearReleased(net.minecraft.world.entity.player.Player player, me.lovkar.wakingworld.titanspear.Ability ability) {
     }
 
+    /**
+     * The ability a use of the spear in the local player's main hand fires (round 3 plan 3.3): the pending pick first (what the wheel and the
+     * hotbar show, though the server may not have taken it yet), else the stack's selection. The use, its refusal, the release and the
+     * charge pose all go by it, and the use intent tells the server. Real work: client/spear/SpearKeys.displayed.
+     */
+    default me.lovkar.wakingworld.titanspear.Ability spearUseAbility(ItemStack stack) {
+        return me.lovkar.wakingworld.item.TitanSpearItem.selected(stack);
+    }
+
+    /**
+     * Whether a use of {@code ability} that began at game time {@code start} is inside the combo window the local player's own last release
+     * opened (round 3 plan 3.3): the client decides, the server checks. Real work: client/spear/SpearComboClient.
+     */
+    default boolean spearComboOpen(me.lovkar.wakingworld.titanspear.Ability ability, long start) {
+        return false;
+    }
+
+    /**
+     * The local player's own accepted release of {@code ability}, at game time {@code now}: written as the last use (it opens the next combo
+     * window), and when {@code combo} the chime and the first-time hint. Real work: client/spear/SpearComboClient.
+     */
+    default void spearComboUsed(me.lovkar.wakingworld.titanspear.Ability ability, long now, boolean combo) {
+    }
+
+    /**
+     * A combo release of a moving ability cuts the local player's own motion (a slam, a grapple, a dash) before the new one starts
+     * (round 3 plan 3.3). Real work: client/spear/SpearMotionClient.cut.
+     */
+    default void spearCut(net.minecraft.world.entity.player.Player player) {
+    }
+
     /** The holder's own client starts a Sky Slam (plan 2 section 2.4: predicted at the release). Real work: client/spear/SpearMotionClient. */
     default void spearSlam(net.minecraft.world.entity.player.Player player) {
     }

@@ -269,7 +269,10 @@ public final class SpearKeys {
             return Pick.LOCKED;
         }
         long now = Minecraft.getInstance().level == null ? 0L : Minecraft.getInstance().level.getGameTime();
-        if (player.isUsingItem() || stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).lockLeft(now) > 0) {
+        // the global lock holds a pick back, except while the combo window the last release opened is still open (round 3 plan 3.3; the server
+        // allows it by the same rule in setAbility); a pick while a charge is under way is never taken
+        boolean locked = stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).lockLeft(now) > 0 && !SpearComboClient.windowOpenNow(now);
+        if (player.isUsingItem() || locked) {
             say(Component.translatable("chat.wakingworld.titan_spear.busy"));
             play(WakingSounds.SPEAR_WHEEL_LOCKED.get(), 1.0F);
             return Pick.REFUSED;

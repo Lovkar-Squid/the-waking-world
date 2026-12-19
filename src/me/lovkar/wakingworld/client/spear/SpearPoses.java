@@ -269,6 +269,21 @@ public final class SpearPoses {
         }
     }
 
+    /** The ticks a combo's charge pose takes to blend from the pose the hand showed when the use began to the normal charge pose (round 3 plan 3.3). */
+    public static final int COMBO_BLEND = 6;
+
+    /**
+     * The charge of a use that begins while a beat still plays (a combo: the next ability right after the last, plan 3.3): the hand does not
+     * start from rest but from {@code from}, the pose it showed when the use began, and glides onto the normal charge of {@code ability} over
+     * {@link #COMBO_BLEND} ticks (a soft start and end: the other arm may have to come down from the Slam's -3.05, and the jump rule holds). The release gate stays at the combo's 2 ticks; a release before the blend ends begins its beat
+     * from the pose reached here (SpearAnim snapshots the sampled pose). {@code from} is read only and must not be {@code out}.
+     */
+    public static void chargeFrom(Ability ability, float useTicks, Pose from, Pose out) {
+        Pose normal = new Pose();
+        charge(ability, useTicks, normal);
+        blend(out, from, normal, smooth(useTicks / COMBO_BLEND));
+    }
+
     // ---- the vein's glow (plan 2 section 5: idle "tip glow in the selected accent, pulse 40 t"; charge "fast vein pulse") ------
 
     /** The tint index of the glowing vein's faces in the held models ({@code models/item/titan_spear_3d*.json}); no other face is tinted. */

@@ -88,6 +88,15 @@ public final class WheelMath {
         return from;
     }
 
+    /**
+     * The ability a use fires (round 3 plan 3.3): the pending pick - what the wheel, the hotbar and a tap show, even when the server has not
+     * yet taken it (it drops a second {@code SetSpearAbility} inside {@code SET_GAP}) - and else the stack's selection. So "Slam, V, V, click"
+     * fires the second pick on both sides: the client sends it in its use intent.
+     */
+    public static Ability useAbility(Ability pending, Ability selected) {
+        return pending != null ? pending : selected;
+    }
+
     /** The share of a cooldown still to run, 0-1, for the clock-wipe on a slice and on the hotbar. A total below the remainder counts as the remainder. */
     public static double wipe(long remaining, long total) {
         if (remaining <= 0) return 0.0;

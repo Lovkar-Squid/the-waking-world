@@ -95,6 +95,26 @@ public final class WakingWorldClient {
             }
 
             @Override
+            public me.lovkar.wakingworld.titanspear.Ability spearUseAbility(net.minecraft.world.item.ItemStack stack) {
+                return me.lovkar.wakingworld.client.spear.SpearKeys.displayed(stack);
+            }
+
+            @Override
+            public boolean spearComboOpen(me.lovkar.wakingworld.titanspear.Ability ability, long start) {
+                return me.lovkar.wakingworld.client.spear.SpearComboClient.open(ability, start);
+            }
+
+            @Override
+            public void spearComboUsed(me.lovkar.wakingworld.titanspear.Ability ability, long now, boolean combo) {
+                me.lovkar.wakingworld.client.spear.SpearComboClient.used(ability, now, combo);
+            }
+
+            @Override
+            public void spearCut(net.minecraft.world.entity.player.Player player) {
+                me.lovkar.wakingworld.client.spear.SpearMotionClient.cut(player);
+            }
+
+            @Override
             public void spearSlam(net.minecraft.world.entity.player.Player player) {
                 me.lovkar.wakingworld.client.spear.SpearMotionClient.startSlam(player);
             }

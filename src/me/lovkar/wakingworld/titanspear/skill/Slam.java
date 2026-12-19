@@ -143,10 +143,17 @@ public final class Slam {
             return hurtCount;
         }
 
-        /** No fall damage from the release until 40 ticks after the impact. */
+        /** No fall damage from the release until 40 ticks after the impact (a cut slam: until its holder lands, plan 3.3). */
         @Override
         public boolean noFall(long now) {
+            if (wasCut()) return cutNoFall(now);
             return endTick < 0 || now - t0 <= endTick + SpearMotion.SLAM_NO_FALL_AFTER;
+        }
+
+        /** A combo release of a moving ability cuts the slam: no dive and no impact (SLAM_IMPACT is never sent); the leap just ends. */
+        @Override
+        protected void onCut(int t) {
+            endTick = t;
         }
 
         @Override
@@ -168,6 +175,7 @@ public final class Slam {
 
         @Override
         protected boolean over(int t) {
+            if (wasCut()) return cutOver(t);
             return (endTick >= 0 && t > endTick + SpearMotion.SLAM_NO_FALL_AFTER) || t > SpearMotion.SLAM_DIVE_END + SpearMotion.SLAM_NO_FALL_AFTER + SpearMotion.STATE_GRACE;
         }
 

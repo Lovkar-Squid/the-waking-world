@@ -260,6 +260,37 @@ public final class SpearMotionClient {
 
     // ---- stopping -----------------------------------------------------------------------------------------------
 
+    /**
+     * A combo release of a moving ability (a dash, a chain or a slam) cuts what the local player is doing first (round 3 plan 3.3), as the
+     * server cuts its own running moving skills: a grapple is let go (as the server's CHAIN_END would), a dash's travel stops with what is left
+     * of its speed cut to the exit speed, a slam's leap ends with no dive and no impact, and a chain released a moment ago that has not
+     * hooked yet moves nobody. The fall-protection tail runs while he is in the air. A busy mode does not block a combo release: it is
+     * ended here, before the new motion starts, so {@link #startDash}, {@link #chainReleased} and {@link #startSlam} find nothing busy.
+     */
+    public static void cut(Player player) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(player instanceof LocalPlayer me) || me != mc.player) return;
+        boolean any = mode != Mode.NONE || chainWaiting || grappleDelay >= 0;
+        if (!any) return;
+        switch (mode) {
+            case GRAPPLE -> endGrapple();
+            case DASH -> {
+                Vec3 v = me.getDeltaMovement();
+                double speed = v.length();
+                if (speed > SpearMotion.DASH_EXIT_SPEED) me.setDeltaMovement(v.scale(SpearMotion.DASH_EXIT_SPEED / speed));
+                fov = false;
+            }
+            case SLAM -> SpearFxClient.cancelSlam();
+            default -> {
+            }
+        }
+        mode = Mode.NONE;
+        chainWaiting = false;
+        grappleDelay = -1;
+        if (!me.onGround()) tail = SpearMotion.NO_FALL_CAP;
+        SpearComboClient.cutSound();
+    }
+
     /** The server refused the use (or the holder mounted, died...): the predicted motion stops and the effect with it. */
     public static void abort() {
         Minecraft mc = Minecraft.getInstance();

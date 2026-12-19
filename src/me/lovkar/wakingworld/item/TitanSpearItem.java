@@ -4,6 +4,7 @@ import me.lovkar.wakingworld.WakingConfig;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingWorld;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
+import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.Ability;
 import me.lovkar.wakingworld.titanspear.SpearCharge;
@@ -196,6 +197,15 @@ public class TitanSpearItem extends Item implements IItemExtension {
      * reads the synced mirror, so it plays no wind-up for a use the server will refuse.
      */
     public static String refusal(Level level, Player player, ItemStack stack, Ability ability) {
+        return refusal(level, player, stack, ability, false);
+    }
+
+    /**
+     * {@link #refusal(Level, Player, ItemStack, Ability)} for a use that is, or is not, a combo (round 3 plan 3.3): a combo skips the global
+     * lock (not for the ability used last, and never the cooldown), and a moving ability is not refused for another one still moving - the
+     * release cuts it. The slam still needs ground.
+     */
+    public static String refusal(Level level, Player player, ItemStack stack, Ability ability, boolean combo) {
         SpearPower power = level instanceof ServerLevel server ? TitanSpears.powerOf(stack, server.getServer()) : mirror(stack);
         if (power.holder().isPresent() && !power.holder().get().equals(player.getUUID())) return "chat.wakingworld.titan_spear.foreign";
         if (!power.has(ability) || !ability.fires()) return "chat.wakingworld.titan_spear.locked";
@@ -203,14 +213,15 @@ public class TitanSpearItem extends Item implements IItemExtension {
         if (movesHolder(ability) && (player.isPassenger() || player.isFallFlying())) return "chat.wakingworld.titan_spear.riding";
         if (ability == Ability.SLAM && player.getAbilities().flying) return "chat.wakingworld.titan_spear.riding";
         long now = level instanceof ServerLevel server ? TitanSpears.now(server.getServer()) : level.getGameTime();
-        String cooling = switch (stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).check(ability, now)) {
+        String cooling = switch (stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).check(ability, now, combo)) {
             case BUSY -> "chat.wakingworld.titan_spear.busy";
             case COOLING -> "chat.wakingworld.titan_spear.cooling";
             case OK -> null;
         };
         if (cooling != null) return cooling;
-        // mid-ability: a grapple or a slam still going on on the server holds back the next moving ability (its fall-protection tail does not)
-        if (movesHolder(ability) && level instanceof ServerLevel) {
+        // mid-ability: a grapple or a slam still going on on the server holds back the next moving ability (its fall-protection tail does not);
+        // inside a combo the release cuts it instead
+        if (movesHolder(ability) && !combo && level instanceof ServerLevel) {
             for (Skill running : SpearSkills.of(player.getUUID())) if (running.moving()) return "chat.wakingworld.titan_spear.busy";
         }
         // the slam needs something to land on: ground (or water) within 40 blocks below, and neither water nor lava round the feet
@@ -225,15 +236,26 @@ public class TitanSpearItem extends Item implements IItemExtension {
         return ability == Ability.DASH || ability == Ability.CHAIN || ability == Ability.SLAM;
     }
 
-    /** The ability a use in this hand fires: the selected one in the main hand; an off-hand spear only throws. */
-    private static Ability abilityIn(InteractionHand hand, ItemStack stack) {
-        return hand == InteractionHand.MAIN_HAND ? selected(stack) : Ability.RIFT;
+    /**
+     * The ability a use in this hand fires: in the main hand, on the client the one the player's screen shows (the pending pick first, round 3
+     * plan 3.3, through {@code spearUseAbility}), on the server the stack's selection (which the use intent has just written); an off-hand
+     * spear only throws.
+     */
+    private static Ability abilityIn(Level level, InteractionHand hand, ItemStack stack) {
+        if (hand != InteractionHand.MAIN_HAND) return Ability.RIFT;
+        return level.isClientSide ? WakingWorld.hooks.spearUseAbility(stack) : selected(stack);
     }
 
     /**
      * Starts the wind-up, unless the spear is hollow, the selected ability is locked, foreign or cooling. The client judges
      * from the synced components only, so it never plays the wind-up for a use the server will refuse; the server tells the
      * player why, in the action bar.
+     *
+     * <p>Round 3 (plan 3.3): the client decides which ability it fires and whether it is a combo, and tells the server in a
+     * {@code SpearUseIntent} sent from here. {@code MultiPlayerGameMode.useItem} (1.21.1, read from the class file) builds the use packet,
+     * runs {@code ItemStack.use} - this method - and only then sends the packet, so the intent goes out first on the same ordered connection
+     * and the server has it when the use packet arrives. The server writes the ability onto the stack in hand and judges the combo claim
+     * ({@code comboWindow}, with 4 ticks of grace); a claim it does not accept makes the use busy.</p>
      */
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
@@ -242,12 +264,36 @@ public class TitanSpearItem extends Item implements IItemExtension {
             refuseHollow(level, player);
             return InteractionResultHolder.fail(stack);
         }
-        String refused = refusal(level, player, stack, abilityIn(hand, stack));
+        boolean main = hand == InteractionHand.MAIN_HAND;
+        boolean claimed = false;
+        boolean combo = false;
+        if (level instanceof ServerLevel server && main && player instanceof ServerPlayer sp) {
+            long now = TitanSpears.now(server.getServer());
+            TitanSpears.Intent intent = TitanSpears.takeIntent(sp.getUUID(), now);
+            if (intent != null) {
+                TitanSpears.applyUseIntent(sp, stack, intent.ability());
+                claimed = intent.combo();
+            }
+            Ability fired = selected(stack);
+            combo = claimed && WakingConfig.spearComboSeconds() > 0.0
+                    && stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).comboWindow(fired, now, SpearReady.COMBO_GRACE);
+        } else if (level.isClientSide && main) {
+            Ability fired = abilityIn(level, hand, stack);
+            combo = WakingWorld.hooks.spearComboOpen(fired, level.getGameTime());
+            WakingNet.sendUseIntent(fired.index(), combo);
+        }
+        Ability ability = abilityIn(level, hand, stack);
+        String refused = refusal(level, player, stack, ability, combo);
+        // a claim the server does not accept is busy, whatever the lock says
+        if (refused == null && claimed && !combo) refused = "chat.wakingworld.titan_spear.busy";
         if (refused != null) {
             if (!level.isClientSide) refuse(player, refused);
             return InteractionResultHolder.fail(stack);
         }
-        if (!level.isClientSide) SpearChargeReports.forget(player.getUUID());     // a new use: a report left over from the last one is void
+        if (!level.isClientSide) {
+            SpearChargeReports.forget(player.getUUID());                          // a new use: a report left over from the last one is void
+            if (main) TitanSpears.putUse(player.getUUID(), claimed, TitanSpears.now(((ServerLevel) level).getServer()));
+        }
         player.startUsingItem(hand);
         return InteractionResultHolder.consume(stack);
     }
@@ -312,10 +358,40 @@ public class TitanSpearItem extends Item implements IItemExtension {
         }
         if (!(level instanceof ServerLevel server) || !(entity instanceof ServerPlayer player)) return;
         InteractionHand hand = player.getUsedItemHand();
-        Ability ability = abilityIn(hand, stack);
-        SpearChargeReports.Held held = SpearChargeReports.reconcile(player.getUUID(), getUseDuration(stack, entity) - timeLeft,
-                TitanSpears.now(server.getServer()));
-        int min = SpearCharge.minCharge(ability, false);                         // combos open in R3c
+        long now = TitanSpears.now(server.getServer());
+        SpearChargeReports.Held held = SpearChargeReports.reconcile(player.getUUID(), getUseDuration(stack, entity) - timeLeft, now);
+        // the combo claim of the use (round 3 plan 3.3): noted at its start; a release that no use began (a probe, an old path) takes a fresh intent
+        boolean claimed = false;
+        if (hand == InteractionHand.MAIN_HAND) {
+            TitanSpears.Use began = TitanSpears.takeUse(player.getUUID());
+            if (began != null) {
+                claimed = began.combo();
+            } else {
+                TitanSpears.Intent intent = TitanSpears.takeIntent(player.getUUID(), now);
+                if (intent != null) {
+                    TitanSpears.applyUseIntent(player, inHand(player, hand, stack), intent.ability());
+                    claimed = intent.combo();
+                }
+            }
+        }
+        ItemStack live = inHand(player, hand, stack);
+        Ability ability = abilityIn(level, hand, live);
+        // judged at the use's start, so that a combo ability may still be charged to full; the grace takes the clients' jitter
+        boolean combo = claimed && WakingConfig.spearComboSeconds() > 0.0
+                && live.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).comboWindow(ability, now - held.held(), SpearReady.COMBO_GRACE);
+        if (claimed && !combo) {
+            // a claim the server does not accept: busy. The client already cut its own motion and may have started the new one: cut ours
+            // the same, and tell it to stop
+            if (held.held() >= SpearCharge.minCharge(ability, true)) {
+                if (movesHolder(ability)) {
+                    SpearSkills.cut(player, now);
+                    SpearSkills.abort(player);
+                }
+                refuse(player, "chat.wakingworld.titan_spear.busy");
+            }
+            return;
+        }
+        int min = SpearCharge.minCharge(ability, combo);
         if (held.held() < min) {
             // the client fired by its own count (it reported at least the minimum), the server's is short: stop the predicted motion
             if (held.report() != null && held.report() >= min && movesHolder(ability)) SpearSkills.abort(player);
@@ -326,19 +402,19 @@ public class TitanSpearItem extends Item implements IItemExtension {
             if (movesHolder(ability)) SpearSkills.abort(player);
             return;
         }
-        String refused = refusal(level, player, stack, ability);
+        String refused = refusal(level, player, live, ability, combo);
         if (refused != null) {
             refuse(player, refused);
             if (movesHolder(ability)) SpearSkills.abort(player);
             return;
         }
         // the charge fraction of the reconciled count (round 3): 0 at the ability's minimum, 1 at full charge
-        float f = SpearCharge.fraction(held.held(), ability, false, WakingConfig.spearFullChargeTicks());
+        float f = SpearCharge.fraction(held.held(), ability, combo, WakingConfig.spearFullChargeTicks());
         switch (ability) {
-            case DASH -> releaseDash(server, player, hand, stack, f);
+            case DASH -> releaseDash(server, player, hand, stack, f, combo);
             case VOLLEY -> releaseVolley(server, player, hand, stack, f);
-            case CHAIN -> releaseChain(server, player, hand, stack, f);
-            case SLAM -> releaseSlam(server, player, hand, stack);
+            case CHAIN -> releaseChain(server, player, hand, stack, f, combo);
+            case SLAM -> releaseSlam(server, player, hand, stack, combo);
             default -> releaseThrow(server, player, hand, stack, ability, f);
         }
     }
@@ -387,12 +463,21 @@ public class TitanSpearItem extends Item implements IItemExtension {
                 .used(ability, TitanSpears.now(server.getServer()), cooldownTicks, SpearCooldowns.comboTicks(WakingConfig.spearComboSeconds())));
     }
 
-    private void releaseDash(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f) {
+    /**
+     * Inside a combo, a release of a moving ability first cuts every running moving skill of its holder (round 3 plan 3.3): the one rule, known
+     * at the release on both sides, whatever the new ability then hooks.
+     */
+    private static void cutForCombo(ServerLevel server, ServerPlayer player, boolean combo) {
+        if (combo) SpearSkills.cut(player, TitanSpears.now(server.getServer()));
+    }
+
+    private void releaseDash(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f, boolean combo) {
         if (Dash.plan(server, player, f).length() < SpearMotion.MIN_DASH) {
             refuse(player, "chat.wakingworld.titan_spear.no_room");
             SpearSkills.abort(player);
             return;
         }
+        cutForCombo(server, player, combo);
         ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.DASH);
         spend(server, inHand(player, hand, stack), Ability.DASH, cast);
         Dash.start(server, player, cast, f);
@@ -405,7 +490,8 @@ public class TitanSpearItem extends Item implements IItemExtension {
     }
 
     /** The chain flies at once; what the ray found decides the cooldown: the full one, or 2 seconds for a miss (plan 2.1). */
-    private void releaseChain(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f) {
+    private void releaseChain(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, float f, boolean combo) {
+        cutForCombo(server, player, combo);
         ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.CHAIN);
         Chain.Run run = Chain.start(server, player, cast, f);
         // a miss is never dearer than a hit, even with spearChainCooldown set below 2 seconds (SpearCooldowns takes the smaller)
@@ -413,7 +499,8 @@ public class TitanSpearItem extends Item implements IItemExtension {
     }
 
     /** The slam (the refusals, ground included, are in {@link #refusal}); the holder's own client does the leaping. */
-    private void releaseSlam(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack) {
+    private void releaseSlam(ServerLevel server, ServerPlayer player, InteractionHand hand, ItemStack stack, boolean combo) {
+        cutForCombo(server, player, combo);
         ElementHooks.Cast cast = ElementHooks.resolve(player, inHand(player, hand, stack), Ability.SLAM);
         spend(server, inHand(player, hand, stack), Ability.SLAM, cast);
         Slam.start(server, player, cast);
@@ -427,25 +514,40 @@ public class TitanSpearItem extends Item implements IItemExtension {
      */
     private void clientRelease(ItemStack stack, Level level, LivingEntity entity, int timeLeft) {
         if (!(entity instanceof Player player) || hollow(stack)) return;
-        Ability ability = abilityIn(player.getUsedItemHand(), stack);
+        InteractionHand hand = player.getUsedItemHand();
+        boolean main = hand == InteractionHand.MAIN_HAND;
+        Ability ability = abilityIn(level, hand, stack);
         // the client's own count (the server reconciles it with the report this client sent the tick before)
         int held = getUseDuration(stack, entity) - timeLeft;
-        float f = SpearCharge.fraction(held, ability, false, WakingConfig.spearFullChargeTicks());
+        long now = level.getGameTime();
+        // the client decides the combo: by its own record of its last release, judged at the use's start (round 3 plan 3.3)
+        boolean combo = main && WakingWorld.hooks.spearComboOpen(ability, now - held);
+        float f = SpearCharge.fraction(held, ability, combo, WakingConfig.spearFullChargeTicks());
         if (f < 0.0F) return;
-        if (refusal(level, player, stack, ability) != null) return;
+        if (refusal(level, player, stack, ability, combo) != null) return;
         switch (ability) {
             case DASH -> {
                 Dash.Plan plan = Dash.plan(level, player, f);
                 if (plan.length() < SpearMotion.MIN_DASH) return;
+                if (combo) WakingWorld.hooks.spearCut(player);
                 WakingWorld.hooks.spearDash(player, plan.start(), plan.dir(), plan.length(), plan.range(), plan.speed(), plan.ticks());
             }
-            case CHAIN -> WakingWorld.hooks.spearChainReleased(player);
-            case SLAM -> WakingWorld.hooks.spearSlam(player);
+            case CHAIN -> {
+                if (combo) WakingWorld.hooks.spearCut(player);
+                WakingWorld.hooks.spearChainReleased(player);
+            }
+            case SLAM -> {
+                if (combo) WakingWorld.hooks.spearCut(player);
+                WakingWorld.hooks.spearSlam(player);
+            }
             default -> {
             }
         }
         // the beats are the main arm's: an off-hand spear's throw keeps vanilla's look (the main arm may hold anything)
-        if (player.getUsedItemHand() == InteractionHand.MAIN_HAND) WakingWorld.hooks.spearReleased(player, ability);
+        if (main) {
+            WakingWorld.hooks.spearComboUsed(ability, now, combo);
+            WakingWorld.hooks.spearReleased(player, ability);
+        }
     }
 
     /**
