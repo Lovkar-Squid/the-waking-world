@@ -467,8 +467,8 @@ public class SpearChargeProbe {
                 ph = 2;
             }
             case 2 -> {
-                if (now < t0 + 24) return false;
-                check("7 after the snap (tick 20) and the landing's two ticks the run is gone", SpearSkills.running(a.getUUID(), "dash") == null, "running " + SpearSkills.any(a.getUUID()));
+                if (now < t0 + 21) return false;
+                check("7 after the snap (tick 20), the landing's two ticks long over, the run is gone by tick 21", SpearSkills.running(a.getUUID(), "dash") == null, "running " + SpearSkills.any(a.getUUID()));
                 clearScrap();
                 SpearSkills.clear(a.getUUID());
                 clean();
@@ -506,10 +506,18 @@ public class SpearChargeProbe {
                 ph = 2;
             }
             case 2 -> {
-                if (now < t0 + 43) return false;
+                if (now < t0 + 39) return false;
+                final boolean hurt = a.causeFallDamage(17F, 1F, level.damageSources().fall());
+                check("8 he touched down on tick 37 or 38: on tick 39, inside the landing's two ticks, the fall is still cancelled and the run is still there",
+                        !hurt && SpearSkills.running(a.getUUID(), "dash") == run && run.landedAt() >= 37 && run.landedAt() <= 38,
+                        "hurt " + hurt + ", landed at " + (run == null ? -1 : run.landedAt()));
+                ph = 3;
+            }
+            case 3 -> {
+                if (now < t0 + 41) return false;
                 final float before = a.getHealth();
                 final boolean hurt = a.causeFallDamage(17F, 1F, level.damageSources().fall());
-                check("8 landing on tick 38 or 39: the run is gone by tick 43 and the same fall now counts (causeFallDamage answers true)",
+                check("8 by tick 41 the run has left (landing + 2 ticks) and the same fall now counts (causeFallDamage answers true)",
                         SpearSkills.running(a.getUUID(), "dash") == null && hurt, "hurt " + hurt + ", health " + before + " -> " + a.getHealth()
                                 + ", landed at " + (run == null ? -1 : run.landedAt()));
                 a.setHealth(a.getMaxHealth());
@@ -678,17 +686,27 @@ public class SpearChargeProbe {
     // ---- 12. the volley's priority and cap -----------------------------------------------------------------------------------------------
 
     private boolean volleyOrderScene(final ServerLevel level) {
-        // five sheep to the sides at 5 blocks (none on the line) and a zombie on the line at 15: the zombie is first in the plan
+        // five sheep to the sides at 5 blocks (none on the line) and a zombie on the line at 15, a Volley at full charge: in the first volley the
+        // zombie is first in the plan and takes 3 shards (the per-target cap); the two shards it cannot take go to two of the sheep
         clean();
         final double[] offsets = {-3.0, -1.5, 1.5, 3.0, 4.5};
         final List<LivingEntity> sheep = new ArrayList<>();
         for (double o : offsets) sheep.add(mob(level, EntityType.SHEEP, SX + 5.5, FLOOR + 1, SZ + 0.5 + o));
         z1 = mob(level, EntityType.ZOMBIE, SX + 15.5, FLOOR + 1, SZ + 0.5);
-        fire(level, Ability.VOLLEY, 8);                                          // the minimum: one volley
+        fire(level, Ability.VOLLEY, 60);                                         // full charge: Volley.lastPlan is the first of four volleys
         final Volley.Plan crowd = Volley.lastPlan;
-        check("12 five sheep at 5 blocks and a zombie at 15 in the cone: the zombie is picked first (a tier before the sheep), then four sheep",
-                crowd != null && crowd.targets().size() == 5 && z1.getUUID().equals(crowd.targets().get(0)) && !crowd.targets().contains(sheep.get(4).getUUID()),
-                "targets " + (crowd == null ? "-" : crowd.targets().size()) + ", first is the zombie " + (crowd != null && z1.getUUID().equals(crowd.targets().get(0))));
+        int crowdZombie = 0, crowdSheep = 0, crowdFizzled = 0;
+        if (crowd != null) {
+            for (Volley.Shard sh : crowd.shards()) {
+                if (sh.target() == null) crowdFizzled++;
+                else if (sh.target().equals(z1.getUUID())) crowdZombie++;
+                else crowdSheep++;
+            }
+        }
+        check("12 five sheep at 5 blocks and a zombie at 15 in the cone, a full Volley: in the first volley the zombie is first and gets 3 shards (the per-target cap), two sheep 1 each",
+                crowd != null && crowd.targets().size() == 3 && z1.getUUID().equals(crowd.targets().get(0)) && crowdZombie == 3 && crowdSheep == 2 && crowdFizzled == 0
+                        && !crowd.targets().contains(sheep.get(4).getUUID()),
+                "targets " + (crowd == null ? "-" : crowd.targets().size()) + ", zombie " + crowdZombie + ", sheep " + crowdSheep + ", fizzled " + crowdFizzled);
         SpearSkills.clear(a.getUUID());
         clearScrap();
         clean();
@@ -920,6 +938,24 @@ public class SpearChargeProbe {
                 "spear " + (t == null ? "none" : t.flightGravity() + ", " + t.maxFlight() + ", " + t.getDeltaMovement().length()));
         thrownSpear = t;
         discardThrown();
+        clean();
+        // above the build limit the column is just as loaded (round 2 let a dash out of the End's void and a chain from high above): a Dash
+        // there still has its 8 blocks and a Chain its 20
+        a.moveTo(SX + 0.5, level.getMaxBuildHeight() + 6, SZ + 0.5, -90F, 0F);
+        a.setDeltaMovement(Vec3.ZERO);
+        a.setOnGround(false);
+        Dash.lastPlan = null;
+        fire(level, Ability.DASH, Ability.DASH.minCharge());
+        final Dash.Plan high = Dash.lastPlan;
+        SpearSkills.clear(a.getUUID());
+        Chain.lastPlan = null;
+        fire(level, Ability.CHAIN, Ability.CHAIN.minCharge());
+        final Chain.Plan highChain = Chain.lastPlan;
+        check("17 above the build limit a Dash still goes its 8 blocks and a Chain reaches its 20 (the reach checks the chunk column, not the height)",
+                high != null && Math.abs(high.length() - 8.0) < 1.0E-9 && highChain != null && Math.abs(highChain.distance() - 20.0) < 1.0E-6,
+                "dash " + high + ", chain " + highChain);
+        SpearSkills.clear(a.getUUID());
+        stand(a);
         clean();
         return true;
     }
