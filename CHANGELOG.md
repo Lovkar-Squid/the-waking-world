@@ -72,14 +72,15 @@ the file's comments.
 `spearRiftHitsPlayers`, `spearDashCooldown`, `spearVolleyCooldown`, `spearChainCooldown`, `spearSlamCooldown`,
 `spearPvpScale`, `spearRecallDistance`, `spearPriceBase`, `spearTransferCooldown`; the charge and combo keys
 `spearFullChargeTicks`, `spearChargeMoveSpeed`, `spearDashRangeFull`, `spearChainRangeFull`, `spearVolleysFull`,
-`spearVolleyRangeFull`, `spearRiftRangeFull`, `spearComboSeconds`, `spearComboCharge`, `spearHitsAllMobs`, `spearSparesNamedMobs`;
-the relic keys `spearRelics`, `spearOverchargeTicks`, `spearOverchargeCooldownScale`, `spearHeartCooldownCut`,
-`spearLifeSteal`, `spearLifeStealCap`; and the sigil keys `sigilsEnabled`, `sigilRiteMaxMove`, `sigilAltarReach`,
-`sigilCalmTicks`, `sigilPriceStep`, `spearElementPower`, `spearElementPvpControlScale`, `spearElementStrainScale`,
-`spearDualCooldownSeconds`, `spearElementHoldImmunitySeconds`. Client keys (`[spear]` in
-`wakingworld-client.toml`): `spearScreenEffects`, `spearScreenDistortion`, `spearSneakScroll`, `spearSmoothGlow`,
-`spearCustomPoses`, `sigilScreenMotes`, `spearElementGlyphs`, `spearElementHalos`, `sigilRiteCamera`,
-`spearChargeRing`, `spearChargeMarkers`. No existing config changes; the new keys are added with their defaults.
+`spearVolleyRangeFull`, `spearRiftRangeFull`, `spearComboSeconds`, `spearComboCharge`, `spearHitsAllMobs`,
+`spearSparesNamedMobs`; the relic keys `spearRelics`, `spearOverchargeTicks`, `spearOverchargeCooldownScale`,
+`spearHeartCooldownCut`, `spearLifeSteal`, `spearLifeStealCap`; and the sigil keys `sigilsEnabled`,
+`sigilRiteMaxMove`, `sigilAltarReach`, `sigilCalmTicks`, `sigilPriceStep`, `spearElementPower`,
+`spearElementPvpControlScale`, `spearElementStrainScale`, `spearDualCooldownSeconds`,
+`spearElementHoldImmunitySeconds`. Client keys (`[spear]` in `wakingworld-client.toml`): `spearScreenEffects`,
+`spearScreenDistortion`, `spearSneakScroll`, `spearSmoothGlow`, `spearCustomPoses`, `sigilScreenMotes`,
+`spearElementGlyphs`, `spearElementHalos`, `sigilRiteCamera`, `spearChargeRing`, `spearChargeMarkers`. No
+existing config changes; the new keys are added with their defaults.
 
 ### Changed
 - The Titan keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight loses

@@ -58,9 +58,11 @@ def main(out):
     text((cx, cy - 7), "Fan of void shards", (230, 212, 255), small)
     text((cx, cy + 4), "5 x 4 per volley", (255, 255, 255), small)
 
-    # the chip: centred above the ring (WheelMath.chip), the label's width is the game font's, so a nominal 62 here
-    label = "Targets: Monsters"
-    tw = round(d.textlength(label, font=f) / S)
+    # the chip: centred above the ring (WheelMath.chip), sized once to the widest of the four labels (the game font's widths differ from
+    # Pillow's, but the rule is the same); the mode shown is Monsters, so the rim is at full brightness and a dot sits at either end
+    labels = ["Targets: All", "Targets: Monsters", "Targets: Players", "Targets: No players"]
+    label = labels[1]
+    tw = max(round(d.textlength(s, font=f) / S) for s in labels)
     w = tw + 2 * CHIP_PAD
     bottom = cy - math.ceil(RING_OUTER) - CHIP_GAP
     top = max(MARGIN, bottom - CHIP_H)
@@ -69,6 +71,9 @@ def main(out):
     rim = (*[(ACCENTS[VOLLEY] >> s) & 255 for s in (16, 8, 0)], 255)
     d.rectangle((x0 * S, top * S, (x0 + w) * S - 1, (top + CHIP_H) * S - 1), outline=rim, width=S)
     d.text(((x0 + w / 2) * S, (top + CHIP_H / 2) * S), label, fill=rim[:3], font=f, anchor="mm")
+    dy = top + CHIP_H // 2 - 1
+    for dx in (x0 + 3, x0 + w - 5):
+        d.rectangle((dx * S, dy * S, (dx + 2) * S - 1, (dy + 2) * S - 1), fill=(255, 255, 255, 255))
 
     # the footer column right of the ring (WheelMath.footer: no room under it at this size), three lines for the Volley
     left = cx + math.ceil(RING_OUTER) + CHIP_GAP

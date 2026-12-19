@@ -69,8 +69,9 @@ powers that wake with it. Hold right-click and let go to use the one you chose o
 for the next power, hold for the wheel; or sneak and scroll): the **Rift Throw** flies, opens a rift that
 pulls monsters in and bursts, and comes home; the **Void Dash** tears you ahead through the mobs in your
 path (a wall stops it) and leaves four afterimages; the **Shard Volley** sends shards after what you
-face (a chip over the wheel sets whom: all, monsters, players or no players); the **Void Chain** hooks a mob and drags it to you, or a block and drags you; the **Sky Slam**
-lifts you and drives you down in a shockwave that throws back everything near.
+face (a chip over the wheel sets whom: all, monsters, players or no players); the **Void Chain** hooks
+a mob and drags it to you, or a block and drags you; the **Sky Slam** lifts you and drives you down in
+a shockwave that throws back everything near.
 **Charge:** the longer you hold, the further each power reaches, up to a full charge at 3 seconds (the
 Dash 8 to 40 blocks, the Chain 20 to 64, the Volley one volley to four, the Rift Throw about 25 to 150
 blocks). A ring round the crosshair fills as you charge, markers show where the Dash ends, what the Chain
