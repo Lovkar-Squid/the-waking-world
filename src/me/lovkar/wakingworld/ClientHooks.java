@@ -95,9 +95,13 @@ public interface ClientHooks {
 
     /**
      * The local player's own accepted release of {@code ability}, at game time {@code now}: written as the last use (it opens the next combo
-     * window), and when {@code combo} the chime and the first-time hint. Real work: client/spear/SpearComboClient.
+     * window). Real work: client/spear/SpearComboClient.
      */
-    default void spearComboUsed(me.lovkar.wakingworld.titanspear.Ability ability, long now, boolean combo) {
+    default void spearComboUsed(me.lovkar.wakingworld.titanspear.Ability ability, long now) {
+    }
+
+    /** The local player's use that just began is a combo: the chime and the first-time "Combo!" hint. Real work: client/spear/SpearComboClient. */
+    default void spearComboStarted() {
     }
 
     /**

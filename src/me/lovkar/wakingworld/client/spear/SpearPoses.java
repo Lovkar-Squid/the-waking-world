@@ -279,9 +279,18 @@ public final class SpearPoses {
      * from the pose reached here (SpearAnim snapshots the sampled pose). {@code from} is read only and must not be {@code out}.
      */
     public static void chargeFrom(Ability ability, float useTicks, Pose from, Pose out) {
+        chargeFrom(ability, useTicks, useTicks, from, out);
+    }
+
+    /**
+     * The same, with the blend's own clock: {@code blendTicks} since the snapshot of {@code from} was taken. The hand is first drawn a tick
+     * or so into the use (SpearAnim), so its blend starts there, exactly on {@code from}, and is the normal charge at {@code useTicks}
+     * {@link #COMBO_BLEND} ticks later.
+     */
+    public static void chargeFrom(Ability ability, float useTicks, float blendTicks, Pose from, Pose out) {
         Pose normal = new Pose();
         charge(ability, useTicks, normal);
-        blend(out, from, normal, smooth(useTicks / COMBO_BLEND));
+        blend(out, from, normal, smooth(blendTicks / COMBO_BLEND));
     }
 
     // ---- the vein's glow (plan 2 section 5: idle "tip glow in the selected accent, pulse 40 t"; charge "fast vein pulse") ------

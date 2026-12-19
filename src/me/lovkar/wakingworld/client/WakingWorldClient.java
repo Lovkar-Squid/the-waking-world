@@ -105,8 +105,13 @@ public final class WakingWorldClient {
             }
 
             @Override
-            public void spearComboUsed(me.lovkar.wakingworld.titanspear.Ability ability, long now, boolean combo) {
-                me.lovkar.wakingworld.client.spear.SpearComboClient.used(ability, now, combo);
+            public void spearComboUsed(me.lovkar.wakingworld.titanspear.Ability ability, long now) {
+                me.lovkar.wakingworld.client.spear.SpearComboClient.used(ability, now);
+            }
+
+            @Override
+            public void spearComboStarted() {
+                me.lovkar.wakingworld.client.spear.SpearComboClient.started();
             }
 
             @Override

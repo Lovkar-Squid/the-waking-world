@@ -293,6 +293,8 @@ public class TitanSpearItem extends Item implements IItemExtension {
         if (!level.isClientSide) {
             SpearChargeReports.forget(player.getUUID());                          // a new use: a report left over from the last one is void
             if (main) TitanSpears.putUse(player.getUUID(), claimed, TitanSpears.now(((ServerLevel) level).getServer()));
+        } else if (combo) {
+            WakingWorld.hooks.spearComboStarted();                                // plan 3.3: the chime plays when a combo use starts
         }
         player.startUsingItem(hand);
         return InteractionResultHolder.consume(stack);
@@ -545,7 +547,7 @@ public class TitanSpearItem extends Item implements IItemExtension {
         }
         // the beats are the main arm's: an off-hand spear's throw keeps vanilla's look (the main arm may hold anything)
         if (main) {
-            WakingWorld.hooks.spearComboUsed(ability, now, combo);
+            WakingWorld.hooks.spearComboUsed(ability, now);
             WakingWorld.hooks.spearReleased(player, ability);
         }
     }

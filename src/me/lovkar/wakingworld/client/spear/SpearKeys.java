@@ -109,8 +109,9 @@ public final class SpearKeys {
     public static Ability displayed(ItemStack stack) {
         LocalPlayer player = Minecraft.getInstance().player;
         boolean inHand = player != null && stack == player.getMainHandItem();
-        Ability pending = PENDING.wanted();
-        return pending != null && inHand && stack.getItem() instanceof TitanSpearItem ? pending : TitanSpearItem.selected(stack);
+        // the use fires what this shows (round 3 plan 3.3, WheelMath.useAbility): the pending pick of the spear in hand first
+        return inHand && stack.getItem() instanceof TitanSpearItem ? WheelMath.useAbility(PENDING.wanted(), TitanSpearItem.selected(stack))
+                : TitanSpearItem.selected(stack);
     }
 
     /** Ticks left of an ability's cooldown on this stack, by the client's game clock (all dimensions share the overworld's time). */

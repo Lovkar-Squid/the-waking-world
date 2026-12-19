@@ -87,6 +87,10 @@ public final class SpearAnim {
     private static final class ComboFrom {
         final Pose pose = new Pose();
         boolean active;
+        /** The use's ticks (with the partial) when the snapshot was taken: the blend's clock runs from there. */
+        float at;
+        /** The use's whole ticks at the last sample: a smaller count is a new use. */
+        int lastTicks;
     }
 
     private static final Map<Integer, Entry> LIVE = new HashMap<>();
@@ -238,6 +242,8 @@ public final class SpearAnim {
             if (who == null || who.isRemoved() || age > MAX_TICKS || age > SpearPoses.end(e.beat, e.variant, e.hook, e.impact, e.released) + 2) it.remove();
         }
         DRAWN.values().removeIf(d -> tick - d.at > MAX_TICKS);
+        // a use that is over (or a player no longer here) forgets its combo snapshot, even when no frame drew him in between
+        COMBO_FROM.keySet().removeIf(id -> !(mc.level.getEntity(id) instanceof Player p) || !charging(p));
         SWINGS.keySet().removeIf(id -> {
             Entity who = mc.level.getEntity(id);
             return who == null || who.isRemoved();
@@ -329,12 +335,23 @@ public final class SpearAnim {
     private static void sample(Player player, float partial, float swingProcess, Pose out) {
         if (charging(player)) {
             Ability ability = abilityIn(player, InteractionHand.MAIN_HAND, player.getUseItem());
-            float useTicks = player.getTicksUsingItem() + partial;
+            int using = player.getTicksUsingItem();
+            float useTicks = using + partial;
             // a use that begins while a beat still plays (the next ability inside the combo window) charges from the pose the hand shows then,
-            // not from rest: the snapshot is taken on the use's first tick and kept
-            ComboFrom cf = COMBO_FROM.computeIfAbsent(player.getId(), k -> new ComboFrom());
-            if (player.getTicksUsingItem() == 0) cf.active = beat(player.getId(), partial, cf.pose, true);
-            if (cf.active) SpearPoses.chargeFrom(ability, useTicks, cf.pose, out);
+            // not from rest. The snapshot is taken on the first frame the use is drawn and kept: the local player's use begins in the tick's
+            // key handling and his entity tick counts it once before any frame, so that frame is already a tick or so into the use, and the
+            // blend's own clock starts there (the hand does not jump on it)
+            ComboFrom cf = COMBO_FROM.get(player.getId());
+            if (cf == null || using < cf.lastTicks) {
+                if (cf == null) {
+                    cf = new ComboFrom();
+                    COMBO_FROM.put(player.getId(), cf);
+                }
+                cf.active = beat(player.getId(), partial, cf.pose, true);
+                cf.at = useTicks;
+            }
+            cf.lastTicks = using;
+            if (cf.active) SpearPoses.chargeFrom(ability, useTicks, useTicks - cf.at, cf.pose, out);
             else SpearPoses.charge(ability, useTicks, out);
             // remembered for the beat the release starts: it begins on this very pose, so the release does not jump
             Drawn d = DRAWN.computeIfAbsent(player.getId(), k -> new Drawn());

@@ -72,12 +72,18 @@ public final class SpearComboClient {
 
     /**
      * An accepted release of {@code ability} at game time {@code now} (the client's own, after the checks the server makes too): it is the
-     * last use, and opens the next window. When it was itself a combo, the chime and - once per session - the "Combo!" hint.
+     * last use, and opens the next window.
      */
-    public static void used(Ability ability, long now, boolean combo) {
+    public static void used(Ability ability, long now) {
         lastAbility = ability.index();
         lastAt = now;
-        if (!combo) return;
+    }
+
+    /**
+     * A combo use starts (the local player's charge began inside the window, plan 3.3: "combo_chime plays when a combo use starts"): the
+     * chime and - once per session, the first time - the "Combo!" hint.
+     */
+    public static void started() {
         SpearKeys.play(WakingSounds.SPEAR_WHEEL_SELECT.get(), CHIME_PITCH);
         if (!hinted) {
             hinted = true;

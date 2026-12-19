@@ -520,6 +520,7 @@ public final class TitanSpears {
         CEREMONY_RUNNING.clear();
         LAST_SET.clear();
         INTENTS.clear();
+        USES.clear();
         SpearChargeReports.clear();
     }
 

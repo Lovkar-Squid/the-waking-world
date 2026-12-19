@@ -2765,24 +2765,33 @@ public class HeadlessCheck {
             r3Expect(fromFwd >= -0.2F, l.what() + ": the pose the combo starts from points the blade back (" + fromFwd + ")");
             float floor = Math.min(fromFwd, 0.0F) - 0.01F;
             for (me.lovkar.wakingworld.titanspear.Ability target : Ab) {
-                String what = "a " + target + " charge from the " + l.what();
-                SpearPoses.chargeFrom(target, 0.0F, from, a);
-                r3Expect(a.near(from, 1.0E-5F), what + " does not begin exactly on the pose the hand showed:" + poseDiff(from, a));
-                int min = Math.max(4, target.minCharge());
-                for (float u = 0.05F; u <= min + 40.0F; u += 0.05F) {
-                    SpearPoses.chargeFrom(target, u, from, b);
-                    poseJump(a, b, what + " at " + u);
-                    r3Expect(-SpearPoses.bladeDir(b)[2] >= floor, what + ": the blade points back at " + u + " (" + -SpearPoses.bladeDir(b)[2] + ", from " + fromFwd + ")");
-                    a.set(b);
-                    blended++;
+                // the hand is first drawn charging a tick or so into the use (the local player's entity tick counts the use once before any
+                // frame): the snapshot is taken there and the blend's clock starts there, so every start from 0 to 2 ticks is sampled
+                for (float at : new float[] {0.0F, 0.5F, 1.0F, 1.5F, 1.95F}) {
+                    String what = "a " + target + " charge from the " + l.what() + " (snapshot " + at + " ticks in)";
+                    SpearPoses.chargeFrom(target, at, 0.0F, from, a);
+                    r3Expect(a.near(from, 1.0E-5F), what + " does not begin exactly on the pose the hand showed:" + poseDiff(from, a));
+                    int min = Math.max(4, target.minCharge());
+                    for (float s = 0.05F; at + s <= min + 40.0F; s += 0.05F) {
+                        SpearPoses.chargeFrom(target, at + s, s, from, b);
+                        poseJump(a, b, what + " at " + s);
+                        r3Expect(-SpearPoses.bladeDir(b)[2] >= floor, what + ": the blade points back at " + s + " (" + -SpearPoses.bladeDir(b)[2] + ", from " + fromFwd + ")");
+                        a.set(b);
+                        blended++;
+                    }
+                    // by the end of the blend it is the normal charge pose (so the release at 2 ticks starts from the pose the blend reached, and a long one the usual charge)
+                    SpearPoses.chargeFrom(target, at + SpearPoses.COMBO_BLEND, SpearPoses.COMBO_BLEND, from, a);
+                    SpearPoses.charge(target, at + SpearPoses.COMBO_BLEND, b);
+                    r3Expect(a.near(b, 1.0E-4F), what + " is not the normal charge once the blend is over:" + poseDiff(a, b));
                 }
-                // by the end of the blend it is the normal charge pose (so the release at 2 ticks starts from the pose the blend reached, and a long one the usual charge)
-                SpearPoses.chargeFrom(target, SpearPoses.COMBO_BLEND, from, a);
-                SpearPoses.charge(target, SpearPoses.COMBO_BLEND, b);
-                r3Expect(a.near(b, 1.0E-4F), what + " is not the normal charge once the blend is over:" + poseDiff(a, b));
+                // the four-argument form is the blend whose clock is the use's own
+                SpearPoses.chargeFrom(target, 3.0F, from, a);
+                SpearPoses.chargeFrom(target, 3.0F, 3.0F, from, b);
+                r3Expect(a.near(b, 1.0E-6F), "chargeFrom(" + target + ", 3, from) is the blend on the use's own clock");
             }
         }
-        // the animation carries it: a charge on a use that begins during a beat snapshots the live pose (once, on the use's first tick) and blends from it
+        // the animation carries it: a charge on a use that begins during a beat snapshots the live pose (once, on the first frame the use is
+        // drawn, which for the local player is never at 0 ticks) and blends from it on the snapshot's clock; an ended use forgets its snapshot
         String anim, keys, item, hooks;
         try {
             anim = java.nio.file.Files.readString(java.nio.file.Paths.get("src", "me", "lovkar", "wakingworld", "client", "spear", "SpearAnim.java"));
@@ -2792,8 +2801,12 @@ public class HeadlessCheck {
         } catch (java.io.IOException e) {
             throw new IllegalStateException("round 3 (R3c): " + e);
         }
-        r3Expect(anim.contains("SpearPoses.chargeFrom(") && anim.contains("getTicksUsingItem() == 0") && anim.contains("spearUseAbility"),
-                "SpearAnim does not blend a combo's charge from the live pose, or does not charge the ability the screen shows");
+        r3Expect(anim.contains("SpearPoses.chargeFrom(ability, useTicks, useTicks - cf.at, cf.pose, out)") && !anim.contains("getTicksUsingItem() == 0")
+                        && anim.contains("COMBO_FROM.keySet().removeIf(") && anim.contains("spearUseAbility"),
+                "SpearAnim does not blend a combo's charge from the live pose on the snapshot's clock, waits for a 0-tick frame the local player never has,"
+                        + " keeps an ended use's snapshot, or does not charge the ability the screen shows");
+        r3Expect(item.contains("spearComboStarted()") && item.indexOf("spearComboStarted()") < item.indexOf("public void releaseUsing("),
+                "the combo chime does not play when a combo use starts (TitanSpearItem.use)");
         r3Expect(keys.contains("SpearComboClient.windowOpenNow(") && item.contains("spearComboOpen(") && item.contains("sendUseIntent(") && item.contains("spearCut(")
                 && hooks.contains("spearUseAbility") && hooks.contains("SpearKeys.displayed"), "the use intent, the client's combo record or the cut is not wired");
         // the intent goes out of use() before anything that can refuse the use, so the server has it when the use packet comes
