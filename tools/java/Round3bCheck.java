@@ -316,5 +316,43 @@ final class Round3bCheck {
         int[] volley = WheelMath.reach(Ability.VOLLEY, 40.0, 64.0, 60.0, 150.0), rift = WheelMath.reach(Ability.RIFT, 40.0, 64.0, 60.0, 150.0);
         expect(dash[0] == 8 && dash[1] == 40 && chain[0] == 20 && chain[1] == 64 && volley[0] == 20 && volley[1] == 60 && rift[0] == 20 && rift[1] == 150
                 && WheelMath.reach(Ability.SLAM, 40.0, 64.0, 60.0, 150.0) == null, "the wheel's reach lines");
+        footer();
+    }
+
+    /**
+     * The wheel's extra lines stay on the screen and off the ring at the usual GUI sizes (the automatic GUI scale keeps a screen at least 320 x 240):
+     * 1920 x 1080 is 480 x 270, 1366 x 768 is 455 x 256, 1280 x 720, 2560 x 1440 and 3840 x 2160 are 426 x 240, 1440 x 900 is 480 x 300,
+     * 1920 x 1200 is 384 x 240, 1024 x 768 is 341 x 256, a 4:3 window is 320 x 240; at a GUI scale set lower, 1920 x 1080 is 640 x 360, 960 x 540
+     * or itself. Under the ring they started at its middle + 110 whatever the screen: at 480 x 270 the third of four lines was cut at the bottom
+     * edge and the fourth was off it.
+     */
+    private static void footer() {
+        int[][] screens = {{480, 270}, {455, 256}, {426, 240}, {480, 300}, {384, 240}, {341, 256}, {320, 240}, {960, 540}, {640, 360}, {1920, 1080}};
+        int ring = (int) Math.ceil(WheelMath.RING_OUTER) + 8;                       // the rim's 2 and a hovered slice's 6
+        for (int[] s : screens) {
+            int w = s[0], h = s[1], cx = w / 2, cy = h / 2;
+            for (int lines = 1; lines <= 4; lines++) {
+                int[] at = WheelMath.footer(w, h, lines);
+                String where = w + " x " + h + " with " + lines + " lines";
+                int top = at[1], bottom = at[1] + (lines - 1) * WheelMath.FOOTER_LINE + WheelMath.FOOTER_TEXT;
+                expect(top >= 0 && bottom <= h - WheelMath.FOOTER_MARGIN, "the wheel's lines run off the screen at " + where + " (" + top + " to " + bottom + ")");
+                expect(at[2] >= 1 && at[0] - at[2] / 2 >= 0 && at[0] + (at[2] + 1) / 2 <= w, "a wheel line is wider than the screen at " + where);
+                // over the ring or over the hotbar (182 wide) only on a screen with no room for the column right of the ring
+                boolean sideRoom = w - WheelMath.FOOTER_MARGIN - (cx + (int) Math.ceil(WheelMath.RING_OUTER) + WheelMath.FOOTER_GAP) >= WheelMath.FOOTER_SIDE_MIN;
+                int lo = at[0] - at[2] / 2, hi = at[0] + (at[2] + 1) / 2;
+                boolean overRing = top < cy + ring && bottom > cy - ring && lo < cx + ring && hi > cx - ring;
+                boolean overHud = bottom > h - WheelMath.FOOTER_HUD && lo < cx + 91 && hi > cx - 91;
+                expect(!overRing || !sideRoom, "the wheel's lines overlap the ring at " + where + " though there is room beside it");
+                expect(!overHud || !sideRoom, "the wheel's lines run over the hotbar at " + where + " though there is room beside the ring");
+            }
+        }
+        int[] hd = WheelMath.footer(480, 270, 4), low = WheelMath.footer(960, 540, 4), square = WheelMath.footer(320, 240, 4);
+        expect(hd[0] > 240 && low[0] == 480 && low[1] == 270 + 110 && square[0] == 160, "where the wheel's lines go at 480 x 270, 960 x 540 and 320 x 240");
+        try {
+            String screen = java.nio.file.Files.readString(java.nio.file.Paths.get("src", "me", "lovkar", "wakingworld", "client", "spear", "SpearWheelScreen.java"));
+            expect(screen.contains("WheelMath.footer(width, height,") && !screen.contains("RING_OUTER + 14"), "the wheel screen does not place its lines with WheelMath.footer");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("round 3 (R3b): cannot read SpearWheelScreen.java", e);
+        }
     }
 }

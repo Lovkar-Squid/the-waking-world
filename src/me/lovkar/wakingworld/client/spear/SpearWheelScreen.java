@@ -322,30 +322,34 @@ public final class SpearWheelScreen extends Screen {
     }
 
     /**
-     * Under the ring (round 3): how far the shown ability reaches from the minimum charge to full, how many volleys a full charge fires, and
+     * Beside the ring (round 3): how far the shown ability reaches from the minimum charge to full, how many volleys a full charge fires, and
      * the relics bound to this spear, one line each. Nothing for a locked power; the lines of a relic the spear has not got are not there.
+     * {@link WheelMath#footer} places them (under the ring when there is room above the HUD, else right of it) for the most lines any slice of
+     * this spear shows, so they stay put while the cursor moves between slices.
      */
     private void drawFooter(GuiGraphics g, ItemStack stack, SpearPower power, Ability a, float open) {
-        int cx = centreX(), y = centreY() + (int) WheelMath.RING_OUTER + 14;
-        float maxWidth = 190.0F;
+        int relics = stack.getOrDefault(WakingComponents.TITAN_SPEAR_RELICS.get(), 0);
+        boolean voidBound = (relics & TitanSpearLedger.RELIC_VOID) != 0, heartBound = (relics & TitanSpearLedger.RELIC_HEART) != 0;
+        int[] at = WheelMath.footer(width, height, 2 + (voidBound ? 1 : 0) + (heartBound ? 1 : 0));
+        int cx = at[0], y = at[1];
+        float maxWidth = at[2];
         if (power.has(a)) {
             int[] reach = WheelMath.reach(a, WakingConfig.spearDashRangeFull(), WakingConfig.spearChainRangeFull(), WakingConfig.spearVolleyRangeFull(),
                     WakingConfig.spearRiftRangeFull());
             if (reach != null) {
                 fit(g, Component.translatable("gui.wakingworld.spear_wheel.reach", reach[0], reach[1]), cx, y, TEXT, maxWidth, 0.8F, open);
-                y += 10;
+                y += WheelMath.FOOTER_LINE;
             }
             if (a == Ability.VOLLEY) {
                 fit(g, Component.translatable("gui.wakingworld.spear_wheel.volleys", WakingConfig.spearVolleysFull()), cx, y, TEXT, maxWidth, 0.8F, open);
-                y += 10;
+                y += WheelMath.FOOTER_LINE;
             }
         }
-        int relics = stack.getOrDefault(WakingComponents.TITAN_SPEAR_RELICS.get(), 0);
-        if ((relics & TitanSpearLedger.RELIC_VOID) != 0) {
+        if (voidBound) {
             fit(g, Component.translatable("gui.wakingworld.spear_wheel.relic.void"), cx, y, a.accent(), maxWidth, 0.8F, open);
-            y += 10;
+            y += WheelMath.FOOTER_LINE;
         }
-        if ((relics & TitanSpearLedger.RELIC_HEART) != 0) {
+        if (heartBound) {
             fit(g, Component.translatable("gui.wakingworld.spear_wheel.relic.heart", Math.round(WakingConfig.spearHeartCooldownCut() * 100.0),
                     Math.round(WakingConfig.spearLifeSteal() * 100.0)), cx, y, 0xFF8FA3, maxWidth, 0.8F, open);
         }
