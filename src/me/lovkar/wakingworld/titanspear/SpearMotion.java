@@ -329,7 +329,7 @@ public final class SpearMotion {
 
     /** The overcharged Dash has no snap: a small rift stays at the start point, pulling from tick 4 to 39 and bursting at tick 40. */
     public static final int DASH_RIFT_FROM = 4, DASH_RIFT_BURST_TICK = 40;
-    public static final double DASH_RIFT_PULL_RADIUS = 6.0, DASH_RIFT_BURST_RADIUS = 4.5;
+    public static final double DASH_RIFT_PULL_RADIUS = 6.0, DASH_RIFT_BLAST_RADIUS = 4.5;
     public static final float DASH_RIFT_BURST_DAMAGE = 12.0F;
 
     /** The overcharged Chain takes up to this many more targets within {@link #CHAIN_GROUP_RADIUS} blocks of the hook. */

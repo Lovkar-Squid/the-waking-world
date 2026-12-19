@@ -2900,7 +2900,7 @@ public class HeadlessCheck {
                 "12 an overcharged dash's tear holds to tick 40 and shuts there");
         // the overcharged Dash's small rift: pull from tick 4 to 39 within 6, burst at 40 in 4.5: 12 at the centre, 6 at the edge
         r3Expect(me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_FROM == 4 && me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_BURST_TICK == 40
-                && me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_PULL_RADIUS == 6.0 && me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_BURST_RADIUS == 4.5
+                && me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_PULL_RADIUS == 6.0 && me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_BLAST_RADIUS == 4.5
                 && me.lovkar.wakingworld.titanspear.SpearMotion.DASH_RIFT_BURST_DAMAGE == 12.0F, "12 the Dash rift's constants");
         r3Expect(me.lovkar.wakingworld.titanspear.RiftMath.burstDamage(0.0, 12.0, 4.5) == 12.0 && me.lovkar.wakingworld.titanspear.RiftMath.burstDamage(4.5, 12.0, 4.5) == 6.0
                 && me.lovkar.wakingworld.titanspear.RiftMath.burstDamage(9.0, 12.0, 4.5) == 6.0, "12 the Dash rift's burst is 12 at the centre and 6 at the edge");

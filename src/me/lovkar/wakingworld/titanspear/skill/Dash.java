@@ -313,7 +313,7 @@ public final class Dash {
             if (snapped) return;
             snapped = true;
             Vec3 at = plan.start();
-            double radius = SpearMotion.DASH_RIFT_BURST_RADIUS;
+            double radius = SpearMotion.DASH_RIFT_BLAST_RADIUS;
             level.playSound(null, at.x, at.y, at.z, WakingSounds.SPEAR_BURST.get(), SoundSource.PLAYERS, 1.2F, 1.1F);
             level.sendParticles(WakingParticles.ring(Ability.DASH.accent(), 1.6F), at.x, at.y, at.z, 1, 0, 0, 0, 0);
             level.sendParticles(ParticleTypes.FLASH, at.x, at.y, at.z, 1, 0, 0, 0, 0);

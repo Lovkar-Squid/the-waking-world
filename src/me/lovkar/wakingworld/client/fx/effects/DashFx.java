@@ -29,7 +29,7 @@ import java.util.Set;
  *
  * <p>An overcharged dash (the Void Sigil, round 3 plan 3.7; the over bit of the packet's seed) has no snap: its rift stays at the start point
  * for {@link SpearMotion#DASH_RIFT_BURST_TICK} ticks - the tear standing, a small turning disc ({@code rift_small}) on the ground and motes
- * drawn in from the pull's radius - and bursts at the end (a flash, a ring out to {@link SpearMotion#DASH_RIFT_BURST_RADIUS} and sparks).
+ * drawn in from the pull's radius - and bursts at the end (a flash, a ring out to {@link SpearMotion#DASH_RIFT_BLAST_RADIUS} and sparks).
  * The holder's own client predicted the dash itself at the release, so for his own over packet it plays {@link #riftOnly}: only that rift and
  * its burst, not the bolt again. The sounds of the rift and the burst are the server's (it plays them for everyone near).</p>
  */
@@ -155,7 +155,7 @@ public final class DashFx extends Fx {
                 if (k % 2 == 0) SpearFxClient.particle(WakingParticles.voidMote(k % 4 == 0 ? WHITE : TEAL, 0.4F), core.x, core.y, core.z, vx, up * s, vz);
                 else SpearFxClient.particle(WakingParticles.spark(k % 3 == 0 ? LILAC : TEAL, 0.3F), core.x, core.y, core.z, vx * 1.3, up * s * 1.3 + 0.08, vz * 1.3);
             }
-            ElementFx.burst(elements, c, SpearMotion.DASH_RIFT_BURST_RADIUS, seed);
+            ElementFx.burst(elements, c, SpearMotion.DASH_RIFT_BLAST_RADIUS, seed);
         }
     }
 
@@ -270,7 +270,7 @@ public final class DashFx extends Fx {
         int since = age - shut;
         if (since >= 0 && since < RING_GROW + RING_FADE) {
             float k = since + pt;
-            double radius = SpearMotion.DASH_RIFT_BURST_RADIUS * Math.min(1.0, k / RING_GROW);
+            double radius = SpearMotion.DASH_RIFT_BLAST_RADIUS * Math.min(1.0, k / RING_GROW);
             float alpha = k < RING_GROW ? 1.0F : Math.max(0.0F, 1.0F - (k - RING_GROW) / RING_FADE);
             float[] u = SpearFxMath.frameU(Math.min(3, (int) (k / 3.0F)), 4);
             draw.flat(FxRenderer.DECAL, RING, start.x, start.y + 0.05, start.z, radius, Math.toRadians(4.0 * (age + pt)), u[0], 0.0F, u[1], 1.0F, TEAL, alpha);
