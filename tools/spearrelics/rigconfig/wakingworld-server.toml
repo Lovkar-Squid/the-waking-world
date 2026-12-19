@@ -1,0 +1,45 @@
+[features]
+	colossi = true
+	titan = true
+	# no cataclysm may start on its own in the middle of the test
+	cataclysms = false
+[titan]
+	# the defaults (plan 2.11), written out so the probe tests exactly these
+	spear = true
+	spearMaxCopies = 5
+	spearLimitOn = "dedicated"
+	spearPassDown = true
+	spearMinShare = 0.1
+	spearCooldown = 8
+	spearRiftHitsPlayers = false
+	spearDashCooldown = 6
+	spearVolleyCooldown = 7
+	spearChainCooldown = 8
+	spearSlamCooldown = 12
+	spearPvpScale = 0.7
+	# the sigils' defaults (sigil plan 6)
+	sigilsEnabled = true
+	sigilRiteMaxMove = 1.5
+	sigilAltarReach = 6
+	sigilCalmTicks = 100
+	sigilPriceStep = 0.2
+	spearElementPower = 1.0
+	spearElementPvpControlScale = 0.5
+	spearElementStrainScale = 1.0
+	spearDualCooldownSeconds = 2
+	spearElementHoldImmunitySeconds = 4
+	# round 3 (plan 3 section 3.14), at their defaults
+	spearFullChargeTicks = 60
+	spearChargeMoveSpeed = 0.5
+	spearDashRangeFull = 40.0
+	spearChainRangeFull = 64.0
+	spearVolleysFull = 4
+	spearVolleyRangeFull = 60.0
+	spearRiftRangeFull = 150.0
+	spearComboSeconds = 1.5
+	spearOverchargeTicks = 20
+	spearOverchargeCooldownScale = 1.5
+	spearHeartCooldownCut = 0.25
+	spearLifeSteal = 0.1
+	spearLifeStealCap = 0.0
+	spearRelics = true

@@ -303,10 +303,11 @@ public final class SigilSessions {
 
     /**
      * {@code RelicBegin} (round 3 plan 3.7): the holder asks to bind relic {@code relic} (0 the Void Sigil, 1 the Heart of the End) with the
-     * same rite, the same guards and the same answers as {@link #begin}; a relic he does not carry is {@code no_relic}.
+     * same rite, the same guards and the same answers as {@link #begin}; a relic he does not carry is {@code no_relic}. Returns the refusal
+     * key, {@link #BAD}, or null (the rite started).
      */
-    public static void beginRelic(ServerPlayer p, int relic) {
-        answered(p, tryBeginRelic(p, relic));
+    public static String beginRelic(ServerPlayer p, int relic) {
+        return answered(p, tryBeginRelic(p, relic));
     }
 
     /** A Begin's answer: a refusal that leaves the session as it was sends {@code SigilState(open)} again, so the screen comes back. */
