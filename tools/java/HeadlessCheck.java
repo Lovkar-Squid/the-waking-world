@@ -2702,7 +2702,16 @@ public class HeadlessCheck {
     private static void round3f() {
     }
 
-    /** R3g fills this. */
+    /** R3g: case 18, the charge move speed (plan 3.4). */
     private static void round3g() {
+        final float[] speeds = {0.2F, 0.5F, 1.0F};
+        final float[] scales = {1.0F, 2.5F, 5.0F};
+        final float[] nets = {0.2F, 0.5F, 1.0F};
+        for (int i = 0; i < speeds.length; i++) {
+            final float scale = me.lovkar.wakingworld.titanspear.SpearCharge.moveScale(speeds[i]);
+            final float net = 1.0F * scale * 0.2F;          // impulse 1, the charge scaler, then vanilla's x0.2 for using an item
+            r3Expect(scale == scales[i] && Math.abs(net - nets[i]) < 1.0E-6F, "18 charge move: speed " + speeds[i] + " scales by " + scale + ", net " + net);
+        }
+        System.out.println("round 3: charge move OK");
     }
 }

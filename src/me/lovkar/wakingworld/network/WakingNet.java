@@ -547,9 +547,13 @@ public final class WakingNet {
         me.lovkar.wakingworld.titanspear.TitanSpears.putIntent(player.getUUID(), ability, combo, me.lovkar.wakingworld.titanspear.TitanSpears.now(player.server));
     }
 
-    /** Server: a cancelled charge. Only logged until the cancel chunk (R3g) fills it. */
+    /**
+     * Server: a cancelled charge (plan 3 section 3.4). A player using a Titan spear stops using it, so a release packet that follows finds
+     * no use and does nothing: no throw, no cooldown, no lock. His report goes with it, whether he was using a spear or not.
+     */
     public static void chargeCancel(ServerPlayer player) {
-        WakingWorld.LOGGER.debug("spear charge cancel from {} (not handled yet)", player.getScoreboardName());
+        me.lovkar.wakingworld.titanspear.SpearChargeReports.forget(player.getUUID());
+        if (player.isUsingItem() && player.getUseItem().getItem() instanceof me.lovkar.wakingworld.item.TitanSpearItem) player.stopUsingItem();
     }
 
     /** Server: a relic binding asked for. Only checked (0-1) and logged until the relic chunk (R3d) fills it. */
