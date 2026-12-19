@@ -97,6 +97,11 @@ public final class SpearMotionClient {
     // the sag (anti-cheat): vanilla's floating counter, and how many ticks of fall protection tail are left after a mode ended
     private static int floatCount;
     private static int tail;
+    /**
+     * The player's y at the previous tick's start. The tick handler runs in PlayerTickEvent.Pre, after the level has set {@code yo} to the
+     * current y, so {@code getY() - yo} is always 0 there: the last move is measured against this instead.
+     */
+    private static double lastY = Double.NaN;
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(SpearMotionClient::onPlayerTick);
@@ -285,6 +290,7 @@ public final class SpearMotionClient {
             grappleFovTick = -1;
             tail = 0;
             floatCount = 0;
+            lastY = Double.NaN;
         }
         if (fov && ++fovTick > FOV_TICKS) fov = false;
         if (grappleFovTick >= 0) grappleFovTick++;
@@ -359,7 +365,10 @@ public final class SpearMotionClient {
         else if (mode == Mode.NONE && tail > 0) tail--;
         boolean active = mode != Mode.NONE || tail > 0;
         Vec3 v = me.getDeltaMovement();
-        SpearMotion.Sag next = SpearMotion.sagCounter(floatCount, airborne, me.getY() - me.yo, v.y, active);
+        // the move the last tick made (vanilla's dy of the packet it sent); none is known on the first tick of a player
+        double dy = Double.isNaN(lastY) ? 0.0 : me.getY() - lastY;
+        lastY = me.getY();
+        SpearMotion.Sag next = SpearMotion.sagCounter(floatCount, airborne, dy, v.y, active);
         floatCount = next.count();
         if (next.sag()) me.setDeltaMovement(v.x, SpearMotion.SAG_VELOCITY, v.z);     // its own move is below -0.03125: vanilla's counter resets
     }
