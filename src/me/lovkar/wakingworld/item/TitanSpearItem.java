@@ -368,11 +368,12 @@ public class TitanSpearItem extends Item implements IItemExtension {
     }
 
     /**
-     * The cooldown of a use (round 3 plan section 2, {@link SpearCooldowns}): the config's, the dual surcharge for two elements, and a
-     * chain's miss at most 2 seconds. Overcharge (R3e) and the Heart (R3d) are not wired yet.
+     * The cooldown of a use (round 3 plan section 2, {@link SpearCooldowns}): the config's, the dual surcharge for two elements, the
+     * Heart of the End's cut when it is bound and on ({@code cast.heart()}, plan 3.7), and a chain's miss at most 2 seconds. Overcharge
+     * (R3e) is not wired yet.
      */
     private static int cooldown(Ability ability, ElementHooks.Cast cast, boolean miss) {
-        return SpearCooldowns.total(ability, cast.mask(), false, false, miss);
+        return SpearCooldowns.total(ability, cast.mask(), false, cast.heart(), miss);
     }
 
     /** Writes the ability's cooldown and the global lock onto the stack that fired it. */

@@ -60,6 +60,8 @@ public final class ElementHooks {
         private final ServerPlayer holder;
         private final Ability ability;
         private final int mask;
+        /** The relics of the copy it was cast with (round 3 plan 3.7): bit 0 the Void Sigil, bit 1 the Heart of the End. */
+        private final int relics;
         private final boolean enabled;
         private final double power;
         private final double strainScale;
@@ -74,9 +76,10 @@ public final class ElementHooks {
         private final List<Integer> statusIds = new ArrayList<>();
         private final List<Integer> statusTicks = new ArrayList<>();
 
-        private Cast(ServerPlayer holder, Ability ability, int mask) {
+        private Cast(ServerPlayer holder, Ability ability, int mask, int relics) {
             this.holder = holder;
             this.ability = ability;
+            this.relics = relics & TitanSpearLedger.RELIC_MASK;
             this.enabled = WakingConfig.sigilsEnabled() && WakingConfig.spearElementPower() > 0.0;
             this.mask = WakingConfig.sigilsEnabled() ? mask & 0x3F : 0;
             this.power = WakingConfig.spearElementPower();
@@ -90,6 +93,16 @@ public final class ElementHooks {
 
         public Ability ability() {
             return ability;
+        }
+
+        /** The relics of the copy this use was cast with (whatever {@code spearRelics} says: {@link #heart} applies the switch). */
+        public int relics() {
+            return relics;
+        }
+
+        /** Whether the Heart of the End works for this use: bound to the copy and {@code spearRelics} on (its shorter cooldown). */
+        public boolean heart() {
+            return TitanSpears.heartOn(relics);
         }
 
         public ServerPlayer holder() {
@@ -172,22 +185,30 @@ public final class ElementHooks {
 
     /**
      * Reads once, when an ability starts, which elements it carries: the mask of the elements assigned to it in the ledger copy behind
-     * {@code used} (0 when there is no copy or the switch is off). The use also ends the holder's sigil session and starts his restlessness.
+     * {@code used} (0 when there is no copy or the switch is off), and the relics of that copy (round 3), which it notes for the holder's
+     * life steal ({@link SpearSkills#noteCast}). The use also ends the holder's sigil session and starts his restlessness.
      */
     public static Cast resolve(ServerPlayer holder, ItemStack used, Ability ability) {
         SigilSessions.noteUse(holder);
-        int mask = 0;
-        if (WakingConfig.sigilsEnabled() && used != null && !used.isEmpty()) {
+        int mask = 0, relics = 0;
+        if (used != null && !used.isEmpty()) {
             TitanSpearLedger.Copy copy = TitanSpears.bound(used, holder.server);
-            if (copy != null) mask = copy.sigils().maskOn(ability.index()) & copy.sigSocketed();
+            if (copy != null) {
+                if (WakingConfig.sigilsEnabled()) mask = copy.sigils().maskOn(ability.index()) & copy.sigSocketed();
+                relics = copy.relics();
+            }
         }
-        return new Cast(holder, ability, mask);
+        SpearSkills.noteCast(holder, relics);
+        return new Cast(holder, ability, mask, relics);
     }
 
-    /** A cast again for a thrown spear that was saved and loaded (its caps start afresh); null when its thrower is not here. */
+    /**
+     * A cast again for a thrown spear that was saved and loaded (its caps start afresh); null when its thrower is not here. It knows no
+     * relics: the spear's own blows read them from the entity, its element splashes then steal no life.
+     */
     public static Cast rebuild(Entity owner, Ability ability, int mask) {
         if (!(owner instanceof ServerPlayer holder) || holder.isRemoved() || holder.hasDisconnected()) return null;
-        return new Cast(holder, ability, mask);
+        return new Cast(holder, ability, mask, 0);
     }
 
     /** The cooldown of an ability with the elements of {@code mask}: the config's, and the dual surcharge for two. */
@@ -403,6 +424,7 @@ public final class ElementHooks {
         }
         candidates.sort(Comparator.comparingDouble(l -> l.distanceToSqr(source)));
         DamageSource src = SpearSkills.source(level, SpearDamage.SPEAR_ELEMENT, cast.holder);
+        if (cast.relics != 0) SpearSkills.noteCast(cast.holder, cast.relics);   // a splash long after the cast still knows its relics
         int done = 0;
         for (LivingEntity l : candidates) {
             if (done >= count || cast.splashes >= cap) break;
@@ -425,6 +447,7 @@ public final class ElementHooks {
         if (cast == null || !cast.live() || !cast.has(Element.SEA)) return 0;
         AABB area = new AABB(at, at).inflate(radius + 2.5);
         DamageSource src = SpearSkills.source(level, SpearDamage.SPEAR_ELEMENT, cast.holder);
+        if (cast.relics != 0) SpearSkills.noteCast(cast.holder, cast.relics);
         int hurt = 0;
         for (LivingEntity l : level.getEntitiesOfClass(LivingEntity.class, area)) {
             if (l == cast.holder || SpearTargets.roleOf(l, cast.holder) != Role.PULL) continue;
