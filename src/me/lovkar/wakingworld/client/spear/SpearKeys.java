@@ -160,8 +160,10 @@ public final class SpearKeys {
             return;
         }
         if (player.isUsingItem() && player.getUseItem().getItem() instanceof TitanSpearItem) {
-            // charging: a V press cancels the charge, and a V that stays down opens nothing (no wheel, no tap on its release)
+            // charging: a V press cancels the charge, and a V that stays down opens nothing (no wheel, no tap on its release);
+            // the "next" key keeps its round-2 path (pick refuses while using, with the busy line)
             if (clicked) cancelCharge(mc, player);
+            else if (nextClicked) cycle(player, stack, 1);
             held = 0;
             if (down) swallow = true;
             return;
