@@ -5,8 +5,9 @@ painted from code with numpy + Pillow (no randomness at all, so two runs are byt
 
 (-P, not -I: Pillow and numpy live in the user site-packages.) Writes gui/spear/relic_glyphs.png under
 resources/assets/wakingworld/textures/ after asserting it, and always the review sheet tools/out/relic_fx_sheet.png (the strip at 1x and 8x,
-and the two relic sockets over the screen's own socket frames, tinted as the client tints them). --shots DIR also writes that sheet there,
-with the date in its name. Edit this script, not the PNG (BUILDING.md); the glyphs stay `draft` until the owner's look review.
+and the two relic sockets over the screen's own socket frames, tinted as the client tints them) and tools/out/relic_fx_stage.png (the
+altar screen's stage mocked from the textures with both relic sockets in place). --shots DIR also writes both there, with the date in
+their names. Edit this script, not the PNG (BUILDING.md); the glyphs stay `draft` until the owner's look review.
 
 relic_glyphs, 48x24: six 16x12 cells. Rows: the Void Sigil (top), the Heart of the End (bottom). Columns: empty (the outline only, dark, at 35 %
 alpha: the relic is not carried), filled (the whole glyph in the relic's 8-step ramp with its core: bound), carried (the outline lit, the inside
@@ -287,6 +288,43 @@ def review_sheet(out):
     return bg
 
 
+def stage_mock(out):
+    """The altar screen's stage drawn from the textures as SigilScreen lays it out (frame, plinth, the six element sockets on their hexagon,
+    the two relic sockets in the stage's top corners: the Void Sigil bound, the Heart carried), at 3x. Not a game capture: no spear, no
+    text, no animation."""
+    sig = os.path.join(TEX, "gui", "sigil")
+    need = ("frame.png", "spear_plinth.png", "socket.png")
+    if not all(os.path.exists(os.path.join(sig, n)) for n in need):
+        return None
+    frame = Image.open(os.path.join(sig, "frame.png")).convert("RGBA")
+    plinth = Image.open(os.path.join(sig, "spear_plinth.png")).convert("RGBA")
+    cells = _socket_cells()
+    strip = out["gui/spear/relic_glyphs"]
+    w, h = 150, 180                                                   # the stage's corner of the 352x224 panel
+    bg = Image.new("RGB", (w, h), (11, 6, 18))
+    bg.paste(frame.crop((0, 0, w, h)), (0, 0), frame.crop((0, 0, w, h)))
+    cx, cy, rad, size = 72, 92, 52, 24
+    bg.paste(plinth, (cx - 32, cy - 32), plinth)
+    for e in range(6):
+        a = math.radians(30 + 60 * e)
+        x = int(round(cx + rad * math.cos(a))) - size // 2
+        y = int(round(cy + rad * math.sin(a))) - size // 2
+        bg.paste(cells[0], (x, y), cells[0])
+    for relic, (sx, frame_cell, glyph_col) in (("void", (26, 2, 1)), ("heart", (118, 1, 2))):
+        x, y = sx - size // 2, 26 - size // 2
+        bg.paste(cells[0], (x, y), cells[0])
+        _add(bg, _tint(cells[frame_cell], COLOURS[relic], 0.8), x, y)
+        r = RELICS.index(relic)
+        glyph = strip.crop((glyph_col * CELL_W, r * CELL_H, (glyph_col + 1) * CELL_W, (r + 1) * CELL_H))
+        bg.paste(glyph, (x + (size - CELL_W) // 2, y + (size - CELL_H) // 2), glyph)
+    big = bg.resize((w * 3, h * 3), Image.NEAREST)
+    sheet = Image.new("RGB", (w * 3 + 20, h * 3 + 34), (24, 20, 32))
+    d = ImageDraw.Draw(sheet)
+    d.text((10, 6), "Sigil Altar stage mock from the textures, 3x: Void Sigil bound (left), Heart of the End carried (right)", fill=(230, 212, 255))
+    sheet.paste(big, (10, 24))
+    return sheet
+
+
 def ascii_art(out):
     a = np.asarray(out["gui/spear/relic_glyphs"])
     lines = []
@@ -329,10 +367,15 @@ def main(argv):
             path = os.path.join(args.out, name + ".png")
             os.makedirs(os.path.dirname(path), exist_ok=True)
             im.save(path, optimize=True)
+    mock = stage_mock(out)
+    if mock is not None:
+        mock.save(os.path.join(PREVIEW, "relic_fx_stage.png"), optimize=True)
     if args.shots:
         os.makedirs(args.shots, exist_ok=True)
         stamp = ("-" + args.date) if args.date else ""
         sheet.save(os.path.join(args.shots, "relic-glyphs%s.png" % stamp), optimize=True)
+        if mock is not None:
+            mock.save(os.path.join(args.shots, "relic-sockets-stage%s.png" % stamp), optimize=True)
     print("ok: %d texture, sha256 %s; sheet tools/out/relic_fx_sheet.png%s"
           % (len(out), digest(out)[:12], "" if not args.no_write else " (not written)"))
     return 0
