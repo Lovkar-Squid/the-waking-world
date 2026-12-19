@@ -213,7 +213,7 @@ final class Round3dCheck {
         expect(altars.contains("case \"no_relic\" -> Component.translatable(\"chat.wakingworld.sigil.no_relic\", args)")
                 && altars.contains("case \"no_relic\" -> \"chat.wakingworld.sigil.no_relic\""), "the altar says no_relic with chat.wakingworld.sigil.no_relic");
         String sessions = src("titanspear", "sigil", "SigilSessions.java");
-        expect(sessions.contains("static String tryBeginRelic(") && sessions.contains("public static void beginRelic(")
+        expect(sessions.contains("static String tryBeginRelic(") && sessions.contains("public static String beginRelic(")
                 && sessions.contains("TitanSpears.bindRelic(server, copy, relic, p)"), "the sessions begin and commit relic rites");
         expect(!Pattern.compile("Element\\.byIndex\\((?:6|7|SigilRite\\.FIRST_RELIC)").matcher(sessions).find(), "no relic is read as an element");
         String spears = src("titanspear", "TitanSpears.java");
