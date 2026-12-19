@@ -76,6 +76,19 @@ public final class WheelMath {
     }
 
     /**
+     * Whether the wheel key's press is taken as a tap by a use that begins now (round 3, R3c's "V and right-click pressed together"): a tap is
+     * normally taken on the key's release, which comes after a click made with it, so the use would fire the old ability. A press seen in the
+     * use's own tick and not yet handled ({@code clicked}), or one still down that has counted towards a hold but not reached it ({@code down},
+     * {@code held} ticks), is the tap now, and the use fires the next ability. A press that was swallowed (it opened the wheel, or it went down
+     * while a charge ran) never is, nor one that went down while a screen was open (it has not counted yet). A press once the charge runs is
+     * the charge's cancel (plan 3.4), not this.
+     */
+    public static boolean tapAtUse(boolean clicked, boolean down, int held, boolean swallow) {
+        if (swallow) return false;
+        return clicked || (down && held > 0 && isTap(held));
+    }
+
+    /**
      * The next ({@code direction} above 0) or the previous (below 0) unlocked ability after {@code from} in wheel order,
      * wrapping round; {@code from} itself when it is the only one unlocked, or none is.
      */

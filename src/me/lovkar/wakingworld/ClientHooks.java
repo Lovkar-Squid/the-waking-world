@@ -86,6 +86,14 @@ public interface ClientHooks {
     }
 
     /**
+     * A main-hand use of the spear begins on the local client, before it asks {@link #spearUseAbility} what it fires: a wheel-key press made
+     * with the click or just before it, whose tap would otherwise only be taken on the key's release, is taken now, so the use fires the
+     * next ability (R3c's "V and right-click pressed together"). Real work: client/spear/SpearKeys.beforeUse.
+     */
+    default void spearUseBegins(ItemStack stack) {
+    }
+
+    /**
      * Whether a use of {@code ability} that began at game time {@code start} is inside the combo window the local player's own last release
      * opened (round 3 plan 3.3): the client decides, the server checks. Real work: client/spear/SpearComboClient.
      */

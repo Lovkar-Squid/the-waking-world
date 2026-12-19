@@ -278,6 +278,8 @@ public class TitanSpearItem extends Item implements IItemExtension {
             combo = claimed && WakingConfig.spearComboSeconds() > 0.0
                     && stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).comboWindow(fired, now, SpearReady.COMBO_GRACE);
         } else if (level.isClientSide && main) {
+            // V pressed with this click or just before it picks for this very use (its tap would otherwise wait for V's release)
+            WakingWorld.hooks.spearUseBegins(stack);
             Ability fired = abilityIn(level, hand, stack);
             combo = WakingWorld.hooks.spearComboOpen(fired, level.getGameTime());
             WakingNet.sendUseIntent(fired.index(), combo);

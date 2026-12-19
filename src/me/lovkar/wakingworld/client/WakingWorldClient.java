@@ -100,6 +100,11 @@ public final class WakingWorldClient {
             }
 
             @Override
+            public void spearUseBegins(net.minecraft.world.item.ItemStack stack) {
+                me.lovkar.wakingworld.client.spear.SpearKeys.beforeUse(stack);
+            }
+
+            @Override
             public boolean spearComboOpen(me.lovkar.wakingworld.titanspear.Ability ability, long start) {
                 return me.lovkar.wakingworld.client.spear.SpearComboClient.open(ability, start);
             }

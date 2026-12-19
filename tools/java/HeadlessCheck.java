@@ -2743,6 +2743,17 @@ public class HeadlessCheck {
         pending.pick(dash, slam, 100);
         pending.pick(chain, slam, 101);
         r3Expect(me.lovkar.wakingworld.titanspear.WheelMath.useAbility(pending.wanted(), slam) == chain, "after two quick picks the second is what the use fires");
+        // "V and right-click pressed together": a V press made with the click (same tick) or just before it (still down, not yet a hold) is the
+        // tap of that very use, so the use fires the next ability; a swallowed press, a hold, no press, or one that has not counted yet is not
+        r3Expect(me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(true, true, 0, false), "V pressed in the click's own tick is the use's tap");
+        r3Expect(me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, true, 1, false) && me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, true, 4, false),
+                "V pressed a tick or more before the click and still down (not yet a hold) is the use's tap");
+        r3Expect(me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(true, false, 0, false), "V pressed and let go between two ticks, with the click, is the use's tap");
+        r3Expect(!me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, true, 0, true) && !me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(true, true, 2, true),
+                "a swallowed V (it opened the wheel, or went down during a charge) is never a tap");
+        r3Expect(!me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, false, 0, false) && !me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, true, 0, false)
+                && !me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, true, me.lovkar.wakingworld.titanspear.WheelMath.HOLD_TICKS, false),
+                "no V, a V that has not counted yet (pressed in a screen) or a hold is not a tap");
 
         // case 14, the combo part: the charge blends from the pose the hand shows when the use begins, with no snap and the blade never back
         r3Expect(SpearPoses.COMBO_BLEND == 6, "COMBO_BLEND is 6 ticks");
@@ -2812,6 +2823,11 @@ public class HeadlessCheck {
         // the intent goes out of use() before anything that can refuse the use, so the server has it when the use packet comes
         int use = item.indexOf("public InteractionResultHolder<ItemStack> use("), intent = item.indexOf("sendUseIntent(", use), refused = item.indexOf("refusal(level, player, stack, ability, combo)", use);
         r3Expect(use > 0 && intent > use && refused > intent, "TitanSpearItem.use does not send the intent before its own refusal check");
+        // V with the click: the client's use takes a pending V press as its tap before it asks what it fires (and so before the intent goes out)
+        int begins = item.indexOf("WakingWorld.hooks.spearUseBegins(stack)", use), fires = item.indexOf("Ability fired = abilityIn(level, hand, stack)", begins);
+        r3Expect(begins > use && fires > begins && fires < intent && hooks.contains("SpearKeys.beforeUse(stack)")
+                        && keys.contains("WheelMath.tapAtUse(clicked, down, held, swallow)") && keys.indexOf("public static void beforeUse(") > 0 && keys.indexOf("WHEEL.consumeClick()", keys.indexOf("public static void beforeUse(")) > 0,
+                "a V pressed with the click is not taken as that use's pick before the client's use decides what it fires");
         System.out.println("round 3 (R3c): the combo window, the client's record, the use intent and " + blended + " combo-blend samples (" + lives.size() + " live poses x 5 abilities) OK");
     }
 
