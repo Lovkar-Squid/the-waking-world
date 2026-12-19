@@ -304,6 +304,8 @@ public final class SpearFxClient {
                     Vec3 p = at(i, tj);
                     float alpha = (1.0F - j / (float) (trail + 1)) * (tj > FLIGHT - 2 ? (FLIGHT - tj) / 2.0F : 1.0F);
                     draw.billboard(FxRenderer.ADDITIVE, GLOW, p.x, p.y, p.z, size * (1.0 - 0.2 * j), 0.0F, 0.0F, 0.0F, 1.0F, 1.0F, LILAC, alpha);
+                    // the head's white core: the brief's lilac and white
+                    if (j == 0) draw.billboard(FxRenderer.ADDITIVE, GLOW, p.x, p.y, p.z, size * 0.45, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F, WHITE, alpha);
                 }
             }
         }

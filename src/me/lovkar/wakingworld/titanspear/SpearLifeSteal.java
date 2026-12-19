@@ -180,9 +180,9 @@ public final class SpearLifeSteal {
 
     /** The last listener of {@code LivingDamageEvent.Pre}: a spear blow of a holder whose Heart works notes what the target had. */
     public static void pre(LivingEntity target, DamageSource src) {
-        if (target == null || src == null || target.level().isClientSide() || !WakingConfig.spearRelics() || !(WakingConfig.spearLifeSteal() > 0.0)) {
-            return;
-        }
+        if (target == null || src == null || target.level().isClientSide()) return;
+        if (!PRE.isEmpty()) PRE.remove(target.getId());                            // a note never outlives its own blow into another one
+        if (!WakingConfig.spearRelics() || !(WakingConfig.spearLifeSteal() > 0.0)) return;
         ServerPlayer holder = holderOf(src);
         if (holder == null || target == holder || SpearTargets.spared(target, holder)) return;
         PRE.put(target.getId(), new Before(holder.getUUID(), target.getHealth() + target.getAbsorptionAmount()));
