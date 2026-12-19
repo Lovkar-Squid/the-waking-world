@@ -21,6 +21,8 @@ public final class SpearFxMath {
     public static final int DASH_OPEN_TICKS = 4;
     /** The bolt's segments (9 points), the most its middle points stray sideways, and the ticks one shape is held. */
     public static final int BOLT_SEGMENTS = 8;
+    /** The most segments a bolt has: a charged dash's long one has about a segment a block up to this many (the ribbon draws at most 32 points). */
+    public static final int BOLT_SEGMENTS_MAX = 24;
     public static final double BOLT_JITTER = 0.25;
     public static final int BOLT_STEP = 2;
     /** The burst's screen ripple: how long it runs, how far it gets (in screen heights) and how hard it pushes at first. */
@@ -91,12 +93,25 @@ public final class SpearFxMath {
      * two different seeds for the two sideways axes.
      */
     public static double boltOffset(long seed, int age, int i) {
-        if (i <= 0 || i >= BOLT_SEGMENTS) return 0.0;
+        return boltOffset(seed, age, i, BOLT_SEGMENTS);
+    }
+
+    /** {@link #boltOffset(long, int, int)} of a bolt with {@code segments} segments (a long bolt has more, see {@link #boltSegments}). */
+    public static double boltOffset(long seed, int age, int i, int segments) {
+        if (i <= 0 || i >= segments) return 0.0;
         long step = Math.floorDiv(age, BOLT_STEP);
         long h = mix(mix(seed ^ 0x9E3779B97F4A7C15L) + step * 0xC2B2AE3D27D4EB4FL + i);
         double unit = ((h >>> 11) * 0x1.0p-53) * 2.0 - 1.0;              // -1..1
-        double taper = Math.sin(Math.PI * i / BOLT_SEGMENTS);              // calmer near the ends
+        double taper = Math.sin(Math.PI * i / segments);                  // calmer near the ends
         return unit * BOLT_JITTER * taper;
+    }
+
+    /**
+     * The segments of a bolt {@code length} blocks long: {@link #BOLT_SEGMENTS} up to that many blocks, then about one a block up to
+     * {@link #BOLT_SEGMENTS_MAX}, so that a 40-block charged dash jags as finely as an 8-block one rather than in 5-block strokes.
+     */
+    public static int boltSegments(double length) {
+        return Math.max(BOLT_SEGMENTS, Math.min(BOLT_SEGMENTS_MAX, (int) Math.ceil(length)));
     }
 
     /** The ripple's radius, in screen heights, {@code age} ticks after the burst: growing to {@link #RIPPLE_RADIUS} at the end. */

@@ -138,8 +138,13 @@ Nobody has seen them in the game yet; the in-game look check is the orchestrator
 | `item/titan_spear_inlay` | 8x8 | the grey chip the six inlays of the held spear model are made of (tint indices 2-7, dim when the element is not bound) | draft |
 | `gui/spear/relic_glyphs` | 48x24 | six 16x12 cells: Void and Heart rows x empty, filled, carried columns (round 3 R3d, `tools/textures/relic_fx.py`: the Void Sigil a slit eye in #7A3CFF, the Heart of the End a faceted heart in #F0DCFF with a near-white core) | draft |
 | `fx/spear/rift_small` (+ `_smooth`) | 32x32 | the overcharged Void Dash's rift, a smaller twin of the Rift Throw's turning disc: three spiral arms round a dark hollow and a lit rim, drawn flat at the dash's start for 40 ticks by `DashFx` (round 3 R3e, `tools/textures/relic_fx.py`, deterministic) | draft |
+| `gui/spear/charge_ring` | 500x20 | the HUD charge ring: 25 frames of 20x20 (0-24 of 24 segments lit), a ring of radius 8-9.5 round the crosshair, three pips baked in (at 1/3, 2/3 and full, dim until reached); greyscale, tinted by the client with the ability's colour; axis-aligned frames, never rotated (round 3 R3f, `tools/textures/relic_fx.py`) | draft |
+| `gui/spear/charge_ring_over` | 364x26 | the overcharge ring (Void Sigil): 14 frames of 26x26, 0-12 of 12 segments lit on a ring of radius 11-12.6, then a "ready" frame (every segment lit, a thin second ring inside); tinted violet, white-violet when ready (R3f) | draft |
+| `fx/spear/soul_wisp` (+ `_smooth`) | 16x64 | the head of a life-steal wisp: 4 frames of 16x16, a lilac orb with a white core and a violet rim, its edge wobbling frame to frame; additive (R3f) | draft |
+| `fx/spear/soul_kill` (+ `_smooth`) | 16x64 | a kill's wisp head: the same, larger, with a pale face-like smear (an oval) and two dark pixels for eyes (the void colour, opaque: drawn once blended so they are dark and once additive for the glow) (R3f) | draft |
+| `fx/spear/soul_ribbon` | 32x8 | the wisp's tail: a bright lilac line along the middle, a violet haze either side, thin streaks; tiles in U (R3f) | draft |
 
-Reused from round 2: `flash`, `glow_soft`, `column`, `shock_ring`, `vignette_void`, `lock` and the five ability icons.
+Reused from round 2: `flash`, `glow_soft`, `column`, `shock_ring`, `vignette_void`, `lock` and the five ability icons. The chain group, the ring volley and the big slam of round 3 reuse round-2 textures at other scales.
 
 ### Element rims on round 2's violet cores (W11R)
 
@@ -198,3 +203,45 @@ they are unreviewed. Credits: **ElevenLabs sound effects, made for this mod**, f
 - Leading silence over 20 ms is trimmed as in round 2 (the sources were already cut to 5 ms; `sigil_call` lost 141 ms more of the sub -50 dB lead-in).
 - `python -I tools/sfx/titan_spear.py --check` verifies that the OGGs, `sounds.json`, `en_us.json` subtitles and `WakingSounds` agree, now for 43 ids.
 
+### Round 3 sounds (R3f)
+
+Twelve ids, `item.titan_spear.<id>` in `sounds.json`, converted by `python -I tools/sfx/titan_spear.py --round3 <folder with the sources>` from
+ElevenLabs sound effects made for this mod on the owner's plan (model `eleven_text_to_sound_v3`, prompt influence 0.5, one chosen take per id;
+99 credits in all, 18 Dec 2026). **Credits: ElevenLabs sound effects, made for this mod**, for all twelve. Nobody on the build side can listen:
+they were chosen by measurement alone (loudness, true peak, lead silence, the loops' seams) and are **unreviewed and draft**. The ids never
+change, so a better take can replace a file with no code change.
+
+| Id | Length | Take | Source level | Notes |
+|---|---|---|---|---|
+| `charge_hum` | 2.000 s loop | `charge_hum-6` (second prompt) | -17.0 LUFS | the take swells and falls by about 20 dB once per 2 s, which in a loop is a pulse, not a hum: flattened (below) |
+| `charge_stage` | 0.48 s | `charge_stage-1` | -26.3 | quiet; a rising glassy chime by prompt |
+| `charge_full` | 0.80 s | `charge_full-2` | -28.8 | weak (quiet); the "struck bell" wording was quieter still |
+| `overcharge_hum` | 2.000 s loop | `overcharge_hum-3` | -19.1 | steady (6 dB range), no seam click |
+| `overcharge_ready` | 0.945 s | `overcharge_ready-2`, 60 ms lead trimmed | -26.1 | a snap, then a swell, by prompt |
+| `overcharge_release` | 1.48 s | `overcharge_release-3` | -21.9 | a boom with a crackle by prompt |
+| `soul_steal` | 1.20 s | `soul_steal-1` | -20.0 | whether it holds a voice-like sound is unchecked: the prompt asked for none |
+| `soul_take` | 0.60 s | `soul_take-3` | -33.4 | weak (very quiet, 14 dB of peak headroom) |
+| `heart_bind` | 2.815 s | `heart_bind-1`, 185 ms lead trimmed | -21.3 | starts as a very quiet swell, the first hit comes later |
+| `void_bind` | 2.742 s | `void_bind-2`, 258 ms lead trimmed | -23.5 | rising pitch and a clean seal by prompt |
+| `combo_chime` | 0.48 s | `combo_chime-2` | -22.5 | whether it is two ticks is unchecked |
+| `combo_cut` | 0.48 s | `combo_cut-5` (second prompt) | -14.3 | at -1.5 dBTP: only ever attenuated |
+
+- **Level.** Converted like the sigil sounds: each OGG is levelled by loudness to **-17 LUFS** with a limiter at -1.4 dBFS (never more than 8 dB off
+  the loudest sample, the mildest of four compressors where a transient take needs it), and the encoded file is measured and corrected until its
+  true peak is at or below -1.0 dBTP. Two differ on purpose: `soul_take` is levelled to -20 (a gentle shimmer with little headroom is not squeezed
+  up to -17), and `combo_cut`, already at the peak limit, is brought down. `overcharge_ready` only reached -23 (its snap is a peak, the swell
+  under it quiet; the medium compressor was the best of the four). Result, integrated LUFS / true peak dBTP: `charge_hum` -16.9 / -10.4,
+  `charge_stage` -17.5 / -1.1, `charge_full` -17.2 / -1.1, `overcharge_hum` -17.1 / -4.9, `overcharge_ready` -23.0 / -1.4 (3:1), `overcharge_release`
+  -17.2 / -1.2, `soul_steal` -17.1 / -1.3, `soul_take` -20.0 / -1.7, `heart_bind` -17.3 / -1.0, `void_bind` -16.9 / -6.0, `combo_chime` -17.4 / -1.1,
+  `combo_cut` -17.2 / -1.9. (These are the mono mixes the game plays; the figures in the source notes are for the stereo takes.)
+- **The loops.** Both are 88200 samples (2.000 s, 44.1 kHz, mono) before and after, and are never trimmed. Everything that carries state (the
+  flattening, the limiter) runs on three copies of the loop in a row and keeps the middle one, so the file's end already flows into its start: the
+  sample step across the seam is 0.013 for `charge_hum` (its steps inside average 0.0055, largest 0.057) and 0.116 for `overcharge_hum` (average
+  0.053, largest 0.39); the level of the first and last 20 ms is -16.6 / -16.9 dB and -15.2 / -16.1 dB.
+- **`charge_hum`'s envelope** goes through two compressors (a fast 20:1 at a threshold of 0.03, then a slow 6:1 at 0.015, `LOOP_SHAPE` in the
+  converter): the per-100 ms level range is 3.3 dB afterwards (20 dB before). `overcharge_hum` is steady and is left as it is.
+- Volumes in `sounds.json` (relative levels): `charge_hum` 0.5, `overcharge_hum` 0.55, `charge_stage` 0.7, `soul_steal` 0.7, `soul_take` 0.6,
+  `combo_chime` 0.5, `combo_cut` 0.6, `charge_full` and `heart_bind` and `void_bind` 0.9, `overcharge_ready` and `overcharge_release` 1.0. The call
+  sites multiply them again (the charge sounds play at the holder's own ear, the soul sounds at the wisp, the binds at the altar).
+- Leading silence over 20 ms is trimmed as before; `heart_bind` lost 252 ms more (below -50 dB), `overcharge_ready` 29 ms, `overcharge_release` 23 ms, `combo_cut` 55 ms.
+- `python -I tools/sfx/titan_spear.py --check` verifies that the OGGs, `sounds.json`, `en_us.json` subtitles and `WakingSounds` agree, now for 55 ids.

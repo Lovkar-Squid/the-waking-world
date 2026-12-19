@@ -3,6 +3,7 @@
     python -I tools/sfx/titan_spear.py <folder with the round-1 sources>            (14 files, docs/PLAN-TITAN-SPEAR.md section 4)
     python -I tools/sfx/titan_spear.py --round2 <folder with the round-2 sources>   (20 files, docs/PLAN-TITAN-SPEAR-2.md section 11)
     python -I tools/sfx/titan_spear.py --sigil <folder with the sigil sources>      (12 files, docs/PLAN-SPEAR-SIGILS.md section 7, W11)
+    python -I tools/sfx/titan_spear.py --round3 <folder with the round-3 sources>   (12 files, docs/PLAN-TITAN-SPEAR-3.md section 3.13, R3f)
     python -I tools/sfx/titan_spear.py --check                                      (the OGGs, sounds.json, lang and WakingSounds agree)
     python -I tools/sfx/titan_spear.py --levels                                     (measures every OGG: loudness and true peak; needs ffmpeg)
 
@@ -25,6 +26,14 @@ each is brought to SIGIL_LUFS with a limiter at SIGIL_CEILING (a take that is mo
 compressors that lets it get there; the limiter never takes more than SIGIL_MAX_REDUCTION dB off the loudest sample), and the OGG that comes out is measured and corrected until its true peak is at or below
 SIGIL_TP_MAX (-1.0 dBTP). Their relative levels still live in sounds.json (volume per sound).
 
+The twelve round-3 sounds (--round3: charge_hum, charge_stage, charge_full, overcharge_hum, overcharge_ready, overcharge_release, soul_steal,
+soul_take, heart_bind, void_bind, combo_chime, combo_cut) are levelled by loudness like the sigil sounds (each to ROUND3_LUFS, its own target
+where the sound is gentle), with three differences. The two hums are loops: the source (the exact-length WAV when there is one) is never trimmed,
+and everything that processes it runs on three copies in a row of which only the middle one is kept, so the limiter and the shaping below see the
+seam as part of the signal and the file's end flows into its start. charge_hum also has its envelope flattened first: the take swells and falls by
+about 20 dB once per 2 s, which in a loop is a pulse, not a hum, so it goes through two compressors (LOOP_SHAPE) that bring the per-100 ms level
+inside a few dB. And combo_cut, which is already at the true-peak limit, is never boosted (its gain can only be zero or negative).
+
 Standard library only (so it runs under python -I); needs ffmpeg on the PATH. Anything else in the folder
 (credit notes, spare takes) is ignored.
 """
@@ -41,6 +50,15 @@ SOURCES2 = ["wheel_open", "wheel_tick", "wheel_select", "wheel_locked", "dash", 
             "chain_release", "slam_lift", "slam_impact", "awaken", "rite", "rite_seal"]
 SOURCES3 = ["sigil_open", "sigil_hold", "sigil_call", "sigil_draw", "sigil_bind", "sigil_break", "element_stone", "element_earth",
             "element_sand", "element_ice", "element_sea", "element_grove"]
+SOURCES4 = ["charge_hum", "charge_stage", "charge_full", "overcharge_hum", "overcharge_ready", "overcharge_release", "soul_steal",
+            "soul_take", "heart_bind", "void_bind", "combo_chime", "combo_cut"]
+ROUND3_LUFS = {"soul_take": -20.0}   # a gentle shimmer: a take with 14 dB of headroom is not squeezed up to -17
+ROUND3_LUFS_DEFAULT = -17.0
+LOOPS3 = {"charge_hum", "overcharge_hum"}   # seamless loops (round 3): processed on three copies, the middle one kept
+# charge_hum breathes about 20 dB once per 2 s: a fast compressor takes the swell down, a slow one evens what is left (per-100 ms level
+# range 20 dB -> about 3 dB, measured on the take); overcharge_hum is steady (about 6 dB) and is left as it is
+LOOP_SHAPE = {"charge_hum": "acompressor=threshold=0.03:ratio=20:attack=10:release=100:makeup=1:knee=1:detection=rms,"
+                            "acompressor=threshold=0.015:ratio=6:attack=20:release=600:makeup=1:knee=1:detection=rms"}
 SIGIL_LUFS = -17.0                   # the median loudness of round 2's OGGs
 SIGIL_CEILING = -1.4                 # the limiter's ceiling, dBFS (Vorbis overshoots a little; the encoded file is measured and corrected)
 SIGIL_TP_MAX = -1.0                  # the true peak of the file that comes out, dBTP
@@ -69,7 +87,8 @@ def run(args):
 
 
 def find_source(folder, name):
-    for ext in EXTENSIONS:
+    # a loop's exact-length WAV (88200 samples = 2.000 s) wins over its MP3, whose decoder padding would blur the loop length
+    for ext in (EXTENSIONS[::-1] if name in LOOPS3 else EXTENSIONS):
         path = os.path.join(folder, name + ext)
         if os.path.isfile(path):
             return path
@@ -161,42 +180,69 @@ def limited(gain, ceiling, squeeze=""):
     return (squeeze + "," if squeeze else "") + f"volume={gain:.3f}dB,alimiter=limit={lim:.5f}:attack=2:release=40:level=disabled"
 
 
-def convert_sigil(path, name):
-    """One sigil sound: trimmed, mono, levelled to SIGIL_LUFS by loudness, the OGG measured and corrected so that its true peak is at
+def sample_count(path):
+    """The length of a file as the mono 44.1 kHz signal the converter works on, in samples (decoded, so a loop's exact length is known)."""
+    p = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-i", path, "-af", FORMAT, "-f", "s16le", "-"],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if p.returncode != 0:
+        raise RuntimeError("ffmpeg failed to decode " + path + "\n" + p.stderr.decode("utf-8", "replace")[-800:])
+    return len(p.stdout) // 2
+
+
+def looped(inner, n):
+    """A filter chain for a seamless loop of {n} samples: three copies in a row go through {inner}, the middle one is kept. Whatever carries
+    state (a limiter, a compressor) then sees the seam as part of the signal, and the kept second copy ends the way it begins."""
+    return f"aloop=loop=2:size={n}," + (inner + "," if inner else "") + f"atrim=start_sample={n}:end_sample={2 * n},asetpts=PTS-STARTPTS"
+
+
+def convert_sigil(path, name, target=SIGIL_LUFS, loop=0, shape=""):
+    """One sigil sound: trimmed, mono, levelled to {target} by loudness (SIGIL_LUFS), the OGG measured and corrected so that its true peak is at
     or below SIGIL_TP_MAX. The mono mix of these stereo takes peaks above full scale, so a limiter at SIGIL_CEILING does the levelling;
     a take that is mostly one transient (a crack, a splash) gains little from it, and gets the mildest compressor of SIGIL_SQUEEZE that
     lets it reach the target (the loudest one if none does). The gain is searched with the real filter chain, so what is reported is
-    what the OGG measures. Returns (trim, gain, loudness before, loudness after, true peak after, compressor name)."""
-    trim = leading_silence(path)
+    what the OGG measures. {loop}: the sample count of a seamless loop (0: not a loop), which is never trimmed and goes through the chain as
+    the middle of three copies; {shape}: a filter chain applied before the squeeze (a loop's envelope). The target is never above what the
+    source already is when that would need a boost it cannot take (a gain is only ever searched down from what the cap allows).
+    Returns (trim, gain, loudness before, loudness after, true peak after, compressor name)."""
+    trim = 0.0 if loop else leading_silence(path)
     prefix = (f"atrim=start={trim:.6f},asetpts=PTS-STARTPTS," if trim > 0 else "") + FORMAT
-    before, _ = loudness(path, trim)
+    wrap = (lambda inner: looped(inner, loop)) if loop else (lambda inner: inner)
+    def chain(inner):
+        return wrap((shape + "," if shape and inner else shape) + inner)
+    before, _ = loudness(path, trim, chain(""))
     best = None                                              # (loudness, gain, squeeze name, squeeze filter)
     for sq_name, sq in SIGIL_SQUEEZE:
         # the most gain the limiter may be asked to carry: it takes at most SIGIL_MAX_REDUCTION dB off the loudest sample
-        cap = SIGIL_CEILING - chain_peak(path, trim, sq) + SIGIL_MAX_REDUCTION
-        gain = min(SIGIL_LUFS - before, cap)
+        cap = SIGIL_CEILING - chain_peak(path, trim, chain(sq)) + SIGIL_MAX_REDUCTION
+        gain = min(target - before, cap)
         got = None
         for _ in range(6):
-            lufs, _ = loudness(path, trim, limited(gain, SIGIL_CEILING, sq))
+            lufs, _ = loudness(path, trim, chain(limited(gain, SIGIL_CEILING, sq)))
             got = (lufs, gain)
-            if abs(lufs - SIGIL_LUFS) <= 0.3 or (gain >= cap - 0.01 and lufs < SIGIL_LUFS):
+            if abs(lufs - target) <= 0.3 or (gain >= cap - 0.01 and lufs < target):
                 break
-            gain = min(cap, gain + (SIGIL_LUFS - lufs) * 0.9)
+            gain = min(cap, gain + (target - lufs) * 0.9)
         if best is None or got[0] > best[0] + 0.2:
             best = (got[0], got[1], sq_name, sq)
-        if got[0] >= SIGIL_LUFS - 0.5:
+        if got[0] >= target - 0.5:
             break
     _, gain, sq_name, sq = best
     out = os.path.join(OUT, name + ".ogg")
     ceiling = SIGIL_CEILING
     for _ in range(8):
-        run(["-y", "-i", path, "-vn", "-af", f"{prefix},{limited(gain, ceiling, sq)}", "-ar", str(RATE), "-ac", "1", "-c:a", "libvorbis",
+        run(["-y", "-i", path, "-vn", "-af", f"{prefix},{chain(limited(gain, ceiling, sq))}", "-ar", str(RATE), "-ac", "1", "-c:a", "libvorbis",
              "-q:a", "4", "-fflags", "+bitexact", "-flags:a", "+bitexact", out])
         after, tp = loudness(out)
         if tp <= SIGIL_TP_MAX:
             break
         ceiling -= (tp - SIGIL_TP_MAX) + 0.1
     return trim, gain, before, after, tp, sq_name
+
+
+def convert_round3(path, name):
+    """One round-3 sound: convert_sigil to ROUND3_LUFS (or the sound's own target), the loops as loops."""
+    loop = sample_count(path) if name in LOOPS3 else 0
+    return convert_sigil(path, name, ROUND3_LUFS.get(name, ROUND3_LUFS_DEFAULT), loop, LOOP_SHAPE.get(name, ""))
 
 
 def levels():
@@ -269,6 +315,11 @@ def check():
             bad.append(f"{want}.ogg is missing (sigils, W11)")
         if f"item.titan_spear.{want}" not in sounds:
             bad.append(f"item.titan_spear.{want} is missing from sounds.json (sigils, W11)")
+    for want in SOURCES4:
+        if not os.path.isfile(os.path.join(OUT, want + ".ogg")):
+            bad.append(f"{want}.ogg is missing (round 3, R3f)")
+        if f"item.titan_spear.{want}" not in sounds:
+            bad.append(f"item.titan_spear.{want} is missing from sounds.json (round 3, R3f)")
     return bad
 
 
@@ -288,11 +339,13 @@ def main(argv):
         return 1 if problems else 0
     sources = SOURCES
     args = argv[1:]
-    sigil = False
+    sigil = round3 = False
     if args and args[0] == "--round2":
         sources, args = SOURCES2, args[1:]
     elif args and args[0] == "--sigil":
         sources, args, sigil = SOURCES3, args[1:], True
+    elif args and args[0] == "--round3":
+        sources, args, round3 = SOURCES4, args[1:], True
     if len(args) != 1:
         print(__doc__)
         return 2
@@ -306,8 +359,8 @@ def main(argv):
         return 1
     os.makedirs(OUT, exist_ok=True)
     for name in sources:
-        if sigil:
-            trim, gain, before, after, tp, red = convert_sigil(find_source(folder, name), name)
+        if sigil or round3:
+            trim, gain, before, after, tp, red = (convert_round3 if round3 else convert_sigil)(find_source(folder, name), name)
             print(f"{name}.ogg  trimmed {trim * 1000:.0f} ms, gain {gain:+.1f} dB, {before:.1f} -> {after:.1f} LUFS, true peak {tp:.1f} dBTP, compressor {red}")
             continue
         trim, gain, peak = convert(find_source(folder, name), name)

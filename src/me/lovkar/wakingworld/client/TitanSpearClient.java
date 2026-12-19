@@ -4,9 +4,13 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import me.lovkar.wakingworld.WakingSounds;
 import me.lovkar.wakingworld.WakingConfig;
+import me.lovkar.wakingworld.client.fx.effects.ChargeMarkersFx;
+import me.lovkar.wakingworld.client.spear.ChargeRing;
 import me.lovkar.wakingworld.client.spear.ElementFx;
 import me.lovkar.wakingworld.client.spear.SpearAnim;
 import me.lovkar.wakingworld.client.spear.SpearCamera;
+import me.lovkar.wakingworld.client.spear.SpearComboClient;
+import me.lovkar.wakingworld.client.spear.SpearKeys;
 import me.lovkar.wakingworld.client.spear.SpearPoses;
 import me.lovkar.wakingworld.client.spear.SpearPoses.Beat;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
@@ -14,6 +18,7 @@ import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.particle.WakingParticles;
 import me.lovkar.wakingworld.titanspear.Ability;
+import me.lovkar.wakingworld.titanspear.SpearCharge;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearPower;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
@@ -76,6 +81,7 @@ public final class TitanSpearClient {
         modBus.addListener(TitanSpearClient::registerExtensions);
         modBus.addListener(TitanSpearClient::registerColors);
         modBus.addListener(TitanSpearClient::clientSetup);
+        modBus.addListener(ChargeRing::registerLayers);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::clientTick);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::reportCharge);
         NeoForge.EVENT_BUS.addListener(TitanSpearClient::chargeMove);
@@ -160,6 +166,7 @@ public final class TitanSpearClient {
      */
     public static void released(Player player, Ability ability) {
         int id = player.getId();
+        overRelease(player);
         switch (ability) {
             case RIFT -> SpearAnim.start(id, Beat.THROW, 0);
             case DASH -> SpearAnim.start(id, Beat.DASH, me.lovkar.wakingworld.client.spear.SpearMotionClient.plannedDashTicks());
@@ -167,6 +174,20 @@ public final class TitanSpearClient {
             case CHAIN -> SpearAnim.start(id, Beat.CHAIN, 0);
             case SLAM -> SpearAnim.start(id, Beat.SLAM, 0);
         }
+    }
+
+    /**
+     * An overcharged release of the local player's own (the hold was past full charge by the overcharge ticks, by the count the release goes by:
+     * the one the item reads, not last tick's): {@code overcharge_release} at his ear. The hold's ability and combo are the ones captured when it began
+     * (the combo record is already rewritten by the release).
+     */
+    private static void overRelease(Player player) {
+        Minecraft mc = Minecraft.getInstance();
+        ChargeRing.Charge last = charge;
+        if (player != mc.player || last == null || !last.voidBound() || mc.level == null) return;
+        ChargeRing.Charge at = ChargeRing.Charge.of(last.ability(), last.combo(), player.getTicksUsingItem(), WakingConfig.spearFullChargeTicks(),
+                WakingConfig.spearOverchargeTicks(), true);
+        if (at.over()) playOwn(WakingSounds.SPEAR_OVERCHARGE_RELEASE.get(), 1.0F, 1.0F);
     }
 
     /** The spear came back into this player's hand: the catch (his own, a flash at the hand). */
@@ -245,12 +266,16 @@ public final class TitanSpearClient {
             for (Player player : level.players()) {
                 if (player.isUsingItem() && player.getUseItem() == stack) {
                     Ability ability = player.getUsedItemHand() == InteractionHand.MAIN_HAND ? TitanSpearItem.selected(stack) : Ability.RIFT;
-                    return SpearPoses.veinTint(ability.accent(), 0.0F, player.getTicksUsingItem() + partial, ability.minCharge());
+                    // the pulse speeds up with the charge (1 + 2 f Hz): over the span from the minimum to full charge, the local player's own (a combo's too)
+                    ChargeRing.Charge own = player == mc.player ? charge : null;
+                    int min = own != null ? own.min() : ability.minCharge();
+                    int span = own != null ? own.fullHeld() - own.min() : SpearCharge.fullPrime(ability, WakingConfig.spearFullChargeTicks()) - ability.minCharge();
+                    return SpearPoses.veinTint(ability.accent(), 0.0F, player.getTicksUsingItem() + partial, min, span);
                 }
                 if (player.getMainHandItem() == stack) {
                     // the game time modulo 400 (ten breaths) keeps the partial tick exact in a float on an old world
                     float time = (level.getGameTime() + player.getId()) % 400L + partial;
-                    return SpearPoses.veinTint(TitanSpearItem.selected(stack).accent(), time, -1.0F, 0);
+                    return SpearPoses.veinTint(TitanSpearItem.selected(stack).accent(), time, -1.0F, 0, 1);
                 }
             }
         } catch (RuntimeException e) {
@@ -313,10 +338,12 @@ public final class TitanSpearClient {
     /** The field of view tightens as the spear is drawn, by as much as the player's own FOV-effects setting allows. */
     private static void computeFov(ComputeFovModifierEvent event) {
         Player player = event.getPlayer();
-        if (!winding(player)) return;
+        if (!winding(player) || !WakingConfig.spearScreenEffects()) return;
         double scale = Minecraft.getInstance().options.fovEffectScale().get();
         float t = Math.min(1.0F, player.getTicksUsingItem() / (float) FULL);
-        event.setNewFovModifier(event.getNewFovModifier() * (float) (1.0 - 0.08 * t * scale));
+        // 8 % at the start of the draw, growing to 14 % at full charge (round 3 plan 3.2)
+        float push = ChargeRing.fovPush(charge != null && player == Minecraft.getInstance().player ? charge.f0() : 0.0F);
+        event.setNewFovModifier(event.getNewFovModifier() * (float) (1.0 - push * t * scale));
     }
 
     // ---- the charge report (round 3 plan 3.1) ----------------------------------------------------------------------
@@ -356,6 +383,124 @@ public final class TitanSpearClient {
 
     private static boolean wasWinding, readyDone;
 
+    // the local player's own hold (round 3 plan 3.2): what the ring, the stage sounds, the hum, the vein, the FOV and the markers read
+    /** His hold this tick (null when he is not drawing a spear): {@link #charge()}. */
+    private static ChargeRing.Charge charge;
+    /** The ability and combo flag of the hold, captured when it began (the pending pick and the combo record move on at the release), and the stage sounds played. */
+    private static Ability chargeAbility;
+    private static boolean chargeCombo, overReadyDone;
+    private static int stageDone;
+    private static ChargeLoop hum, overHum;
+
+    /** The local player's hold of the spear this tick, or null: the HUD ring ({@link ChargeRing}) draws it. */
+    public static ChargeRing.Charge charge() {
+        return charge;
+    }
+
+    /** The loops of a hold end with it: the next tick finds {@link #charge} null. */
+    private static void endCharge() {
+        charge = null;
+        chargeAbility = null;
+        stageDone = 0;
+        overReadyDone = false;
+        ChargeMarkersFx.stop();
+    }
+
+    /** A sound at the local player's own ear (the charge cues). */
+    private static void playOwn(SoundEvent sound, float volume, float pitch) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) return;
+        mc.level.playLocalSound(mc.player.getX(), mc.player.getY(), mc.player.getZ(), sound, SoundSource.PLAYERS, volume, pitch, false);
+    }
+
+    /**
+     * The charge fraction of another player's hold, for his embers: from his ability (the selected one in the main hand, the throw in the off hand), no
+     * combo (it is the holder's own record), 0 at or before the minimum.
+     */
+    private static float fractionOf(Player player) {
+        Ability ability = player.getUsedItemHand() == InteractionHand.MAIN_HAND ? TitanSpearItem.selected(player.getUseItem()) : Ability.RIFT;
+        return Math.max(0.0F, SpearCharge.fraction(player.getTicksUsingItem(), ability, false, WakingConfig.spearFullChargeTicks()));
+    }
+
+    /** The local player's hold this tick: the ability and combo captured at its start, the count the item will release by, the relics on the stack. */
+    private static ChargeRing.Charge holdOf(LocalPlayer me, ClientLevel level) {
+        ItemStack stack = me.getUseItem();
+        boolean main = me.getUsedItemHand() == InteractionHand.MAIN_HAND;
+        if (chargeAbility == null) {
+            chargeAbility = main ? SpearKeys.displayed(stack) : Ability.RIFT;
+            chargeCombo = main && SpearComboClient.open(chargeAbility, level.getGameTime() - me.getTicksUsingItem());
+        }
+        return ChargeRing.Charge.of(chargeAbility, chargeCombo, me.getTicksUsingItem(), WakingConfig.spearFullChargeTicks(),
+                WakingConfig.spearOverchargeTicks(), ChargeRing.voidBound(stack));
+    }
+
+    /**
+     * The charge's own sounds, at the local player's ear: {@code charge_hum} from the minimum charge (a loop, pitched 0.8 + 0.5 f), {@code charge_stage}
+     * at a third and two thirds, {@code charge_full} at full; with the Void Sigil bound {@code overcharge_hum} replaces the hum after full and
+     * {@code overcharge_ready} plays when the overcharge is ready. The existing {@code charge} and {@code ready} cues stay (in {@link #clientTick}).
+     */
+    private static void chargeSounds(ChargeRing.Charge c) {
+        Minecraft mc = Minecraft.getInstance();
+        int stage = ChargeRing.stageOf(c.f());
+        if (stage > stageDone) {
+            stageDone = stage;
+            if (stage == ChargeRing.STAGES) playOwn(WakingSounds.SPEAR_CHARGE_FULL.get(), 1.0F, 1.0F);
+            else playOwn(WakingSounds.SPEAR_CHARGE_STAGE.get(), 1.0F, stage == 1 ? 1.0F : 1.15F);
+        }
+        if (c.over() && !overReadyDone) {
+            overReadyDone = true;
+            playOwn(WakingSounds.SPEAR_OVERCHARGE_READY.get(), 1.0F, 1.0F);
+        }
+        boolean overHumNow = c.voidBound() && c.full();
+        if (c.f() >= 0.0F && !overHumNow && silent(mc, hum)) {
+            hum = new ChargeLoop(WakingSounds.SPEAR_CHARGE_HUM.get(), false);
+            mc.getSoundManager().play(hum);
+        }
+        if (overHumNow && silent(mc, overHum)) {
+            overHum = new ChargeLoop(WakingSounds.SPEAR_OVERCHARGE_HUM.get(), true);
+            mc.getSoundManager().play(overHum);
+        }
+    }
+
+    /**
+     * Whether a loop of the hold has to be (re)started: none yet, it ended, or the sound engine is not playing it (a start skipped at zero
+     * volume or for want of a channel, or a sound reload that dropped it): such an instance is never ticked, so it would never end by itself.
+     */
+    private static boolean silent(Minecraft mc, ChargeLoop loop) {
+        return loop == null || loop.isStopped() || !mc.getSoundManager().isActive(loop);
+    }
+
+    /**
+     * A loop of the hold, heard at the player's own ear (relative, no distance): it ends itself the first tick the hold is no longer in the state it
+     * is for. The charge hum's pitch follows the charge, 0.8 + 0.5 f.
+     */
+    private static final class ChargeLoop extends AbstractTickableSoundInstance {
+        private final boolean over;
+
+        ChargeLoop(SoundEvent event, boolean over) {
+            super(event, SoundSource.PLAYERS, SoundInstance.createUnseededRandom());
+            this.over = over;
+            this.looping = true;
+            this.delay = 0;
+            this.volume = 1.0F;
+            this.pitch = over ? 1.0F : ChargeRing.humPitch(0.0F);
+            this.relative = true;
+            this.attenuation = SoundInstance.Attenuation.NONE;
+        }
+
+        @Override
+        public void tick() {
+            ChargeRing.Charge c = charge;
+            boolean overNow = c != null && c.voidBound() && c.full();
+            boolean on = c != null && (over ? overNow : c.f() >= 0.0F && !overNow);
+            if (!on) {
+                this.stop();
+                return;
+            }
+            if (!over) this.pitch = ChargeRing.humPitch(c.f0());
+        }
+    }
+
     private static void clientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
@@ -363,6 +508,7 @@ public final class TitanSpearClient {
         if (level == null || me == null) {
             wasWinding = false;
             readyDone = false;
+            endCharge();
             FX.clear();
             return;
         }
@@ -380,7 +526,12 @@ public final class TitanSpearClient {
             if (!wasWinding) {
                 level.playLocalSound(me.getX(), me.getY(), me.getZ(), WakingSounds.SPEAR_CHARGE.get(), SoundSource.PLAYERS, 0.9F, 1.0F, false);
                 readyDone = false;
+                endCharge();                                                     // a new hold: the ability and the stages are captured afresh
             }
+            ChargeRing.Charge c = charge = holdOf(me, level);
+            chargeSounds(c);
+            if (WakingConfig.spearChargeMarkers() && !me.isSpectator()) ChargeMarkersFx.update(level, me, c);
+            else ChargeMarkersFx.stop();
             if (!readyDone && me.getTicksUsingItem() >= FULL) {
                 readyDone = true;
                 level.playLocalSound(me.getX(), me.getY(), me.getZ(), WakingSounds.SPEAR_READY.get(), SoundSource.PLAYERS, 0.6F, 1.0F, false);
@@ -393,6 +544,7 @@ public final class TitanSpearClient {
         } else {
             wasWinding = false;
             readyDone = false;
+            endCharge();
         }
         if (!particlesOn()) return;
         RandomSource rand = level.random;
@@ -403,10 +555,12 @@ public final class TitanSpearClient {
                 Vec3 base = hand(player, 1.0F).add(0.0, 0.55, 0.0);
                 float t = player.getTicksUsingItem();
                 int accent = player.getUsedItemHand() == InteractionHand.MAIN_HAND ? TitanSpearItem.selected(player.getUseItem()).accent() : VIOLET;
+                // the embers grow from x1 at the minimum charge to x2.5 at full, for every viewer (his own count: the local player's hold, else the synced use ticks)
+                float grow = ChargeRing.emberScale(player == me && charge != null ? charge.f0() : fractionOf(player));
                 for (int i = 0; i < 2; i++) {
                     double a = t * 0.5 + i * Math.PI;
                     double h = ((t * 0.08 + i * 0.5) % 1.0 - 0.5) * 0.9;
-                    level.addParticle(WakingParticles.ember(accent, 0.35F), base.x + Math.cos(a) * 0.25, base.y + h, base.z + Math.sin(a) * 0.25, 0.0, 0.01, 0.0);
+                    level.addParticle(WakingParticles.ember(accent, 0.35F * grow), base.x + Math.cos(a) * 0.25, base.y + h, base.z + Math.sin(a) * 0.25, 0.0, 0.01, 0.0);
                 }
             } else if (!player.isUsingItem() && working(player.getMainHandItem()) && (level.getGameTime() + player.getId()) % 10 == 0) {
                 // idle: one ember every ten ticks at a random point along the blade, the selected power's colour, its size breathing over 40 ticks

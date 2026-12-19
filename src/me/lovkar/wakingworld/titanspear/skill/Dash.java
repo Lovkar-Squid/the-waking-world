@@ -34,8 +34,9 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Void Dash (plan 2 section 4.2). The plan: along the look (pitch clamped to 30 degrees) up to 8 blocks, clipped by sweeping
- * the player's box in 0.25-block steps, at 1.6 blocks a tick on ticks 1-5. This class is that plan ({@link #plan}, run by the
+ * Void Dash (plan 2 section 4.2). The plan: along the look (pitch clamped to 30 degrees) up to 8 blocks (at the minimum charge; a longer
+ * hold goes up to 40, see below), clipped by sweeping the player's box in 0.25-block steps, at 1.6 blocks a tick on ticks 1-5 (up to 4.0
+ * a tick over 10 at full charge). This class is that plan ({@link #plan}, run by the
  * holder's client to move and by the server to know the path) and the server's timeline ({@link Run}): every mob within 1.2
  * blocks of the path takes 8 once as the plan passes it and is pushed 0.4 sideways and 0.2 up; at tick 20 the rift behind
  * snaps shut for 4 within 2.5 blocks of the start and a 0.3 tug inward; no fall damage until tick 26.

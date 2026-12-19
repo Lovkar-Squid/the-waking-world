@@ -80,7 +80,7 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   Colossi and the like are only hurt. It needs ground (or water) within 40 blocks below and is refused in water or lava,
   while riding, gliding or flying; no fall damage from the leap until 2 seconds after the landing. Your own client does the
   moving, as for the dash; a grapple or a slam still going on keeps the next moving ability waiting ("settling").
-- **The ability wheel.** With a working spear in your main hand, tap the grave accent key (left of 1; rebindable in Controls under
+- **The ability wheel.** With a working spear in your main hand, tap V (rebindable in Controls under
   The Waking World) to pick the next unlocked power, or hold it to open the wheel: five slices, the Rift Throw on top and the rest
   clockwise, drawn in our own art. Move the mouse to a slice and let go of the key to choose it; a left click chooses and closes,
   Esc or a right click closes without a change, and a power that has not awakened yet is greyed with its padlock and answers with
@@ -121,7 +121,30 @@ versions follow [Semantic Versioning](https://semver.org/) with `-beta.N` pre-re
   dash, a dip forward at the slam's landing). Your camera kicks with them (up for a dash and a volley, down for a catch and a slam, scaled by
   `cameraShake`), a grappling chain shakes the screen and the dash and the grapple draw speed lines. New client key `spearCustomPoses` (on):
   off puts the plain pull-back and vanilla's raised arm back. The spear's model in hand lights more of its vein at each Awakening level,
-  and the vein breathes in the colour of the chosen power (every two seconds) and pulses fast once a draw is full.
+  and the vein breathes in the colour of the chosen power (every two seconds) and, once the draw has its minimum, pulses in that colour, from once a second at first to three times a second at full charge.
+
+- **Charge, combos and two relics (beta.10).** The spear's powers now scale with how long you hold right-click, up to a full
+  charge at 3 seconds (`spearFullChargeTicks`): the Void Dash goes from 8 to 40 blocks (faster the longer it is held), the Void Chain
+  from 20 to 64, the Shard Volley from one volley to four (and its shards fly 20 to 60 blocks), the Rift Throw from about 25 to 150
+  blocks (it flies on less gravity the harder it is thrown). You walk at half speed while charging (`spearChargeMoveSpeed`), the blade
+  points forward in your hand, and pressing V while charging cancels it (no throw, no cooldown). For 1.5 seconds after a power
+  (`spearComboSeconds`) a different one fires at once: no half-second lock, from 2 ticks of charge, and it may cut a move short (the Slam's
+  lift into a Dash). The spear now hits every mob except your own and tamed pets, villagers and traders, MineColonies people, the
+  kingdom's people, players without PvP and armour stands (`spearHitsAllMobs`).
+- **The Void Sigil and the Heart of the End bind to the spear.** At a Sigil Altar each has a socket of its own in the altar screen's top
+  corners, and a short rite like an element's binds it to the copy for good (`spearRelics`). The Void Sigil lets you hold past full charge
+  by `spearOverchargeTicks` (20): the next release is an overcharge, a stronger version with a longer cooldown (x1.5): the Dash leaves
+  a rift behind it, the Chain takes a group, the Volley fires a ring, the Rift Throw and the Slam are bigger. The Heart of the End
+  is given to the spear instead of being eaten: every cooldown is a quarter shorter and a tenth of the damage the spear does comes
+  back to you as health, as souls that fly from the victims to your chest (a kill's wisp is twice the size and has a face).
+- **Charge feedback.** A ring round the crosshair fills while you charge, in the colour of the power, with a pip at a third, two thirds and
+  full (`spearChargeRing`); with the Void Sigil an outer ring fills over the overcharge ticks and turns white-violet when it is ready.
+  Markers show where the Dash will end, what the Chain will hook and where the Rift Throw will land or open (`spearChargeMarkers`); a small
+  arc under the crosshair shrinks over a combo window. The charge hums (higher the fuller it is), chimes at a third and two thirds
+  and rings at full; the overcharge has its own hum, a ready cue and a release; the embers grow, the vein pulses faster and the view
+  narrows a little further as the charge fills. Twelve new sounds (`item.titan_spear.charge_hum`, `charge_stage`, `charge_full`,
+  `overcharge_hum`, `overcharge_ready`, `overcharge_release`, `soul_steal`, `soul_take`, `heart_bind`, `void_bind`, `combo_chime`,
+  `combo_cut`) and new art for the rings and the soul wisps are drafts until the owner's review.
 
 ### Changed
 - The Titan now keeps a record of who hurt it, saved with it, so a chunk unload in the middle of the fight

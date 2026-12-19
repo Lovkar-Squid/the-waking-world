@@ -177,7 +177,7 @@ public final class SpearAnim {
         else if (draw != null) SpearPoses.settled(draw, e.from);
         else e.from.set(REST);
         LIVE.put(id, e);
-        if (own(id)) SpearCamera.began(beat);
+        if (own(id)) SpearCamera.began(beat, variant);
     }
 
     /** The server's CHAIN_THROW told what the ray found: {@code mode} 0 pull, 1 reel, 2 grapple, 3 miss, and the tick the hook lands. */

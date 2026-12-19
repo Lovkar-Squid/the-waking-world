@@ -541,35 +541,53 @@ public class HeadlessCheck {
         }
 
         // 3. The vein: opaque; idle as painted at the top of its breath and in the accent's hue at its depth, every 40 ticks; drawn, the
-        // accent rises with the draw and then pulses every VEIN_CHARGE_PERIOD ticks; never a jump
+        // accent rises with the draw and then pulses, at 1 Hz at the minimum charge to 3 Hz at full (round 3 plan 3.2); never a jump
         final int white = 0xFFFFFFFF;
-        poseExpect(SpearPoses.VEIN_CHARGE_PERIOD <= SpearPoses.VEIN_IDLE_PERIOD / 4.0F && SpearPoses.VEIN_IDLE_PERIOD == 40.0F,
-                "the vein's periods are not 40 ticks idle and a fast pulse drawn");
+        poseExpect(SpearPoses.VEIN_IDLE_PERIOD == 40.0F && SpearPoses.VEIN_HZ_MIN == 1.0F && SpearPoses.VEIN_HZ_MAX == 3.0F,
+                "the vein's idle period is not 40 ticks or its charged pulse not 1 to 3 Hz");
         int teal = 0x5CE1E6;
-        poseExpect(SpearPoses.veinTint(teal, 0.0F, -1.0F, 0) == white, "the idle vein is not as painted at the top of its breath");
-        int deep = SpearPoses.veinTint(teal, 20.0F, -1.0F, 0);
+        poseExpect(SpearPoses.veinTint(teal, 0.0F, -1.0F, 0, 1) == white, "the idle vein is not as painted at the top of its breath");
+        int deep = SpearPoses.veinTint(teal, 20.0F, -1.0F, 0, 1);
         poseExpect((deep >>> 24) == 0xFF && ((deep >> 8) & 0xFF) > ((deep >> 16) & 0xFF) + 40, "the idle vein does not take Void Dash's teal at its depth: " + Integer.toHexString(deep));
         for (me.lovkar.wakingworld.titanspear.Ability ability : me.lovkar.wakingworld.titanspear.Ability.values()) {
-            int accent = ability.accent(), min = ability.minCharge();
-            float period = SpearPoses.VEIN_CHARGE_PERIOD;
-            poseExpect(SpearPoses.veinTint(accent, 0.0F, 0.0F, min) == white, ability + ": a draw does not begin on the painted vein");
-            int full = SpearPoses.veinTint(accent, 0.0F, min, min), between = SpearPoses.veinTint(accent, 0.0F, min + period / 2.0F, min);
-            poseExpect(full != white && brightness(between) > brightness(full) + 30, ability + ": no pulse once the draw is full ("
-                    + Integer.toHexString(full) + ", " + Integer.toHexString(between) + ")");
-            int prev = SpearPoses.veinTint(accent, 0.0F, -1.0F, 0);
+            int accent = ability.accent(), min = ability.minCharge(), span = 60 - min;
+            poseExpect(SpearPoses.veinTint(accent, 0.0F, 0.0F, min, span) == white, ability + ": a draw does not begin on the painted vein");
+            int full = SpearPoses.veinTint(accent, 0.0F, min, min, span);
+            // the pulse swings from the full accent (at the minimum) back towards the painted vein within the first 1 Hz period (20 ticks)
+            int brightest = full;
+            for (float t = 0.0F; t <= 20.0F; t += 0.05F) {
+                int v = SpearPoses.veinTint(accent, 0.0F, min + t, min, span);
+                if (brightness(v) > brightness(brightest)) brightest = v;
+            }
+            poseExpect(full != white && brightness(brightest) > brightness(full) + 30, ability + ": no pulse once the draw is at its minimum ("
+                    + Integer.toHexString(full) + ", " + Integer.toHexString(brightest) + ")");
+            int prev = SpearPoses.veinTint(accent, 0.0F, -1.0F, 0, 1);
             for (float t = 0.0F; t <= 80.0F; t += 0.05F) {
-                int idle = SpearPoses.veinTint(accent, t, -1.0F, 0);
-                poseExpect((idle >>> 24) == 0xFF && near(idle, SpearPoses.veinTint(accent, t + SpearPoses.VEIN_IDLE_PERIOD, -1.0F, 0), 1),
+                int idle = SpearPoses.veinTint(accent, t, -1.0F, 0, 1);
+                poseExpect((idle >>> 24) == 0xFF && near(idle, SpearPoses.veinTint(accent, t + SpearPoses.VEIN_IDLE_PERIOD, -1.0F, 0, 1), 1),
                         ability + ": the idle vein is not opaque or does not repeat every 40 ticks at " + t);
                 poseExpect(near(idle, prev, 8), ability + ": the idle vein jumps at " + t);
                 prev = idle;
             }
             prev = white;
-            for (float t = 0.0F; t <= 40.0F; t += 0.05F) {
-                int drawn = SpearPoses.veinTint(accent, 0.0F, t, min);
+            for (float t = 0.0F; t <= 120.0F; t += 0.05F) {
+                int drawn = SpearPoses.veinTint(accent, 0.0F, t, min, span);
                 poseExpect(near(drawn, prev, 8), ability + ": the drawn vein jumps at " + t);
-                if (t > min) poseExpect(near(drawn, SpearPoses.veinTint(accent, 0.0F, t + period, min), 1), ability + ": the drawn pulse does not repeat at " + t);
                 prev = drawn;
+            }
+        }
+        // the pulse's phase is the integral of its frequency: 1 Hz (2 pi / 20 a tick) at the minimum charge, 3 Hz from full charge on, continuous between
+        for (int span : new int[]{14, 54, 100}) {
+            final double slope = Math.PI * 2.0 / 20.0;
+            poseExpect(SpearPoses.veinPhase(0.0F, span) == 0.0F, "the vein's phase is not 0 at the minimum charge");
+            poseExpect(Math.abs((SpearPoses.veinPhase(0.001F, span) - SpearPoses.veinPhase(0.0F, span)) / 0.001F - slope) < 1.0E-3, "the vein does not pulse at 1 Hz at the minimum charge (span " + span + ")");
+            poseExpect(Math.abs((SpearPoses.veinPhase(span + 10.001F, span) - SpearPoses.veinPhase(span + 10.0F, span)) / 0.001F - 3.0 * slope) < 2.0E-2,
+                    "the vein does not pulse at 3 Hz from full charge on (span " + span + ")");
+            float last = 0.0F;
+            for (float t = 0.0F; t <= span + 30.0F; t += 0.25F) {
+                float ph = SpearPoses.veinPhase(t, span);
+                poseExpect(ph >= last && ph - last <= 0.25F * 3.0F * slope + 1.0E-3F, "the vein's phase jumps or runs backwards at " + t + " (span " + span + ")");
+                last = ph;
             }
         }
         // the held models tint the vein's faces and nothing else; the inventory icon has one layer (item/generated tints layer N with N)
@@ -2926,8 +2944,155 @@ public class HeadlessCheck {
         System.out.println("round 3 (R3e): RiftMath against the old inline rift, the overcharged rift, Dash rift, Slam, ring and water flag OK");
     }
 
-    /** R3f fills this. */
+    /**
+     * R3f: case 15, the charge ring's frames (plan 3.2), and the numbers the rest of the charge feedback reads, the textures' sizes against them, the
+     * soul wisp's flight against the heal's delay, and the twelve sounds' entries (json, files, subtitles).
+     */
     private static void round3f() {
+        // 15. lit(f) = round(24 f), the pips at 8 / 16 / 24 (the thirds), frames inside 0-24
+        for (int k = 0; k <= 96; k++) {
+            float f = k / 96.0F;
+            int want = Math.round(24.0F * f);
+            r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.lit(f) == want, "15 lit(" + f + ") is " + me.lovkar.wakingworld.client.spear.ChargeRing.lit(f) + ", not round(24 f) = " + want);
+        }
+        r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.lit(1.0F / 3.0F) == 8 && me.lovkar.wakingworld.client.spear.ChargeRing.lit(2.0F / 3.0F) == 16
+                && me.lovkar.wakingworld.client.spear.ChargeRing.lit(1.0F) == 24 && me.lovkar.wakingworld.client.spear.ChargeRing.lit(0.0F) == 0, "15 the pips are not at 8, 16 and 24");
+        r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.lit(-1.0F) == 0 && me.lovkar.wakingworld.client.spear.ChargeRing.lit(Float.NaN) == 0
+                && me.lovkar.wakingworld.client.spear.ChargeRing.lit(5.0F) == 24, "15 lit does not clamp below the minimum (f = -1) and above full");
+        for (float f = -3.0F; f <= 4.0F; f += 0.01F) {
+            int l = me.lovkar.wakingworld.client.spear.ChargeRing.lit(f);
+            r3Expect(l >= 0 && l < me.lovkar.wakingworld.client.spear.ChargeRing.FRAMES, "15 lit(" + f + ") = " + l + " is outside the 25 frames");
+        }
+        // overLit: empty at the start, ready from `over` ticks on, never backwards, frames inside 0-13 (12 lit, then the ready frame)
+        for (int over : new int[]{0, 1, 5, 10, 20, 100}) {
+            int last = 0;
+            for (int t = -3; t <= over + 50; t++) {
+                int fr = me.lovkar.wakingworld.client.spear.ChargeRing.overLit(t, over);
+                r3Expect(fr >= 0 && fr < me.lovkar.wakingworld.client.spear.ChargeRing.OVER_FRAMES, "15 overLit(" + t + ", " + over + ") = " + fr + " is outside the 14 frames");
+                r3Expect(fr >= last, "15 overLit runs backwards at " + t + " of " + over);
+                // an overcharge of no length is ready at once; any other is ready exactly from its last tick on
+                r3Expect((fr == me.lovkar.wakingworld.client.spear.ChargeRing.OVER_READY) == (over <= 0 || t >= over), "15 overLit is ready at the wrong tick: " + t + " of " + over);
+                last = fr;
+            }
+            if (over > 0) r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.overLit(0, over) == 0 && me.lovkar.wakingworld.client.spear.ChargeRing.overLit(over - 1, over) <= 12
+                    && me.lovkar.wakingworld.client.spear.ChargeRing.overLit(over, over) == 13, "15 overLit's ends, over " + over);
+        }
+        r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.overLit(10, 20) == 6, "15 half the overcharge is 6 of 12 segments");
+        // the textures hold exactly those frames
+        try {
+            java.nio.file.Path gui = java.nio.file.Paths.get("resources", "assets", "wakingworld", "textures", "gui", "spear");
+            java.awt.image.BufferedImage a = javax.imageio.ImageIO.read(gui.resolve("charge_ring.png").toFile());
+            java.awt.image.BufferedImage b = javax.imageio.ImageIO.read(gui.resolve("charge_ring_over.png").toFile());
+            r3Expect(a.getWidth() == me.lovkar.wakingworld.client.spear.ChargeRing.FRAME * me.lovkar.wakingworld.client.spear.ChargeRing.FRAMES
+                    && a.getHeight() == me.lovkar.wakingworld.client.spear.ChargeRing.FRAME, "15 charge_ring.png is " + a.getWidth() + "x" + a.getHeight() + ", not 25 frames of 20x20");
+            r3Expect(b.getWidth() == me.lovkar.wakingworld.client.spear.ChargeRing.OVER_FRAME * me.lovkar.wakingworld.client.spear.ChargeRing.OVER_FRAMES
+                    && b.getHeight() == me.lovkar.wakingworld.client.spear.ChargeRing.OVER_FRAME, "15 charge_ring_over.png is " + b.getWidth() + "x" + b.getHeight() + ", not 14 frames of 26x26");
+            // frame k of the inner ring has the lit segments of k: the count of fully opaque pixels never falls with k, and frame 0 has none but the pips
+            int prevOpaque = -1;
+            for (int k = 0; k < 25; k++) {
+                int opaque = 0;
+                for (int y = 0; y < 20; y++) for (int x = 0; x < 20; x++) if ((a.getRGB(k * 20 + x, y) >>> 24) == 255) opaque++;
+                r3Expect(opaque >= prevOpaque, "15 charge_ring frame " + k + " has fewer lit pixels than the one before");
+                prevOpaque = opaque;
+            }
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException("round 3: 15 the ring textures: " + ex, ex);
+        }
+        // the hold as the feedback reads it (SpearCharge's rules): Dash, minimum 6, full 60, overcharge 20 with the Void Sigil
+        var dash = me.lovkar.wakingworld.titanspear.Ability.DASH;
+        var c0 = me.lovkar.wakingworld.client.spear.ChargeRing.Charge.of(dash, false, 5, 60, 20, true);
+        var c1 = me.lovkar.wakingworld.client.spear.ChargeRing.Charge.of(dash, false, 6, 60, 20, true);
+        var c2 = me.lovkar.wakingworld.client.spear.ChargeRing.Charge.of(dash, false, 60, 60, 20, true);
+        var c3 = me.lovkar.wakingworld.client.spear.ChargeRing.Charge.of(dash, false, 79, 60, 20, true);
+        var c4 = me.lovkar.wakingworld.client.spear.ChargeRing.Charge.of(dash, false, 80, 60, 20, true);
+        var c5 = me.lovkar.wakingworld.client.spear.ChargeRing.Charge.of(dash, false, 80, 60, 20, false);
+        r3Expect(c0.f() == -1.0F && c0.f0() == 0.0F && c1.f() == 0.0F && c2.f() == 1.0F && c2.full() && !c1.full() && c2.fullHeld() == 60 && c2.min() == 6,
+                "15 a hold's fraction is -1 below the minimum, 0 at it and 1 at full");
+        r3Expect(!c2.over() && !c3.over() && c4.over() && c4.pastFull() == 20 && c3.pastFull() == 19 && !c5.over(), "15 a hold is overcharged 20 ticks past full, with the Void Sigil only");
+        var combo = me.lovkar.wakingworld.client.spear.ChargeRing.Charge.of(dash, true, 56, 60, 20, true);
+        r3Expect(combo.min() == 2 && combo.fullHeld() == 56 && combo.f() == 1.0F && combo.full(), "15 a combo hold has its minimum at 2 and reaches full 4 ticks sooner");
+        r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.Charge.of(dash, false, 5, 5, 20, true).fullHeld() == 7, "15 a full charge below the minimum is guarded");
+        // the stages, the hum, the embers, the vein, the FOV
+        float[][] stages = {{-1.0F, 0}, {0.0F, 0}, {0.33F, 0}, {1.0F / 3.0F, 1}, {0.6F, 1}, {2.0F / 3.0F, 2}, {0.99F, 2}, {1.0F, 3}};
+        for (float[] st : stages) r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.stageOf(st[0]) == (int) st[1], "15 stageOf(" + st[0] + ")");
+        r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.humPitch(0.0F) == 0.8F && Math.abs(me.lovkar.wakingworld.client.spear.ChargeRing.humPitch(1.0F) - 1.3F) < 1.0E-6F
+                && me.lovkar.wakingworld.client.spear.ChargeRing.humPitch(-1.0F) == 0.8F && Math.abs(me.lovkar.wakingworld.client.spear.ChargeRing.humPitch(0.5F) - 1.05F) < 1.0E-6F, "15 the hum's pitch is 0.8 + 0.5 f");
+        r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.emberScale(0.0F) == 1.0F && me.lovkar.wakingworld.client.spear.ChargeRing.emberScale(1.0F) == 2.5F
+                && me.lovkar.wakingworld.client.spear.ChargeRing.emberScale(2.0F) == 2.5F, "15 the embers grow from x1 to x2.5");
+        r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.veinHz(0.0F) == 1.0F && me.lovkar.wakingworld.client.spear.ChargeRing.veinHz(1.0F) == 3.0F
+                && me.lovkar.wakingworld.client.spear.ChargeRing.veinHz(0.5F) == 2.0F, "15 the vein pulses at 1 + 2 f Hz");
+        r3Expect(Math.abs(me.lovkar.wakingworld.client.spear.ChargeRing.fovPush(0.0F) - 0.08F) < 1.0E-6F && Math.abs(me.lovkar.wakingworld.client.spear.ChargeRing.fovPush(1.0F) - 0.14F) < 1.0E-6F,
+                "15 the field of view narrows by 8 % to 14 %");
+        // the combo arc: the whole 17 columns at the start of the window, shrinking about the middle, gone when it closes; a circle's drop
+        r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.arcHalfWidth(1.0F) == 8 && me.lovkar.wakingworld.client.spear.ChargeRing.arcHalfWidth(0.5F) == 4
+                && me.lovkar.wakingworld.client.spear.ChargeRing.arcHalfWidth(0.01F) == 0 && me.lovkar.wakingworld.client.spear.ChargeRing.arcHalfWidth(0.0F) == -1
+                && me.lovkar.wakingworld.client.spear.ChargeRing.arcHalfWidth(-1.0F) == -1, "15 the combo arc's width");
+        int lastHalf = 9;
+        for (float left = 1.0F; left > 0.0F; left -= 0.01F) {
+            int half = me.lovkar.wakingworld.client.spear.ChargeRing.arcHalfWidth(left);
+            r3Expect(half <= lastHalf && half >= 0 && half <= 8, "15 the combo arc grows again as the window runs out at " + left);
+            lastHalf = half;
+        }
+        r3Expect(me.lovkar.wakingworld.client.spear.ChargeRing.arcDrop(0) == 0 && me.lovkar.wakingworld.client.spear.ChargeRing.arcDrop(8) == 2
+                && me.lovkar.wakingworld.client.spear.ChargeRing.arcDrop(-8) == me.lovkar.wakingworld.client.spear.ChargeRing.arcDrop(8), "15 the arc's curve");
+        // the window's share left (SpearComboClient.windowLeft): a release of ability 2 at game time 100 with a 60-tick window: full at the release, half
+        // 30 ticks on, nothing from tick 160, nothing for no window, no release yet or a clock from before it
+        r3Expect(me.lovkar.wakingworld.client.spear.SpearComboClient.windowLeft(2, 100L, 60, 100L, 0.0F) == 1.0F
+                && Math.abs(me.lovkar.wakingworld.client.spear.SpearComboClient.windowLeft(2, 100L, 60, 130L, 0.0F) - 0.5F) < 1.0E-6F
+                && Math.abs(me.lovkar.wakingworld.client.spear.SpearComboClient.windowLeft(2, 100L, 60, 129L, 0.5F) - 30.5F / 60.0F) < 1.0E-5F
+                && me.lovkar.wakingworld.client.spear.SpearComboClient.windowLeft(2, 100L, 60, 160L, 0.0F) == -1.0F
+                && me.lovkar.wakingworld.client.spear.SpearComboClient.windowLeft(2, 100L, 0, 100L, 0.0F) == -1.0F
+                && me.lovkar.wakingworld.client.spear.SpearComboClient.windowLeft(-1, 100L, 60, 100L, 0.0F) == -1.0F
+                && me.lovkar.wakingworld.client.spear.SpearComboClient.windowLeft(2, 100L, 60, 99L, 0.0F) == -1.0F, "15 the combo window's share left");
+        me.lovkar.wakingworld.client.spear.SpearComboClient.clear();
+        r3Expect(me.lovkar.wakingworld.client.spear.SpearComboClient.lastAbilityIndex() == -1, "15 no last ability before the first release");
+        // the soul wisp flies exactly as long as the heal is held back, and a kill's is twice the size
+        r3Expect(me.lovkar.wakingworld.client.fx.effects.SoulWispFx.FLIGHT == me.lovkar.wakingworld.titanspear.SpearLifeSteal.DELAY
+                && me.lovkar.wakingworld.client.fx.effects.SoulWispFx.KILL == 2.0, "15 a soul's flight is the heal's delay, and a kill's wisp is twice the size");
+        // the twelve sounds: each is in sounds.json with its file, its subtitle line and the player category
+        try {
+            java.nio.file.Path res = java.nio.file.Paths.get("resources", "assets", "wakingworld");
+            com.google.gson.JsonObject sounds = fxJson(res.resolve("sounds.json"));
+            com.google.gson.JsonObject lang = fxJson(res.resolve("lang/en_us.json"));
+            String[] names = {"charge_hum", "charge_stage", "charge_full", "overcharge_hum", "overcharge_ready", "overcharge_release", "soul_steal", "soul_take",
+                    "heart_bind", "void_bind", "combo_chime", "combo_cut"};
+            for (String n : names) {
+                com.google.gson.JsonObject e = sounds.getAsJsonObject("item.titan_spear." + n);
+                r3Expect(e != null, "15 sounds.json has no item.titan_spear." + n);
+                r3Expect("player".equals(e.get("category").getAsString()) && e.getAsJsonArray("sounds").size() == 1, "15 " + n + ": category or sound list");
+                String file = e.getAsJsonArray("sounds").get(0).getAsJsonObject().get("name").getAsString();
+                r3Expect(file.equals("wakingworld:item/titan_spear/" + n) && java.nio.file.Files.size(res.resolve("sounds/item/titan_spear/" + n + ".ogg")) > 1000, "15 " + n + ": the OGG is missing or tiny");
+                String sub = e.get("subtitle").getAsString();
+                r3Expect(sub.equals("subtitles.wakingworld.item.titan_spear." + n) && lang.has(sub), "15 " + n + ": the subtitle line");
+            }
+            // the loops are 2.000 s of mono 44.1 kHz in the OGG (88200 samples): read from the Ogg's last page, its granule position
+            for (String n : new String[]{"charge_hum", "overcharge_hum"}) {
+                byte[] ogg = java.nio.file.Files.readAllBytes(res.resolve("sounds/item/titan_spear/" + n + ".ogg"));
+                long granule = -1;
+                for (int i = ogg.length - 27; i >= 0; i--) {
+                    if (ogg[i] == 'O' && ogg[i + 1] == 'g' && ogg[i + 2] == 'g' && ogg[i + 3] == 'S') {
+                        granule = 0;
+                        for (int b = 7; b >= 0; b--) granule = (granule << 8) | (ogg[i + 6 + b] & 0xFF);
+                        break;
+                    }
+                }
+                r3Expect(granule == 88200L, "15 " + n + " is " + granule + " samples long, not 88200 (2.000 s)");
+            }
+        } catch (java.io.IOException ex) {
+            throw new IllegalStateException("round 3: 15 the sounds: " + ex, ex);
+        }
+        // R3b's polish: a long dash's bolt has more segments (about one a block, 8 to 24), and the short bolt is as it was
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearFxMath.boltSegments(0.0) == 8 && me.lovkar.wakingworld.titanspear.SpearFxMath.boltSegments(8.0) == 8
+                && me.lovkar.wakingworld.titanspear.SpearFxMath.boltSegments(9.0) == 9 && me.lovkar.wakingworld.titanspear.SpearFxMath.boltSegments(40.0) == 24
+                && me.lovkar.wakingworld.titanspear.SpearFxMath.boltSegments(200.0) == me.lovkar.wakingworld.titanspear.SpearFxMath.BOLT_SEGMENTS_MAX, "15 a bolt's segments grow with its length");
+        for (int i = 0; i <= 8; i++) {
+            r3Expect(me.lovkar.wakingworld.titanspear.SpearFxMath.boltOffset(7L, 4, i) == me.lovkar.wakingworld.titanspear.SpearFxMath.boltOffset(7L, 4, i, 8), "15 the short bolt changed");
+        }
+        for (int i = 0; i <= 24; i++) {
+            double o = me.lovkar.wakingworld.titanspear.SpearFxMath.boltOffset(11L, 6, i, 24);
+            r3Expect(Math.abs(o) <= me.lovkar.wakingworld.titanspear.SpearFxMath.BOLT_JITTER && (i != 0 && i != 24 || o == 0.0), "15 a 24-segment bolt strays too far or is not pinned at its ends");
+        }
+        System.out.println("round 3 (R3f): ring frames, charge numbers, combo arc, the textures' sizes, the wisp's flight and the twelve sounds OK");
     }
 
     /** R3g: case 18, the charge move speed (plan 3.4). */
