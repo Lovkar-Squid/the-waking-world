@@ -553,6 +553,7 @@ public final class WakingNet {
      */
     public static void chargeCancel(ServerPlayer player) {
         me.lovkar.wakingworld.titanspear.SpearChargeReports.forget(player.getUUID());
+        me.lovkar.wakingworld.titanspear.TitanSpears.takeUse(player.getUUID());          // the combo claim of the use that was cancelled
         if (player.isUsingItem() && player.getUseItem().getItem() instanceof me.lovkar.wakingworld.item.TitanSpearItem) player.stopUsingItem();
     }
 

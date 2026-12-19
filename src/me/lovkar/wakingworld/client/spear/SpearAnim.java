@@ -80,8 +80,22 @@ public final class SpearAnim {
     /** How many ticks old a sampled charge pose may be and still be the one a beat that starts now was released from. */
     private static final int DRAWN_FRESH = 10;
 
+    /**
+     * The pose the hand showed when a use began while a beat still played (a combo, round 3 plan 3.3): its charge blends from it, not from rest,
+     * over {@link SpearPoses#COMBO_BLEND} ticks. Kept for the length of the charge.
+     */
+    private static final class ComboFrom {
+        final Pose pose = new Pose();
+        boolean active;
+        /** The use's ticks (with the partial) when the snapshot was taken: the blend's clock runs from there. */
+        float at;
+        /** The use's whole ticks at the last sample: a smaller count is a new use. */
+        int lastTicks;
+    }
+
     private static final Map<Integer, Entry> LIVE = new HashMap<>();
     private static final Map<Integer, Drawn> DRAWN = new HashMap<>();
+    private static final Map<Integer, ComboFrom> COMBO_FROM = new HashMap<>();
     /** One melee swing in progress per entity: whether it is a sweep, and when the last one began. */
     private static final class Swing {
         boolean active, sweep;
@@ -206,6 +220,7 @@ public final class SpearAnim {
         LIVE.clear();
         SWINGS.clear();
         DRAWN.clear();
+        COMBO_FROM.clear();
         scratchId = Integer.MIN_VALUE;
         leaned = false;
         sweepAt = -1;
@@ -227,6 +242,8 @@ public final class SpearAnim {
             if (who == null || who.isRemoved() || age > MAX_TICKS || age > SpearPoses.end(e.beat, e.variant, e.hook, e.impact, e.released) + 2) it.remove();
         }
         DRAWN.values().removeIf(d -> tick - d.at > MAX_TICKS);
+        // a use that is over (or a player no longer here) forgets its combo snapshot, even when no frame drew him in between
+        COMBO_FROM.keySet().removeIf(id -> !(mc.level.getEntity(id) instanceof Player p) || !charging(p));
         SWINGS.keySet().removeIf(id -> {
             Entity who = mc.level.getEntity(id);
             return who == null || who.isRemoved();
@@ -254,9 +271,13 @@ public final class SpearAnim {
         return stack.getItem() instanceof TitanSpearItem && !TitanSpearItem.hollow(stack);
     }
 
-    /** The ability a use in this hand fires: the selected one in the main hand, the Rift in the off hand. */
-    private static Ability abilityIn(InteractionHand hand, ItemStack stack) {
-        return hand == InteractionHand.MAIN_HAND ? TitanSpearItem.selected(stack) : Ability.RIFT;
+    /**
+     * The ability a use in this hand fires: the Rift in the off hand; in the main hand the local player's is the one his screen shows (the
+     * pending pick first, through {@code spearUseAbility}, round 3 plan 3.3 - the use fires it on both sides), another player's the stack's.
+     */
+    private static Ability abilityIn(Player player, InteractionHand hand, ItemStack stack) {
+        if (hand != InteractionHand.MAIN_HAND) return Ability.RIFT;
+        return own(player.getId()) ? WakingWorld.hooks.spearUseAbility(player.getMainHandItem()) : TitanSpearItem.selected(stack);
     }
 
     /** True when the entity is drawing a working spear in its main hand. */
@@ -266,11 +287,16 @@ public final class SpearAnim {
 
     /** The live beat's pose, or false when there is none (or it is over, and is forgotten). */
     private static boolean beat(int id, float partial, Pose out) {
+        return beat(id, partial, out, false);
+    }
+
+    /** The same; {@code keep} leaves a beat that is over where it is (a combo's snapshot only looks). */
+    private static boolean beat(int id, float partial, Pose out, boolean keep) {
         Entry e = LIVE.get(id);
         if (e == null) return false;
         float t = time(e, partial);
         if (t >= SpearPoses.end(e.beat, e.variant, e.hook, e.impact, e.released)) {
-            LIVE.remove(id);
+            if (!keep) LIVE.remove(id);
             return false;
         }
         SpearPoses.beat(e.beat, e.variant, t, e.hook, e.impact, e.released, e.from, out);
@@ -308,13 +334,32 @@ public final class SpearAnim {
      */
     private static void sample(Player player, float partial, float swingProcess, Pose out) {
         if (charging(player)) {
-            SpearPoses.charge(abilityIn(InteractionHand.MAIN_HAND, player.getUseItem()), player.getTicksUsingItem() + partial, out);
+            Ability ability = abilityIn(player, InteractionHand.MAIN_HAND, player.getUseItem());
+            int using = player.getTicksUsingItem();
+            float useTicks = using + partial;
+            // a use that begins while a beat still plays (the next ability inside the combo window) charges from the pose the hand shows then,
+            // not from rest. The snapshot is taken on the first frame the use is drawn and kept: the local player's use begins in the tick's
+            // key handling and his entity tick counts it once before any frame, so that frame is already a tick or so into the use, and the
+            // blend's own clock starts there (the hand does not jump on it)
+            ComboFrom cf = COMBO_FROM.get(player.getId());
+            if (cf == null || using < cf.lastTicks) {
+                if (cf == null) {
+                    cf = new ComboFrom();
+                    COMBO_FROM.put(player.getId(), cf);
+                }
+                cf.active = beat(player.getId(), partial, cf.pose, true);
+                cf.at = useTicks;
+            }
+            cf.lastTicks = using;
+            if (cf.active) SpearPoses.chargeFrom(ability, useTicks, useTicks - cf.at, cf.pose, out);
+            else SpearPoses.charge(ability, useTicks, out);
             // remembered for the beat the release starts: it begins on this very pose, so the release does not jump
             Drawn d = DRAWN.computeIfAbsent(player.getId(), k -> new Drawn());
             d.pose.set(out);
             d.at = tick;
             return;
         }
+        COMBO_FROM.remove(player.getId());                                    // not charging: the next use takes a new snapshot
         if (beat(player.getId(), partial, out)) return;
         if (swingProcess > 0.0F && swingProcess < 1.0F) {
             swing(player, swingProcess, out);

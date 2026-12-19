@@ -109,8 +109,9 @@ public final class SpearKeys {
     public static Ability displayed(ItemStack stack) {
         LocalPlayer player = Minecraft.getInstance().player;
         boolean inHand = player != null && stack == player.getMainHandItem();
-        Ability pending = PENDING.wanted();
-        return pending != null && inHand && stack.getItem() instanceof TitanSpearItem ? pending : TitanSpearItem.selected(stack);
+        // the use fires what this shows (round 3 plan 3.3, WheelMath.useAbility): the pending pick of the spear in hand first
+        return inHand && stack.getItem() instanceof TitanSpearItem ? WheelMath.useAbility(PENDING.wanted(), TitanSpearItem.selected(stack))
+                : TitanSpearItem.selected(stack);
     }
 
     /** Ticks left of an ability's cooldown on this stack, by the client's game clock (all dimensions share the overworld's time). */
@@ -160,8 +161,9 @@ public final class SpearKeys {
             return;
         }
         if (player.isUsingItem() && player.getUseItem().getItem() instanceof TitanSpearItem) {
-            // charging: a V press cancels the charge, and a V that stays down opens nothing (no wheel, no tap on its release);
-            // the "next" key keeps its round-2 path (pick refuses while using, with the busy line)
+            // charging: a V press cancels the charge, and a V that stays down opens nothing (no wheel, no tap on its release); a V
+            // made with the click was already taken as this use's pick (beforeUse); the "next" key keeps its round-2 path (pick refuses
+            // while using, with the busy line)
             if (clicked) cancelCharge(mc, player);
             else if (nextClicked) cycle(player, stack, 1);
             held = 0;
@@ -182,6 +184,26 @@ public final class SpearKeys {
             swallow = false;
             if (tap) cycle(player, stack, 1);
         }
+    }
+
+    /**
+     * A main-hand use of a working spear begins (TitanSpearItem.use on this client, from vanilla's key handling, which runs after the
+     * tick's Pre event and before {@link #onClientTick}): V pressed with the click or just before it picks for this very use (R3c's look
+     * check, "V and right-click pressed together"). Without this the tap would only be taken on V's release, after the use had begun with
+     * the old ability - and a V seen by {@link #onClientTick} while the charge runs is the cancel (plan 3.4). The key, if still down,
+     * then opens nothing and taps no more on its release, as a V held through a charge. A V pressed once the charge runs stays the cancel.
+     */
+    public static void beforeUse(ItemStack stack) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.screen != null || stack != player.getMainHandItem() || !working(stack)) return;
+        boolean clicked = false;
+        while (WHEEL.consumeClick()) clicked = true;
+        boolean down = WHEEL.isDown();
+        boolean tap = WheelMath.tapAtUse(clicked, down, held, swallow);
+        held = 0;
+        if (down) swallow = true;
+        if (tap) cycle(player, stack, 1);
     }
 
     /** Sneak and scroll cycles the power, in place of the hotbar; only with a working spear, no screen open and the option on. */
@@ -269,7 +291,10 @@ public final class SpearKeys {
             return Pick.LOCKED;
         }
         long now = Minecraft.getInstance().level == null ? 0L : Minecraft.getInstance().level.getGameTime();
-        if (player.isUsingItem() || stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).lockLeft(now) > 0) {
+        // the global lock holds a pick back, except while the combo window the last release opened is still open (round 3 plan 3.3; the server
+        // allows it by the same rule in setAbility); a pick while a charge is under way is never taken
+        boolean locked = stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).lockLeft(now) > 0 && !SpearComboClient.windowOpenNow(now);
+        if (player.isUsingItem() || locked) {
             say(Component.translatable("chat.wakingworld.titan_spear.busy"));
             play(WakingSounds.SPEAR_WHEEL_LOCKED.get(), 1.0F);
             return Pick.REFUSED;

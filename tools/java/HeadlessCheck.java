@@ -2686,8 +2686,149 @@ public class HeadlessCheck {
         Round3bCheck.run();
     }
 
-    /** R3c fills this. */
+    /**
+     * R3c: the combo window (plan 3.3), cases 8 (the combo part), 14 (the combo blend) and 16 (the use intent), and the shape of the code that
+     * carries them. The server's side of a combo (the lock, the cuts, the intent) is run by the spearcombo probe.
+     */
     private static void round3c() {
+        var Ab = me.lovkar.wakingworld.titanspear.Ability.values();
+        var rift = me.lovkar.wakingworld.titanspear.Ability.RIFT;
+        var dash = me.lovkar.wakingworld.titanspear.Ability.DASH;
+        var volley = me.lovkar.wakingworld.titanspear.Ability.VOLLEY;
+        var chain = me.lovkar.wakingworld.titanspear.Ability.CHAIN;
+        var slam = me.lovkar.wakingworld.titanspear.Ability.SLAM;
+        final long now = 3_000_000L;
+
+        // case 8, the combo part: the window is judged at the use's start, for a different ability, with 4 ticks of grace
+        var afterDash = me.lovkar.wakingworld.titanspear.SpearReady.NONE.used(dash, now, 120, 30);
+        r3Expect(afterDash.comboWindow(chain, now + 4, 4) && afterDash.comboWindow(chain, now + 30, 4) && afterDash.comboWindow(chain, now + 34, 4),
+                "a different ability whose use began inside the window or within the grace is in the combo window");
+        r3Expect(!afterDash.comboWindow(chain, now + 35, 4) && !afterDash.comboWindow(chain, now + 300, 4), "a use that began after window + grace is not");
+        r3Expect(!afterDash.comboWindow(dash, now + 5, 4) && !afterDash.comboWindow(dash, now + 30, 4), "the same ability as the last is never in the window");
+        r3Expect(!me.lovkar.wakingworld.titanspear.SpearReady.NONE.comboWindow(chain, now, 4)
+                && !me.lovkar.wakingworld.titanspear.SpearReady.NONE.used(dash, now, 120, 0).comboWindow(chain, now + 5, 4)
+                && !me.lovkar.wakingworld.titanspear.SpearReady.NONE.used(dash, now, 120).comboWindow(chain, now + 5, 4),
+                "no window (comboUntil 0) is no combo, whatever the ability");
+        var C = me.lovkar.wakingworld.titanspear.SpearReady.Check.class;
+        var OK = C.getEnumConstants()[0];
+        var BUSY = C.getEnumConstants()[1];
+        var COOLING = C.getEnumConstants()[2];
+        r3Expect(OK.name().equals("OK") && BUSY.name().equals("BUSY") && COOLING.name().equals("COOLING"), "the check results");
+        r3Expect(afterDash.check(chain, now + 4, true) == OK && afterDash.check(chain, now + 4, false) == BUSY,
+                "check(.., true) is not busy for a different ability inside the lock; without the claim it is busy");
+        r3Expect(afterDash.check(dash, now + 4, true) == BUSY, "check(.., true) is busy for the same ability inside the lock");
+        var chainCooling = afterDash.used(chain, now + 2, 160, 30);
+        r3Expect(chainCooling.check(chain, now + 14, true) == COOLING && chainCooling.check(volley, now + 4, true) == OK
+                && chainCooling.check(dash, now + 14, true) == COOLING, "check(.., true) is cooling when the ability is cooling, lock or no lock");
+        // the config's window length: seconds to ticks, 0 off, at most 100
+        r3Expect(me.lovkar.wakingworld.titanspear.SpearCooldowns.comboTicks(1.5) == 30 && me.lovkar.wakingworld.titanspear.SpearCooldowns.comboTicks(0.0) == 0
+                && me.lovkar.wakingworld.titanspear.SpearCooldowns.comboTicks(9.0) == 100, "comboTicks: 1.5 s is 30, 0 is off, the longest is 100");
+
+        // the client's own window (the record of its last accepted release, SpearComboClient)
+        r3Expect(me.lovkar.wakingworld.client.spear.SpearComboClient.windowOpen(dash.index(), now, 30, chain.index(), now + 4)
+                && me.lovkar.wakingworld.client.spear.SpearComboClient.windowOpen(dash.index(), now, 30, chain.index(), now + 30)
+                && !me.lovkar.wakingworld.client.spear.SpearComboClient.windowOpen(dash.index(), now, 30, chain.index(), now + 31)
+                && !me.lovkar.wakingworld.client.spear.SpearComboClient.windowOpen(dash.index(), now, 30, dash.index(), now + 4)
+                && !me.lovkar.wakingworld.client.spear.SpearComboClient.windowOpen(dash.index(), now, 0, chain.index(), now + 4)
+                && !me.lovkar.wakingworld.client.spear.SpearComboClient.windowOpen(-1, now, 30, chain.index(), now + 4)
+                && !me.lovkar.wakingworld.client.spear.SpearComboClient.windowOpen(dash.index(), now, 30, chain.index(), now - 1),
+                "the client's window: a different ability, at or after the release, within the window; off with 0 ticks, no last use, or from an earlier clock");
+
+        // case 16: the use intent: the pending pick wins, null falls back to the selection
+        r3Expect(me.lovkar.wakingworld.titanspear.WheelMath.useAbility(dash, rift) == dash && me.lovkar.wakingworld.titanspear.WheelMath.useAbility(null, rift) == rift
+                && me.lovkar.wakingworld.titanspear.WheelMath.useAbility(rift, slam) == rift && me.lovkar.wakingworld.titanspear.WheelMath.useAbility(null, slam) == slam,
+                "WheelMath.useAbility: the pending pick, else the selection");
+        // "Slam, V, V": the pending pick is what fires, even when the stack still shows the first one (the server dropped the second pick)
+        var pending = new me.lovkar.wakingworld.titanspear.WheelMath.PendingPick();
+        pending.pick(dash, slam, 100);
+        pending.pick(chain, slam, 101);
+        r3Expect(me.lovkar.wakingworld.titanspear.WheelMath.useAbility(pending.wanted(), slam) == chain, "after two quick picks the second is what the use fires");
+        // "V and right-click pressed together": a V press made with the click (same tick) or just before it (still down, not yet a hold) is the
+        // tap of that very use, so the use fires the next ability; a swallowed press, a hold, no press, or one that has not counted yet is not
+        r3Expect(me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(true, true, 0, false), "V pressed in the click's own tick is the use's tap");
+        r3Expect(me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, true, 1, false) && me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, true, 4, false),
+                "V pressed a tick or more before the click and still down (not yet a hold) is the use's tap");
+        r3Expect(me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(true, false, 0, false), "V pressed and let go between two ticks, with the click, is the use's tap");
+        r3Expect(!me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, true, 0, true) && !me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(true, true, 2, true),
+                "a swallowed V (it opened the wheel, or went down during a charge) is never a tap");
+        r3Expect(!me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, false, 0, false) && !me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, true, 0, false)
+                && !me.lovkar.wakingworld.titanspear.WheelMath.tapAtUse(false, true, me.lovkar.wakingworld.titanspear.WheelMath.HOLD_TICKS, false),
+                "no V, a V that has not counted yet (pressed in a screen) or a hold is not a tap");
+
+        // case 14, the combo part: the charge blends from the pose the hand shows when the use begins, with no snap and the blade never back
+        r3Expect(SpearPoses.COMBO_BLEND == 6, "COMBO_BLEND is 6 ticks");
+        SpearPoses.Pose a = new SpearPoses.Pose(), b = new SpearPoses.Pose(), from = new SpearPoses.Pose(), settled = new SpearPoses.Pose();
+        record Live(String what, SpearPoses.Beat beat, int variant, float t, float hook, me.lovkar.wakingworld.titanspear.Ability draw) {
+        }
+        java.util.List<Live> lives = java.util.List.of(
+                new Live("mid-Slam lift", SpearPoses.Beat.SLAM, 0, 6.0F, -1, slam), new Live("late Slam hang", SpearPoses.Beat.SLAM, 0, 15.0F, -1, slam),
+                new Live("early Dash", SpearPoses.Beat.DASH, 0, 1.0F, -1, dash), new Live("mid-Dash", SpearPoses.Beat.DASH, 0, 3.0F, -1, dash),
+                new Live("a full Dash's stab", SpearPoses.Beat.DASH, 10, 7.0F, -1, dash),
+                new Live("mid-Chain whip", SpearPoses.Beat.CHAIN, 3, 2.0F, 8, chain), new Live("a grapple braced", SpearPoses.Beat.CHAIN, 2, 9.0F, 4, chain),
+                new Live("a pull braced", SpearPoses.Beat.CHAIN, 0, 7.0F, 4, chain), new Live("mid-Volley", SpearPoses.Beat.VOLLEY, 0, 5.0F, -1, volley));
+        int blended = 0;
+        for (Live l : lives) {
+            SpearPoses.settled(l.draw(), settled);
+            SpearPoses.beat(l.beat(), l.variant(), l.t(), l.hook(), -1, -1, settled, from);
+            // the chain's whip lifts the arm a little past level (the blade 2 degrees back at X -1.6): R3p's own tolerance of -0.2 for a beat; the blend
+            // then may be no further back than the pose it starts from
+            float fromFwd = -SpearPoses.bladeDir(from)[2];
+            r3Expect(fromFwd >= -0.2F, l.what() + ": the pose the combo starts from points the blade back (" + fromFwd + ")");
+            float floor = Math.min(fromFwd, 0.0F) - 0.01F;
+            for (me.lovkar.wakingworld.titanspear.Ability target : Ab) {
+                // the hand is first drawn charging a tick or so into the use (the local player's entity tick counts the use once before any
+                // frame): the snapshot is taken there and the blend's clock starts there, so every start from 0 to 2 ticks is sampled
+                for (float at : new float[] {0.0F, 0.5F, 1.0F, 1.5F, 1.95F}) {
+                    String what = "a " + target + " charge from the " + l.what() + " (snapshot " + at + " ticks in)";
+                    SpearPoses.chargeFrom(target, at, 0.0F, from, a);
+                    r3Expect(a.near(from, 1.0E-5F), what + " does not begin exactly on the pose the hand showed:" + poseDiff(from, a));
+                    int min = Math.max(4, target.minCharge());
+                    for (float s = 0.05F; at + s <= min + 40.0F; s += 0.05F) {
+                        SpearPoses.chargeFrom(target, at + s, s, from, b);
+                        poseJump(a, b, what + " at " + s);
+                        r3Expect(-SpearPoses.bladeDir(b)[2] >= floor, what + ": the blade points back at " + s + " (" + -SpearPoses.bladeDir(b)[2] + ", from " + fromFwd + ")");
+                        a.set(b);
+                        blended++;
+                    }
+                    // by the end of the blend it is the normal charge pose (so the release at 2 ticks starts from the pose the blend reached, and a long one the usual charge)
+                    SpearPoses.chargeFrom(target, at + SpearPoses.COMBO_BLEND, SpearPoses.COMBO_BLEND, from, a);
+                    SpearPoses.charge(target, at + SpearPoses.COMBO_BLEND, b);
+                    r3Expect(a.near(b, 1.0E-4F), what + " is not the normal charge once the blend is over:" + poseDiff(a, b));
+                }
+                // the four-argument form is the blend whose clock is the use's own
+                SpearPoses.chargeFrom(target, 3.0F, from, a);
+                SpearPoses.chargeFrom(target, 3.0F, 3.0F, from, b);
+                r3Expect(a.near(b, 1.0E-6F), "chargeFrom(" + target + ", 3, from) is the blend on the use's own clock");
+            }
+        }
+        // the animation carries it: a charge on a use that begins during a beat snapshots the live pose (once, on the first frame the use is
+        // drawn, which for the local player is never at 0 ticks) and blends from it on the snapshot's clock; an ended use forgets its snapshot
+        String anim, keys, item, hooks;
+        try {
+            anim = java.nio.file.Files.readString(java.nio.file.Paths.get("src", "me", "lovkar", "wakingworld", "client", "spear", "SpearAnim.java"));
+            keys = java.nio.file.Files.readString(java.nio.file.Paths.get("src", "me", "lovkar", "wakingworld", "client", "spear", "SpearKeys.java"));
+            item = java.nio.file.Files.readString(java.nio.file.Paths.get("src", "me", "lovkar", "wakingworld", "item", "TitanSpearItem.java"));
+            hooks = java.nio.file.Files.readString(java.nio.file.Paths.get("src", "me", "lovkar", "wakingworld", "client", "WakingWorldClient.java"));
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("round 3 (R3c): " + e);
+        }
+        r3Expect(anim.contains("SpearPoses.chargeFrom(ability, useTicks, useTicks - cf.at, cf.pose, out)") && !anim.contains("getTicksUsingItem() == 0")
+                        && anim.contains("COMBO_FROM.keySet().removeIf(") && anim.contains("spearUseAbility"),
+                "SpearAnim does not blend a combo's charge from the live pose on the snapshot's clock, waits for a 0-tick frame the local player never has,"
+                        + " keeps an ended use's snapshot, or does not charge the ability the screen shows");
+        r3Expect(item.contains("spearComboStarted()") && item.indexOf("spearComboStarted()") < item.indexOf("public void releaseUsing("),
+                "the combo chime does not play when a combo use starts (TitanSpearItem.use)");
+        r3Expect(keys.contains("SpearComboClient.windowOpenNow(") && item.contains("spearComboOpen(") && item.contains("sendUseIntent(") && item.contains("spearCut(")
+                && hooks.contains("spearUseAbility") && hooks.contains("SpearKeys.displayed"), "the use intent, the client's combo record or the cut is not wired");
+        // the intent goes out of use() before anything that can refuse the use, so the server has it when the use packet comes
+        int use = item.indexOf("public InteractionResultHolder<ItemStack> use("), intent = item.indexOf("sendUseIntent(", use), refused = item.indexOf("refusal(level, player, stack, ability, combo)", use);
+        r3Expect(use > 0 && intent > use && refused > intent, "TitanSpearItem.use does not send the intent before its own refusal check");
+        // V with the click: the client's use takes a pending V press as its tap before it asks what it fires (and so before the intent goes out)
+        int begins = item.indexOf("WakingWorld.hooks.spearUseBegins(stack)", use), fires = item.indexOf("Ability fired = abilityIn(level, hand, stack)", begins);
+        r3Expect(begins > use && fires > begins && fires < intent && hooks.contains("SpearKeys.beforeUse(stack)")
+                        && keys.contains("WheelMath.tapAtUse(clicked, down, held, swallow)") && keys.indexOf("public static void beforeUse(") > 0 && keys.indexOf("WHEEL.consumeClick()", keys.indexOf("public static void beforeUse(")) > 0,
+                "a V pressed with the click is not taken as that use's pick before the client's use decides what it fires");
+        System.out.println("round 3 (R3c): the combo window, the client's record, the use intent and " + blended + " combo-blend samples (" + lives.size() + " live poses x 5 abilities) OK");
     }
 
     /** R3d: the relics (case 13), in Round3dCheck. */

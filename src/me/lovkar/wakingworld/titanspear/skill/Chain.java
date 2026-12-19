@@ -244,10 +244,18 @@ public final class Chain {
             return endTick < 0;
         }
 
-        /** No fall damage while the state runs, and until 40 ticks after it ended. */
+        /** No fall damage while the state runs, and until 40 ticks after it ended (a cut chain: until its holder lands, plan 3.3). */
         @Override
         public boolean noFall(long now) {
+            if (wasCut()) return cutNoFall(now);
             return endTick < 0 || now - t0 <= endTick + SpearMotion.CHAIN_NO_FALL_AFTER;
+        }
+
+        /** A combo release of a moving ability lets the chain go: what it pulled gets its control, then the usual end (CHAIN_END). */
+        @Override
+        protected void onCut(int t) {
+            if (pulling && pullTarget != null) finishPull(pullTarget, t);
+            else end(t);
         }
 
         @Override
@@ -271,6 +279,7 @@ public final class Chain {
 
         @Override
         protected boolean over(int t) {
+            if (wasCut()) return cutOver(t);
             return (endTick >= 0 && t > endTick + SpearMotion.CHAIN_NO_FALL_AFTER)
                     || t > plan.hookTick() + Math.max(grappleTicks, pullTicks) + SpearMotion.CHAIN_NO_FALL_AFTER + SpearMotion.STATE_GRACE;
         }

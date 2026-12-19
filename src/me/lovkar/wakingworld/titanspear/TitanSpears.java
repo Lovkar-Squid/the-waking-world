@@ -7,6 +7,7 @@ import me.lovkar.wakingworld.advancement.WakingTriggers;
 import me.lovkar.wakingworld.entity.ColossusEntity;
 import me.lovkar.wakingworld.entity.VoidGuard;
 import me.lovkar.wakingworld.entity.ThrownTitanSpear;
+import me.lovkar.wakingworld.item.TitanSpearItem;
 import me.lovkar.wakingworld.item.WakingItems;
 import me.lovkar.wakingworld.network.WakingNet;
 import me.lovkar.wakingworld.particle.WakingParticles;
@@ -519,6 +520,7 @@ public final class TitanSpears {
         CEREMONY_RUNNING.clear();
         LAST_SET.clear();
         INTENTS.clear();
+        USES.clear();
         SpearChargeReports.clear();
     }
 
@@ -823,7 +825,10 @@ public final class TitanSpears {
             player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.foreign"), true);
             return SetResult.FOREIGN;
         }
-        if (stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE).lockLeft(now) > 0 || player.isUsingItem()) {
+        // the global lock holds a pick back, except inside a combo window (round 3 plan 3.3): the next ability may be picked at once
+        SpearReady ready = stack.getOrDefault(WakingComponents.TITAN_SPEAR_READY.get(), SpearReady.NONE);
+        boolean comboOpen = WakingConfig.spearComboSeconds() > 0.0 && ready.comboUntil() > now;
+        if ((ready.lockLeft(now) > 0 && !comboOpen) || player.isUsingItem()) {
             player.displayClientMessage(Component.translatable("chat.wakingworld.titan_spear.busy"), true);
             return SetResult.BUSY;
         }
@@ -866,6 +871,50 @@ public final class TitanSpears {
         return i == null || now < i.at() || now - i.at() > INTENT_MAX_AGE ? null : i;
     }
 
+    /** The same intent, taken out of the store: a use reads it once (a later use needs its own). Null when there is none fresh. */
+    public static Intent takeIntent(UUID id, long now) {
+        Intent i = freshIntent(id, now);
+        if (i != null) INTENTS.remove(id);
+        return i;
+    }
+
+    /**
+     * Writes the ability a use's intent names onto the spear in the player's main hand (round 3 plan 3.3), after {@link #setAbility}'s own
+     * checks - a working spear of this holder, not hollow, unlocked by the ledger - but without the {@link #SET_GAP} and without the lock check
+     * (the use's own refusal looks at the lock): the client fires the ability it shows, and the server drops a quick second pick, so the intent
+     * is what makes both sides fire the same one. False, and the selection untouched, when a check fails. It writes the very stack it is given
+     * (the one in the hand), and does not count as a pick for the gap.
+     */
+    public static boolean applyUseIntent(ServerPlayer player, ItemStack stack, int ability) {
+        Ability wanted = Ability.byIndex(ability);
+        if (wanted == null || stack.isEmpty() || !stack.is(WakingItems.TITAN_SPEAR.get())) return false;
+        if (TitanSpearItem.selected(stack) == wanted && stack.has(WakingComponents.TITAN_SPEAR_ABILITY.get())) return true;
+        MinecraftServer server = player.server;
+        if (isHollow(stack, server)) return false;
+        SpearPower power = powerOf(stack, server);
+        if (power.holder().isPresent() && !power.holder().get().equals(player.getUUID())) return false;
+        if (!power.has(wanted)) return false;
+        stack.set(WakingComponents.TITAN_SPEAR_ABILITY.get(), wanted.index());
+        return true;
+    }
+
+    /** What a use of the spear began with: whether its intent claimed a combo, and the game time it began. Kept from {@code use} to the release. */
+    public record Use(boolean combo, long at) {
+    }
+
+    /** The use each player has under way (only the main hand's has an intent). Only the server thread touches it. */
+    private static final Map<UUID, Use> USES = new java.util.HashMap<>();
+
+    /** Notes the use this player just began. */
+    public static void putUse(UUID id, boolean combo, long now) {
+        USES.put(id, new Use(combo, now));
+    }
+
+    /** Takes the use this player began (null when none was noted: a release with no use before it); it is used once. */
+    public static Use takeUse(UUID id) {
+        return USES.remove(id);
+    }
+
     /** A player who leaves takes his charge report and his intent with him. */
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         forgetUse(event.getEntity().getUUID());
@@ -879,6 +928,7 @@ public final class TitanSpears {
     private static void forgetUse(UUID id) {
         SpearChargeReports.forget(id);
         INTENTS.remove(id);
+        USES.remove(id);
     }
 
     /**
