@@ -137,6 +137,7 @@ Nobody has seen them in the game yet; the in-game look check is the orchestrator
 | `fx/spear/sigil/rim_hook` (+ `_smooth`) | 40x40 | the outline of `hook` (32x32 on 40x40) | draft |
 | `item/titan_spear_inlay` | 8x8 | the grey chip the six inlays of the held spear model are made of (tint indices 2-7, dim when the element is not bound) | draft |
 | `gui/spear/relic_glyphs` | 48x24 | six 16x12 cells: Void and Heart rows x empty, filled, carried columns (round 3 R3d, `tools/textures/relic_fx.py`: the Void Sigil a slit eye in #7A3CFF, the Heart of the End a faceted heart in #F0DCFF with a near-white core) | draft |
+| `fx/spear/rift_small` (+ `_smooth`) | 32x32 | the overcharged Void Dash's rift, a smaller twin of the Rift Throw's turning disc: three spiral arms round a dark hollow and a lit rim, drawn flat at the dash's start for 40 ticks by `DashFx` (round 3 R3e, `tools/textures/relic_fx.py`, deterministic) | draft |
 
 Reused from round 2: `flash`, `glow_soft`, `column`, `shock_ring`, `vignette_void`, `lock` and the five ability icons.
 

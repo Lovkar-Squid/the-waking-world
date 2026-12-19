@@ -10,17 +10,27 @@ import me.lovkar.wakingworld.ritual.SigilAltarBlockEntity;
 import me.lovkar.wakingworld.ritual.SigilAltars;
 import me.lovkar.wakingworld.ritual.WakingRitual;
 import me.lovkar.wakingworld.titanspear.Ability;
+import me.lovkar.wakingworld.titanspear.RiftMath;
+import me.lovkar.wakingworld.titanspear.SpearBinding;
+import me.lovkar.wakingworld.titanspear.SpearCooldowns;
 import me.lovkar.wakingworld.titanspear.SpearDamage;
 import me.lovkar.wakingworld.titanspear.SpearFx;
 import me.lovkar.wakingworld.titanspear.SpearLifeSteal;
+import me.lovkar.wakingworld.titanspear.SpearMotion;
 import me.lovkar.wakingworld.titanspear.SpearReady;
+import me.lovkar.wakingworld.titanspear.sigil.SpearSigils;
 import me.lovkar.wakingworld.titanspear.SpearSkills;
+import me.lovkar.wakingworld.titanspear.SpearTargets;
 import me.lovkar.wakingworld.titanspear.TitanSpearLedger;
 import me.lovkar.wakingworld.titanspear.TitanSpears;
 import me.lovkar.wakingworld.titanspear.WakingComponents;
 import me.lovkar.wakingworld.titanspear.sigil.Element;
 import me.lovkar.wakingworld.titanspear.sigil.SigilRite;
 import me.lovkar.wakingworld.titanspear.sigil.SigilSessions;
+import me.lovkar.wakingworld.titanspear.skill.Chain;
+import me.lovkar.wakingworld.titanspear.skill.Dash;
+import me.lovkar.wakingworld.titanspear.skill.Slam;
+import me.lovkar.wakingworld.titanspear.skill.Volley;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -31,6 +41,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.SnowGolem;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.Item;
@@ -44,6 +55,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,7 +64,9 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
@@ -115,8 +129,31 @@ public final class SpearRelicsProbe {
         add("5 a failed save, then the Heart binds", this::failedSave);
         add("6 the Heart's cooldowns", this::cooldowns);
         add("7 life steal", this::lifeSteal);
+        // R3e: the overcharge, each ability held to full + 20 with the Void Sigil bound, then the same hold without it
+        add("9 R3e: the Void Sigil alone, no elements", this::overSetup);
+        add("9a overcharged Rift", l -> riftScene(l, true));
+        add("9b overcharged Dash", l -> dashScene(l, true));
+        add("9c overcharged Chain", l -> chainScene(l, true, false));
+        add("9c2 overcharged Chain on a heavy primary (a reel)", l -> chainScene(l, true, true));
+        add("9d overcharged Chain, protection", this::chainProtection);
+        add("9e overcharged Volley", l -> volleyScene(l, true));
+        add("9f overcharged Slam", l -> slamScene(l, true));
+        add("9g the same hold without the Void Sigil: Rift", l -> riftScene(l, false));
+        add("9h without the Void Sigil: Dash", l -> dashScene(l, false));
+        add("9i without the Void Sigil: Chain", l -> chainScene(l, false, false));
+        add("9j without the Void Sigil: Volley", l -> volleyScene(l, false));
+        add("9k without the Void Sigil: Slam", l -> slamScene(l, false));
+        add("9z R3e: the relics and sigils back", this::overTeardown);
         add("8 the end", this::theEnd);
         NeoForge.EVENT_BUS.addListener(this::onTick);
+        NeoForge.EVENT_BUS.addListener(this::onIncoming);
+    }
+
+    /** Entities whose incoming damage a protection (another mod's claim, here a listener) cancels. */
+    private final Set<Integer> cancelIds = new HashSet<>();
+
+    private void onIncoming(final LivingIncomingDamageEvent event) {
+        if (cancelIds.contains(event.getEntity().getId())) event.setCanceled(true);
     }
 
     private void add(final String name, final Step step) {
@@ -699,6 +736,548 @@ public final class SpearRelicsProbe {
     private void reset(final LivingEntity e) {
         e.invulnerableTime = 0;
         SpearSkills.setLastHurt(e, 0F);
+    }
+
+
+    // ---- 9. R3e: the overcharge ------------------------------------------------------------------------------------------------------
+
+    /** Full charge (60) and spearOverchargeTicks (20): the hold at which the Void Sigil's stronger version comes. */
+    private static final int OVER_HELD = 80;
+    private SpearSigils savedSigils;
+    private int savedRelics;
+
+    private boolean overSetup(final ServerLevel level) {
+        final TitanSpearLedger ledger = TitanSpearLedger.get(level.getServer());
+        savedSigils = c1.sigils();
+        savedRelics = c1.relics();
+        ledger.setSigils(c1, SpearSigils.NONE);                                  // no element rides on these casts
+        check("9 setup: the Void Sigil is the only relic, no sigil is socketed, the defaults hold (full 60 ticks, over 20, x1.5)",
+                WakingConfig.spearFullChargeTicks() == 60 && WakingConfig.spearOverchargeTicks() == 20 && near(WakingConfig.spearOverchargeCooldownScale(), 1.5) && WakingConfig.spearRelics()
+                        && c1.sigils().equals(SpearSigils.NONE), "sigils " + c1.sigils());
+        bind(level, true);
+        return true;
+    }
+
+    private boolean overTeardown(final ServerLevel level) {
+        final TitanSpearLedger ledger = TitanSpearLedger.get(level.getServer());
+        ledger.setRelics(c1, savedRelics);
+        ledger.setSigils(c1, savedSigils);
+        clearScrap();
+        cancelIds.clear();
+        SpearSkills.clearAll();
+        stackA = TitanSpears.makeStack(level.getServer(), c1);
+        a.getInventory().setItem(3, stackA);
+        a.getInventory().selected = 3;
+        stand(a, SX + 0.5, SZ + 2.5);
+        check("9 the relics and the sigils are put back as they were (relics 3)", c1.relics() == 3 && c1.sigils().equals(savedSigils), "relics " + c1.relics());
+        return true;
+    }
+
+    /** The Void Sigil bound alone ({@code over}) or no relic: the ledger is what the release reads. */
+    private void bind(final ServerLevel level, final boolean over) {
+        TitanSpearLedger.get(level.getServer()).setRelics(c1, over ? TitanSpearLedger.RELIC_VOID : 0);
+    }
+
+    /** Releases A's spear with {@code ability} at {@code OVER_HELD} ticks from a clear cooldown; the skill it starts keeps running. */
+    private void fire(final ServerLevel level, final Ability ability) {
+        stackA.remove(WakingComponents.TITAN_SPEAR_READY.get());
+        a.getInventory().setItem(3, stackA);
+        a.getInventory().selected = 3;
+        stackA.set(WakingComponents.TITAN_SPEAR_ABILITY.get(), ability.index());
+        item.releaseUsing(stackA, level, a, TitanSpearItem.USE_DURATION - OVER_HELD);
+    }
+
+    private int spanOn(final ItemStack stack, final Ability ability) {
+        final SpearReady ready = stack.get(WakingComponents.TITAN_SPEAR_READY.get());
+        return ready == null ? -1 : ready.spans(ability);
+    }
+
+    /** What the cooldown of {@code ability} should be: the plain one, or x1.5 when overcharged (no Heart, no element, no miss here). */
+    private static int wantSpan(final Ability ability, final boolean over) {
+        return SpearCooldowns.total(ability, 0, over, false, false);
+    }
+
+    private static final Field GOALS, TARGETS;
+
+    static {
+        try {
+            GOALS = net.minecraft.world.entity.Mob.class.getDeclaredField("goalSelector");
+            TARGETS = net.minecraft.world.entity.Mob.class.getDeclaredField("targetSelector");
+            GOALS.setAccessible(true);
+            TARGETS.setAccessible(true);
+        } catch (ReflectiveOperationException ex) {
+            throw new ExceptionInInitializerError(ex);
+        }
+    }
+
+    /**
+     * A mob that stays where it stands of its own accord (no goals, no targets: a NoAI mob would not move under a pull either), with the health
+     * given, on the platform at ({@code x}, {@code z}).
+     */
+    private <T extends net.minecraft.world.entity.Mob> T still(final ServerLevel level, final EntityType<T> type, final double x, final double z, final double hp) {
+        final T m = type.create(level);
+        m.moveTo(x, FLOOR + 1, z, 0F, 0F);
+        m.setPersistenceRequired();
+        try {
+            ((net.minecraft.world.entity.ai.goal.GoalSelector) GOALS.get(m)).removeAllGoals(g -> true);
+            ((net.minecraft.world.entity.ai.goal.GoalSelector) TARGETS.get(m)).removeAllGoals(g -> true);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+        m.getAttribute(Attributes.MAX_HEALTH).setBaseValue(hp);
+        m.setHealth((float) hp);
+        if (type == EntityType.ZOMBIE) m.getAttribute(Attributes.ARMOR).setBaseValue(0);
+        level.addFreshEntity(m);
+        scrap.add(m);
+        return m;
+    }
+
+    private static boolean hurt(final LivingEntity e) {
+        return e.getHealth() < e.getMaxHealth() - 1.0E-4F;
+    }
+
+    private static double lost(final LivingEntity e) {
+        return e.getMaxHealth() - e.getHealth();
+    }
+
+    private SpearFx firstOf(final byte kind) {
+        return first(kind);
+    }
+
+    private int overBits(final byte kind) {
+        int k = 0;
+        for (SpearFx f : WakingNet.sentForTest) if (f.kind() == kind && SpearFx.isOver(f.seed())) k++;
+        return k;
+    }
+
+    /** A thrown spear of A's in the strip round the platform, or null. */
+    private ThrownTitanSpear thrownSpear(final ServerLevel level) {
+        final List<ThrownTitanSpear> found = level.getEntitiesOfClass(ThrownTitanSpear.class,
+                new net.minecraft.world.phys.AABB(SX - 60, level.getMinBuildHeight(), SZ - 40, SX + 60, level.getMaxBuildHeight(), SZ + 60), s -> s.getOwner() == a && !s.isRemoved());
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Puts the thrown spear away and a fresh stack of the ledger's copy into A's hand. */
+    private void putAway(final ServerLevel level, final ThrownTitanSpear thrown) {
+        if (thrown != null && !thrown.isRemoved()) {
+            thrown.setStack(ItemStack.EMPTY);                                        // so the leave handler counts no loss
+            SpearBinding.forgetFlight(thrown);
+            thrown.discard();
+        }
+        stackA = TitanSpears.makeStack(level.getServer(), c1);
+        a.getInventory().setItem(3, stackA);
+        a.getInventory().selected = 3;
+    }
+
+    // 9a / 9g: the Rift Throw
+
+    private ThrownTitanSpear thrown;
+    private Zombie zPull, zIn, zOut;
+    private Vec3 pullAt, centreAt;
+    private double dIn;
+
+    private boolean riftScene(final ServerLevel level, final boolean over) {
+        final String tag = over ? "9a " : "9g ";
+        final int burstAt = over ? 60 : 50;
+        final double burstR = over ? 8.0 : 5.0, pullR = over ? 10.0 : 7.0;
+        switch (ph) {
+            case 0 -> {
+                bind(level, over);
+                clearScrap();
+                SpearSkills.clearAll();
+                WakingNet.sentForTest.clear();
+                stand(a, SX + 0.5, SZ + 28.5);
+                a.setXRot(90F);                                                      // straight down: the rift opens under A, on the platform
+                fire(level, Ability.RIFT);
+                thrown = thrownSpear(level);
+                check(tag + "a Rift held to full + 20" + (over ? " with the Void Sigil" : " without it") + " is thrown with DATA_OVER " + over + ", and its rift is " + (over ? 60 : 50) + " ticks",
+                        thrown != null && thrown.over() == over && thrown.riftTicks() == burstAt && ThrownTitanSpear.riftTicks(thrown.over()) == burstAt,
+                        "thrown " + thrown + (thrown == null ? "" : ", over " + thrown.over()));
+                final int span = thrown == null ? -2 : spanOn(thrown.getStack(), Ability.RIFT);
+                final int plain = wantSpan(Ability.RIFT, false);
+                check(tag + "its cooldown is " + (over ? "x1.5 (" + Math.round(plain * 1.5) + ")" : "the plain " + plain),
+                        span == wantSpan(Ability.RIFT, over) && (over ? span == Math.round(plain * 1.5) : span == plain), "span " + span + ", plain " + plain);
+                check(tag + "the thrown spear saves 'Over' " + over + " and loads it back",
+                        thrown != null && thrown.saveWithoutId(new CompoundTag()).getBoolean("Over") == over && reloadOver(level, thrown) == over, "");
+                ph = 1;
+            }
+            case 1 -> {
+                if (thrown == null || thrown.isRemoved()) throw new IllegalStateException("the spear vanished");
+                if (thrown.state() != ThrownTitanSpear.State.RIFT) {
+                    if (tick - stepStart > 100) throw new IllegalStateException("no rift: state " + thrown.state());
+                    return false;
+                }
+                centreAt = thrown.centre();
+                // the burst's own distance is read at the burst; the one to pull is at 9.5 from the box, beyond the normal pull's 7
+                zPull = still(level, EntityType.ZOMBIE, centreAt.x + 9.5 + 0.3, centreAt.z, 100);
+                zPull.setDeltaMovement(Vec3.ZERO);
+                pullAt = zPull.position();
+                ph = 2;
+            }
+            case 2 -> {
+                if (thrown.isRemoved()) throw new IllegalStateException("the spear vanished in its rift");
+                if (thrown.riftTick() < burstAt - 1) return false;
+                final double moved = pullAt.distanceTo(zPull.position());
+                check(tag + "the zombie at 9.5 from the rift was " + (over ? "drawn in (the pull reaches 10)" : "not moved (the pull reaches 7)"),
+                        over ? moved > 1.0 : moved < 0.05, "moved " + round(moved));
+                // the burst's reach: one inside, one just outside, placed the tick before it
+                zIn = still(level, EntityType.ZOMBIE, centreAt.x, centreAt.z - (burstR - 0.3) - 0.3, 100);
+                zOut = still(level, EntityType.ZOMBIE, centreAt.x, centreAt.z + (burstR + 0.7) + 0.3, 100);
+                for (Zombie z : List.of(zIn, zOut)) z.setDeltaMovement(Vec3.ZERO);
+                ph = 3;
+            }
+            case 3 -> {
+                if (thrown.riftTick() <= burstAt) return false;
+                ThrownTitanSpear.BurstHit in = null, out = null;
+                for (ThrownTitanSpear.BurstHit h : thrown.burstLog()) {
+                    if (h.id().equals(zIn.getUUID())) in = h;
+                    if (h.id().equals(zOut.getUUID())) out = h;
+                }
+                final float want = in == null ? -1F : (float) RiftMath.burstDamage(in.distance(), over ? 18.0 : 14.0, burstR);
+                check(tag + "the burst reaches " + (int) burstR + ": the zombie 0.3 inside it took " + (over ? "18" : "14") + " scaled by its distance and was pushed, the one 0.7 outside took nothing",
+                        in != null && in.pushed() && Math.abs(in.damage() - want) < 1.0E-3F && hurt(zIn) && out == null && !hurt(zOut),
+                        "in " + in + " (want " + want + "), out " + out + ", health " + zIn.getHealth() + " / " + zOut.getHealth());
+                putAway(level, thrown);
+                thrown = null;
+                clearScrap();
+                a.setXRot(0F);
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    private boolean reloadOver(final ServerLevel level, final ThrownTitanSpear from) {
+        final ThrownTitanSpear again = me.lovkar.wakingworld.WakingWorld.TITAN_SPEAR.get().create(level);
+        again.load(from.saveWithoutId(new CompoundTag()));
+        final boolean over = again.over();
+        again.setStack(ItemStack.EMPTY);
+        again.discard();
+        return over;
+    }
+
+    // 9b / 9h: the Void Dash
+
+    private Dash.Run dashRun;
+    private Zombie dzA, dzB;
+    private SnowGolem dpCancelled, dpControl;
+    private Vec3 dA0, dB0, dpC0, dpK0;
+    private double dBHealthAt39, dpCancelHealth;
+    private boolean dashSnapSeen;
+
+    private boolean dashScene(final ServerLevel level, final boolean over) {
+        final String tag = over ? "9b " : "9h ";
+        final double sx = SX - 20.5, sz = SZ + 10.5;
+        final int n = tick - stepStart;
+        switch (ph) {
+            case 0 -> {
+                bind(level, over);
+                clearScrap();
+                cancelIds.clear();
+                SpearSkills.clearAll();
+                WakingNet.sentForTest.clear();
+                stand(a, sx, sz);
+                dzA = still(level, EntityType.ZOMBIE, sx, sz + 5.0 + 0.3, 100);               // 5 from the start point (box distance), in the rift's reach (6), off the path
+                dzB = still(level, EntityType.ZOMBIE, sx, sz + 2.0 + 0.3, 100);               // 2 from it: inside the snap's 2.5
+                dpCancelled = still(level, EntityType.SNOW_GOLEM, sx - 3.0, sz, 100);               // an animal whose damage a protection cancels
+                dpControl = still(level, EntityType.SNOW_GOLEM, sx - 3.5, sz - 1.5, 100);           // an animal nobody protects
+                cancelIds.add(dpCancelled.getId());
+                fire(level, Ability.DASH);
+                dashRun = (Dash.Run) SpearSkills.running(a.getUUID(), "dash");
+                final Dash.Plan plan = dashRun == null ? null : dashRun.plan();
+                final SpearFx dashFx = firstOf(SpearFx.DASH);
+                check(tag + "a Dash held to full + 20" + (over ? " with the Void Sigil" : " without it") + " plans 40 blocks; the run is " + (over ? "the overcharged one" : "the normal one")
+                                + " and its DASH fx " + (over ? "carries" : "does not carry") + " bit 57",
+                        plan != null && Math.abs(plan.length() - 40.0) < 1.0E-9 && dashRun.overcharged() == over && dashFx != null && SpearFx.isOver(dashFx.seed()) == over
+                                && (dashFx.seed() >>> 57 & 1L) == (over ? 1L : 0L), "plan " + plan + ", fx " + dashFx);
+                final int span = spanOn(stackA, Ability.DASH);
+                check(tag + "its cooldown is " + wantSpan(Ability.DASH, over) + (over ? " (x1.5 of " + wantSpan(Ability.DASH, false) + ")" : ""),
+                        span == wantSpan(Ability.DASH, over) && (!over || span == Math.round(wantSpan(Ability.DASH, false) * 1.5)), "span " + span);
+                dA0 = dzA.position();
+                dB0 = dzB.position();
+                dpC0 = dpCancelled.position();
+                dpK0 = dpControl.position();
+                dashSnapSeen = false;
+                dBHealthAt39 = -1;
+                ph = 1;
+            }
+            case 1 -> {
+                if (n == 3) {
+                    dA0 = dzA.position();
+                    dB0 = dzB.position();
+                    dpC0 = dpCancelled.position();
+                    dpK0 = dpControl.position();
+                }
+                // the snap (tick 20) is what a normal dash does to a zombie within 2.5 of the start: 4
+                if (n == 24) dashSnapSeen = hurt(dzB);
+                if (n == 39) {
+                    final double movedA = dA0.distanceTo(dzA.position());
+                    final double golemsMoved = dpC0.distanceTo(dpCancelled.position()) + dpK0.distanceTo(dpControl.position());
+                    dBHealthAt39 = lost(dzB);
+                    check(tag + "by tick 39 the zombie at 5 from the start " + (over ? "was pulled towards it" : "was not moved") + ", and the snap at tick 20 "
+                                    + (over ? "never came (the zombie inside 2.5 took nothing)" : "came (the zombie inside 2.5 took its 4)"),
+                            over ? movedA > 1.5 && !dashSnapSeen && dBHealthAt39 < 1.0E-4 : movedA < 0.05 && dashSnapSeen && Math.abs(dBHealthAt39 - 4.0) < 1.0E-3,
+                            "moved " + round(movedA) + ", inside-2.5 zombie lost " + round(dBHealthAt39) + ", hurt at tick 24: " + dashSnapSeen);
+                    check(tag + "no animal was pulled before a hurt: the protected golem and the free one both stand where they were", golemsMoved < 0.05, "moved " + round(golemsMoved));
+                }
+                if (n >= 46) {
+                    if (over) {
+                        final double aLost = lost(dzA), bLost = lost(dzB);
+                        check(tag + "at tick 40 the rift burst: both zombies took between 6 and 12 (12 at the centre, 6 at the edge of 4.5), each was pushed outward",
+                                aLost >= 6.0 - 1.0E-3 && aLost <= 12.0 + 1.0E-3 && bLost >= 6.0 - 1.0E-3 && bLost <= 12.0 + 1.0E-3,
+                                "A lost " + round(aLost) + ", B lost " + round(bLost));
+                        dpCancelHealth = lost(dpCancelled);
+                        check(tag + "the golem whose damage a protection cancels was not hurt and not moved by the burst; the free golem was hurt and thrown outward (only a hurt that landed moves)",
+                                dpCancelHealth < 1.0E-4 && dpC0.distanceTo(dpCancelled.position()) < 0.05 && hurt(dpControl) && dpK0.distanceTo(dpControl.position()) > 0.3,
+                                "protected lost " + round(dpCancelHealth) + " moved " + round(dpC0.distanceTo(dpCancelled.position())) + ", free lost " + round(lost(dpControl))
+                                        + " moved " + round(dpK0.distanceTo(dpControl.position())) + ", roles " + SpearTargets.roleOf(dpCancelled, a) + "/" + SpearTargets.roleOf(dpControl, a)
+                                        + ", alive " + dpCancelled.isAlive() + "/" + dpControl.isAlive() + " removal " + dpCancelled.getRemovalReason() + "/" + dpControl.getRemovalReason() + ", hitsAll " + WakingConfig.spearHitsAllMobs());
+                    } else {
+                        check(tag + "a normal dash's far zombie was never hurt and nothing burst at 40", lost(dzA) < 1.0E-4 && !hurt(dpControl), "A lost " + round(lost(dzA)));
+                    }
+                    cancelIds.clear();
+                    SpearSkills.clearAll();
+                    clearScrap();
+                    return true;
+                }
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    private static double round(final double v) {
+        return Math.round(v * 1000.0) / 1000.0;
+    }
+
+    // 9c / 9i: the Void Chain, 9d its protection
+
+    private Chain.Run chainRun;
+    private final List<Zombie> extras = new ArrayList<>();
+    private Zombie chainPrimary, chainFar;
+    private final List<Vec3> extraAt = new ArrayList<>();
+    private Vec3 primaryAt;
+
+    private boolean chainScene(final ServerLevel level, final boolean over, final boolean heavy) {
+        final String tag = !over ? "9i " : heavy ? "9c2 " : "9c ";
+        final double hx = SX - 10.5, hz = SZ + 10.5, px = SX + 5.5;
+        switch (ph) {
+            case 0 -> {
+                bind(level, over);
+                clearScrap();
+                extras.clear();
+                extraAt.clear();
+                cancelIds.clear();
+                SpearSkills.clearAll();
+                WakingNet.sentForTest.clear();
+                stand(a, hx, hz);
+                chainPrimary = still(level, EntityType.ZOMBIE, px, hz, heavy ? 100 : 50);      // over 60 health the chain reels instead of pulling
+                // within 4 of the hook (on the primary's near face): the four nearest are taken, the two farther are not; one is 5+ away
+                final double[][] at = {{0, 1.5}, {0, -2.0}, {-1.0, 2.5}, {-1.0, -2.5}, {1.5, 3.0}, {1.5, -3.0}, {0, 5.5}};
+                for (double[] d : at) {
+                    final Zombie z = still(level, EntityType.ZOMBIE, px + d[0], hz + d[1], 100);
+                    extras.add(z);
+                    extraAt.add(z.position());
+                }
+                chainFar = extras.get(6);
+                primaryAt = chainPrimary.position();
+                fire(level, Ability.CHAIN);
+                chainRun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                final Chain.Plan plan = chainRun == null ? null : chainRun.plan();
+                check(tag + "a Chain held to full + 20" + (over ? " with the Void Sigil" : " without it") + " finds the primary zombie as a " + (heavy ? "REEL" : "PULL") + "; its CHAIN_THROW " + (over ? "carries" : "does not carry") + " bit 57",
+                        plan != null && plan.state() == (heavy ? Chain.State.REEL : Chain.State.PULL) && plan.targetId() == chainPrimary.getId() && firstOf(SpearFx.CHAIN_THROW) != null
+                                && SpearFx.isOver(firstOf(SpearFx.CHAIN_THROW).seed()) == over, "plan " + plan);
+                final int span = spanOn(stackA, Ability.CHAIN);
+                check(tag + "its cooldown is " + wantSpan(Ability.CHAIN, over), span == wantSpan(Ability.CHAIN, over), "span " + span);
+                ph = 1;
+            }
+            case 1 -> {
+                if (tick - stepStart < (heavy ? 50 : 30)) return false;                   // the hook at tick 4; a pull is over by about 14, a reel by 40
+                boolean allPulled = true, farHurt = false;
+                double reelStart = 0.0, reelEnd = 0.0;
+                final Vec3 hook = chainRun.plan().hook();
+                final StringBuilder hurtMask = new StringBuilder();
+                final List<Integer> pulledIds = new ArrayList<>();
+                for (int i = 0; i < extras.size(); i++) {
+                    final Zombie z = extras.get(i);
+                    hurtMask.append(hurt(z) ? '1' : '0');
+                    // pulled to the holder (x falls by more than 2), or to the hook point of a reel (each ends nearer to it than it began, the four on the whole by a fifth)
+                    if (i < 4) {
+                        final double d0 = Math.hypot(extraAt.get(i).x - hook.x, extraAt.get(i).z - hook.z), d1 = Math.hypot(z.getX() - hook.x, z.getZ() - hook.z);
+                        reelStart += d0;
+                        reelEnd += d1;
+                        if (!(heavy ? d1 < d0 + 0.05 : extraAt.get(i).x - z.getX() > 2.0)) allPulled = false;
+                    }
+                    if (i < 4 && hurt(z)) pulledIds.add(z.getId());
+                }
+                farHurt = hurt(extras.get(4)) || hurt(extras.get(5)) || hurt(chainFar);
+                final SpearFx group = firstOf(SpearFx.CHAIN_GROUP);
+                final boolean ids = group != null && group.ids().length == 4 && group.ticks().length == 1 && group.ticks()[0] == chainRun.plan().hookTick()
+                        && SpearFx.isOver(group.seed()) && java.util.stream.IntStream.of(group.ids()).boxed().toList().containsAll(pulledIds) && pulledIds.size() == 4;
+                if (heavy && reelEnd > reelStart * 0.8) allPulled = false;
+                if (over) {
+                    check(tag + "the primary and the 4 nearest of the 6 zombies within 4 blocks of the hook are hurt and pulled to the " + (heavy ? "hook (a reel: the holder arrives in the group)" : "holder") + "; the 2 farther ones and the one at 5 are untouched",
+                            hurt(chainPrimary) && hurtMask.substring(0, 4).equals("1111") && !farHurt && allPulled && chainRun.groupHurt() == 4 && chainRun.groupMoved() == 4,
+                            "hurt " + hurtMask + ", at " + positions() + ", hook " + round(hook.x) + "," + round(hook.z) + ", pulled all four " + allPulled + " (distance to the hook " + round(reelStart) + " -> " + round(reelEnd) + "), group hurt " + chainRun.groupHurt() + " moved " + chainRun.groupMoved());
+                    check(tag + "CHAIN_GROUP names exactly those four, with ticks {hookTick} and bit 57; the CHAIN_END after it carries bit 57 too",
+                            ids && SpearFx.isOver(firstOf(SpearFx.CHAIN_END).seed()), "group " + group);
+                    check(tag + "the group's extras took the chain's own 4 (VOID_CHAIN), none more", extras.stream().limit(4).allMatch(z -> Math.abs(lost(z) - 4.0) < 1.0E-3), hurtMask.toString());
+                } else {
+                    check(tag + "without the Void Sigil only the primary is hurt, none of the six extras is touched or moved, and no CHAIN_GROUP is sent",
+                            hurt(chainPrimary) && hurtMask.indexOf("1") < 0 && group == null && chainRun.groupHurt() == 0 && chainRun.groupMoved() == 0
+                                    && extras.stream().allMatch(z -> extraAt.get(extras.indexOf(z)).distanceTo(z.position()) < 0.05), "hurt " + hurtMask);
+                }
+                clearScrap();
+                SpearSkills.clearAll();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    private String positions() {
+        final StringBuilder b = new StringBuilder();
+        for (Zombie z : extras) b.append('(').append(round(z.getX())).append(',').append(round(z.getY())).append(',').append(round(z.getZ())).append(')');
+        return b.toString();
+    }
+
+    private SnowGolem golemFree, golemCancelled;
+    private Vec3 golemFreeAt, golemCancelledAt;
+
+    private boolean chainProtection(final ServerLevel level) {
+        final double hx = SX - 10.5, hz = SZ + 10.5, px = SX + 5.5;
+        switch (ph) {
+            case 0 -> {
+                bind(level, true);
+                clearScrap();
+                SpearSkills.clearAll();
+                WakingNet.sentForTest.clear();
+                stand(a, hx, hz);
+                chainPrimary = still(level, EntityType.ZOMBIE, px, hz, 50);                 // 60 health or less: a pull, not a reel
+                golemCancelled = still(level, EntityType.SNOW_GOLEM, px - 1.0, hz + 2.0, 100);        // within 4 of the hook, its damage cancelled by a protection
+                golemFree = still(level, EntityType.SNOW_GOLEM, px - 1.0, hz - 2.0, 100);
+                cancelIds.add(golemCancelled.getId());
+                golemCancelledAt = golemCancelled.position();
+                golemFreeAt = golemFree.position();
+                fire(level, Ability.CHAIN);
+                chainRun = (Chain.Run) SpearSkills.running(a.getUUID(), "chain");
+                ph = 1;
+            }
+            case 1 -> {
+                if (tick - stepStart < 30) return false;
+                final SpearFx group = firstOf(SpearFx.CHAIN_GROUP);
+                final boolean named = group != null && java.util.stream.IntStream.of(group.ids()).anyMatch(i -> i == golemFree.getId());
+                check("9d a golem within 4 of the hook whose damage a protection cancels is neither hurt nor moved by the chain group and is not named in CHAIN_GROUP; a golem next to it nobody protects is hurt, pulled and named",
+                        !hurt(golemCancelled) && golemCancelledAt.distanceTo(golemCancelled.position()) < 0.05
+                                && (group == null || java.util.stream.IntStream.of(group.ids()).noneMatch(i -> i == golemCancelled.getId()))
+                                && hurt(golemFree) && golemFreeAt.x - golemFree.getX() > 2.0 && named && chainRun.groupHurt() == 1,
+                        "protected lost " + round(lost(golemCancelled)) + " moved " + round(golemCancelledAt.distanceTo(golemCancelled.position())) + ", free lost " + round(lost(golemFree))
+                                + " moved " + round(golemFreeAt.distanceTo(golemFree.position())) + " (x " + round(golemFreeAt.x - golemFree.getX()) + "), named " + named + ", group hurt " + chainRun.groupHurt() + ", group " + group);
+                cancelIds.clear();
+                clearScrap();
+                SpearSkills.clearAll();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // 9e / 9j: the Shard Volley
+
+    private Volley.Run volleyRun;
+    private Zombie behind;
+
+    private boolean volleyScene(final ServerLevel level, final boolean over) {
+        final String tag = over ? "9e " : "9j ";
+        switch (ph) {
+            case 0 -> {
+                bind(level, over);
+                clearScrap();
+                SpearSkills.clearAll();
+                WakingNet.sentForTest.clear();
+                stand(a, SX + 0.5, SZ + 10.5);                                       // looking east
+                behind = still(level, EntityType.ZOMBIE, SX - 9.5, SZ + 10.5, 400);        // 10 blocks behind him
+                fire(level, Ability.VOLLEY);
+                volleyRun = (Volley.Run) SpearSkills.running(a.getUUID(), "volley");
+                final int span = spanOn(stackA, Ability.VOLLEY);
+                check(tag + "a Volley held to full + 20" + (over ? " with the Void Sigil" : " without it") + " fires 4 volleys; its cooldown is " + wantSpan(Ability.VOLLEY, over),
+                        volleyRun != null && volleyRun.volleys() == 4 && span == wantSpan(Ability.VOLLEY, over), "volleys " + (volleyRun == null ? -1 : volleyRun.volleys()) + ", span " + span);
+                ph = 1;
+            }
+            case 1 -> {
+                if (tick - stepStart < 90) return false;                               // 4 volleys 12 ticks apart (the last at 36) and the flight of a shard at 3.2 a tick
+                final int fx = count(SpearFx.VOLLEY);
+                check(tag + "all 4 VOLLEY fx " + (over ? "carry" : "do not carry") + " bit 57", fx == 4 && overBits(SpearFx.VOLLEY) == (over ? 4 : 0), "fx " + fx + ", over " + overBits(SpearFx.VOLLEY));
+                check(tag + "the zombie 10 blocks behind the holder " + (over ? "is hit (a ring: no cone)" : "is not (the cone is 60 degrees)"),
+                        over ? hurt(behind) && volleyRun.landed() > 0 : !hurt(behind) && volleyRun.landed() == 0, "lost " + round(lost(behind)) + ", landed " + volleyRun.landed());
+                clearScrap();
+                SpearSkills.clearAll();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
+    }
+
+    // 9f / 9k: the Sky Slam
+
+    private Slam.Run slamRun;
+    private Zombie szNear, szMid, szOut;
+    private double dNear, dMid, dOut;
+
+    private boolean slamScene(final ServerLevel level, final boolean over) {
+        final String tag = over ? "9f " : "9k ";
+        switch (ph) {
+            case 0 -> {
+                bind(level, over);
+                clearScrap();
+                SpearSkills.clearAll();
+                WakingNet.sentForTest.clear();
+                stand(a, SX + 0.5, SZ + 10.5);
+                // 5.5 east, 8.5 west and 9.5 south of the holder, measured to the nearest face of each box
+                szNear = still(level, EntityType.ZOMBIE, SX + 0.5 + 5.5 + 0.3, SZ + 10.5, 100);
+                szMid = still(level, EntityType.ZOMBIE, SX + 0.5 - 8.5 - 0.3, SZ + 10.5, 100);
+                szOut = still(level, EntityType.ZOMBIE, SX + 0.5, SZ + 10.5 + 9.5 + 0.3, 100);
+                dNear = SpearMotion.distanceToBox(szNear.getBoundingBox(), a.position());
+                dMid = SpearMotion.distanceToBox(szMid.getBoundingBox(), a.position());
+                dOut = SpearMotion.distanceToBox(szOut.getBoundingBox(), a.position());
+                fire(level, Ability.SLAM);
+                slamRun = (Slam.Run) SpearSkills.running(a.getUUID(), "slam");
+                final int span = spanOn(stackA, Ability.SLAM);
+                check(tag + "a Slam held to full + 20" + (over ? " with the Void Sigil" : " without it") + " starts; its cooldown is " + wantSpan(Ability.SLAM, over) + " and its SLAM_START " + (over ? "carries" : "does not carry") + " bit 57",
+                        slamRun != null && span == wantSpan(Ability.SLAM, over) && firstOf(SpearFx.SLAM_START) != null && SpearFx.isOver(firstOf(SpearFx.SLAM_START).seed()) == over,
+                        "span " + span);
+                ph = 1;
+            }
+            case 1 -> {
+                if (!slamRun.impacted() && tick - stepStart < 80) return false;
+                final SpearFx impact = firstOf(SpearFx.SLAM_IMPACT);
+                final double radius = SpearMotion.slamRadius(false, over);
+                check(tag + "the impact has radius " + (int) radius + " (b.x), bit 57 " + (over ? "set" : "clear") + ", and the water flag reads land",
+                        impact != null && Math.abs(impact.b().x - radius) < 1.0E-9 && SpearFx.isOver(impact.seed()) == over && !SpearMotion.slamWater(impact.b().x, SpearFx.isOver(impact.seed())),
+                        "impact " + impact);
+                final double wantNear = SpearMotion.slamDamage(dNear, 0, over), wantMid = SpearMotion.slamDamage(dMid, 0, over);
+                check(tag + "the zombie at 5.5 took " + round(wantNear) + (over ? " (slamDamageOver)" : " (the normal curve)") + "; the one at 8.5 " + (over ? "took " + round(wantMid) + " (slamDamageOver)" : "took nothing (radius 6)")
+                                + "; the one at 9.5 took nothing (outside both)",
+                        Math.abs(lost(szNear) - wantNear) < 1.0E-3 && (over ? Math.abs(lost(szMid) - wantMid) < 1.0E-3 : !hurt(szMid)) && !hurt(szOut),
+                        "near " + round(lost(szNear)) + " (want " + round(wantNear) + ", d " + round(dNear) + "), mid " + round(lost(szMid)) + " (want " + (over ? round(wantMid) : 0)
+                                + ", d " + round(dMid) + "), out " + round(lost(szOut)) + " (d " + round(dOut) + ")");
+                clearScrap();
+                SpearSkills.clearAll();
+                return true;
+            }
+            default -> {
+            }
+        }
+        return false;
     }
 
     // ---- 8. the end ----------------------------------------------------------------------------------------------------------------

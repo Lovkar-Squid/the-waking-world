@@ -222,8 +222,8 @@ public final class Chain {
         private final double pullCap;
         /** The overcharged chain's extra targets that were hurt and are being moved (round 3 plan 3.7). */
         private final List<Extra> extras = new ArrayList<>();
-        /** How many extras the group hurt (landed or not), and how many it moved (test seam). */
-        private int groupHurt;
+        /** How many extras the group hurt (the hurt landed) and how many of those it moved (test seam). */
+        private int groupHurt, groupMoved;
 
         Run(ServerPlayer player, ServerLevel level, long t0, Plan plan, ElementHooks.Cast cast) {
             super(player, level, t0);
@@ -249,9 +249,9 @@ public final class Chain {
             return plan.state();
         }
 
-        /** The extras the overcharged chain is moving now (test seam). */
+        /** The extras the overcharged chain has moved so far: hurt, role PULL, alive (test seam). */
         public int groupMoved() {
-            return extras.size();
+            return groupMoved;
         }
 
         /** The extras of the overcharged chain whose hurt landed (test seam). */
@@ -488,6 +488,7 @@ public final class Chain {
                 if (role == SpearTargets.Role.PULL && e.isAlive()) {
                     extras.add(new Extra(e, e.position(), toHolder ? null : hook));
                     moved.add(e.getId());
+                    groupMoved++;
                 }
             }
             if (!toHolder) cast.deferControl(false);
@@ -508,7 +509,8 @@ public final class Chain {
                     continue;
                 }
                 boolean isPlayer = e instanceof Player;
-                Vec3 point = x.to == null ? SpearMotion.pullPoint(player.position(), e.position()) : x.to;
+                // to the holder as the primary is, or along the ground to the hook's column (not up to the hook's height: nothing is lifted off the floor)
+                Vec3 point = x.to == null ? SpearMotion.pullPoint(player.position(), e.position()) : new Vec3(x.to.x, e.getY(), x.to.z);
                 boolean done = x.pulled >= pullTicks || t - th >= pullTicks || e.position().distanceTo(point) <= SpearMotion.PULL_DONE
                         || (isPlayer && e.position().distanceTo(x.from) >= SpearMotion.PLAYER_PULL_MAX);
                 if (done) {
